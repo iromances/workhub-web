@@ -1,11 +1,15 @@
 import type {
   AccountingDashboard,
+  AccountingFamilyCreateRequest,
+  AccountingFamilyEditRequest,
   AccountingManualRunRequest,
   AccountingMonitorConfig,
   AccountingMonitorSaveRequest,
+  AccountingRuleFamily,
   AccountingRun,
   AccountingRunDetail,
   AccountingScenarioType,
+  AccountingSqlTemplateItem,
 } from '@/types/accounting'
 import type { ApiResponse, PageResponse } from '@/types/http'
 
@@ -77,15 +81,45 @@ export interface AccountingSqlEvidence {
   templateHash: string; renderedSql: string; status: string; rowCount: number | null;
   durationMs: number; errorMessage: string | null; startedAt: string; finishedAt: string;
 }
-export interface AccountingRuleFamily {
-  code: string; name: string; sqlCodes: string[]; checks: { id: string; name: string; severity: string; note: string }[];
-}
 export async function fetchAccountingSqlEvidence(id: number, page = 1, family?: string) {
   const r = await http.get<ApiResponse<PageResponse<AccountingSqlEvidence>>>(`/ops/accounting/runs/${id}/sql-evidence`, { params: { page, pageSize: 20, family: family || undefined } }); return r.data.data
 }
 export async function fetchAccountingAgentRuns(id: number) {
   const r = await http.get<ApiResponse<string[]>>(`/ops/accounting/runs/${id}/agent-runs`); return r.data.data
 }
-export async function fetchAccountingRules(id: number) {
+export async function fetchAccountingRules(id: number): Promise<AccountingRuleFamily[]> {
   const r = await http.get<ApiResponse<AccountingRuleFamily[]>>(`/ops/accounting/configs/${id}/rules`); return r.data.data
+}
+
+// ===== REQ-7f26a063：规则组管理与 SQL 模板 =====
+
+export async function fetchAccountingSqlTemplates(id: number, family?: string): Promise<AccountingSqlTemplateItem[]> {
+  const r = await http.get<ApiResponse<AccountingSqlTemplateItem[]>>(`/ops/accounting/configs/${id}/sql-templates`, { params: { family: family || undefined } })
+  return r.data.data
+}
+
+export async function setAccountingFamilyEnabled(id: number, familyCode: string, enabled: boolean): Promise<void> {
+  await http.put(`/ops/accounting/configs/${id}/rules/${familyCode}/enabled`, { enabled })
+}
+
+export async function saveAccountingFamilyChecks(id: number, familyCode: string,
+  checks: { id: string; enabled: boolean; severity: string }[]): Promise<void> {
+  await http.put(`/ops/accounting/configs/${id}/rules/${familyCode}/checks`, { checks })
+}
+
+export async function createAccountingFamily(id: number, request: AccountingFamilyCreateRequest): Promise<void> {
+  await http.post(`/ops/accounting/configs/${id}/rules`, request)
+}
+
+export async function editAccountingFamily(id: number, familyCode: string, request: AccountingFamilyEditRequest): Promise<void> {
+  await http.put(`/ops/accounting/configs/${id}/rules/${familyCode}`, request)
+}
+
+export async function deleteAccountingFamily(id: number, familyCode: string): Promise<void> {
+  await http.delete(`/ops/accounting/configs/${id}/rules/${familyCode}`)
+}
+
+export async function saveAccountingFamilySql(id: number, familyCode: string,
+  sql: { boundsSql: string; summarySql: string; sampleSql: string }): Promise<void> {
+  await http.put(`/ops/accounting/configs/${id}/rules/${familyCode}/sql`, sql)
 }

@@ -137,3 +137,62 @@ export interface AccountingManualRunRequest {
   checkDate?: string | null
   requestKey: string
 }
+
+// ===== REQ-7f26a063：规则组管理与 SQL 模板 =====
+
+export interface AccountingRuleCheck {
+  id: string
+  name: string
+  severity: 'WARN' | 'ERROR' | string
+  note: string
+  enabled: boolean
+}
+
+export interface AccountingRuleFamily {
+  code: string
+  name: string
+  description: string | null
+  batchSize: number
+  sourceType: 'BUILTIN' | 'CUSTOM' | string
+  enabled: boolean
+  deleted: boolean
+  sortOrder: number
+  checks: AccountingRuleCheck[]
+  sqlCodes: string[]
+}
+
+export interface AccountingSqlTemplateItem {
+  purpose: string
+  familyCode: string | null
+  suffix: string | null
+  sqlCode: string
+  templateId: number | null
+  name: string | null
+  description: string | null
+  sqlTemplate: string | null
+  paramDesc: string | null
+  enabled: boolean
+}
+
+export interface AccountingFamilyCheckInput {
+  id: string
+  name: string
+  severity: 'WARN' | 'ERROR'
+  note?: string | null
+}
+
+export interface AccountingFamilyCreateRequest {
+  code: string
+  name: string
+  description?: string | null
+  batchSize: number
+  checks: AccountingFamilyCheckInput[]
+  sql: { bounds: string; summary: string; sample: string }
+}
+
+export interface AccountingFamilyEditRequest {
+  name: string
+  description?: string | null
+  batchSize: number
+  checks: AccountingFamilyCheckInput[]
+}

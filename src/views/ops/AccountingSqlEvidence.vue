@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { fetchAccountingSqlEvidence, fetchAccountingAgentRuns, type AccountingSqlEvidence } from '@/api/accounting'
+import { formatSql } from './sqlFormat'
+import { sqlKindDesc, sqlKindName } from './accountingScenes'
 const props = defineProps<{ runId: number }>()
 const rows = ref<AccountingSqlEvidence[]>([]), agents = ref<string[]>([])
 const page = ref(1), total = ref(0), error = ref(''), loading = ref(false)
@@ -27,10 +29,22 @@ watch(() => props.runId, () => { page.value = 1; rows.value = []; total.value = 
         <div class="snapshot"><p>证据 #{{ row.id }} · 规则组 {{ row.ruleFamily }}</p><p>模板 SHA-256：{{ row.templateHash }}</p>
           <p>参数：{{ row.parametersJson }}</p><p>{{ row.startedAt }} — {{ row.finishedAt }}</p>
           <el-alert v-if="row.errorMessage" :title="row.errorMessage" type="error" :closable="false" />
-          <pre>{{ row.renderedSql }}</pre></div>
+          <pre>{{ formatSql(row.renderedSql) }}</pre></div>
       </template></el-table-column>
       <el-table-column prop="sqlCode" label="SQL 编码" min-width="280" />
-      <el-table-column prop="status" label="执行状态" width="110" />
+      <el-table-column label="用途" width="90">
+        <template #default="{ row }">
+          <el-tooltip :content="sqlKindDesc(row.sqlCode)" placement="top" :disabled="!sqlKindDesc(row.sqlCode)">
+            <el-tag v-if="sqlKindName(row.sqlCode)" size="small" effect="plain">{{ sqlKindName(row.sqlCode) }}</el-tag>
+            <span v-else style="color:#94a3b8">-</span>
+          </el-tooltip>
+        </template>
+      </el-table-column>
+      <el-table-column label="执行状态" width="110">
+        <template #default="{ row }">
+          <el-tag :type="row.status === 'SUCCESS' ? 'success' : 'danger'" size="small">{{ row.status === 'SUCCESS' ? '正常' : '异常' }}</el-tag>
+        </template>
+      </el-table-column>
       <el-table-column prop="startedAt" label="执行时间" width="190" />
       <el-table-column prop="rowCount" label="返回行数" width="100" />
       <el-table-column prop="durationMs" label="耗时(ms)" width="100" />
