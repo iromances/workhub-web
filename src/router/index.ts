@@ -30,6 +30,37 @@ const router = createRouter({
           meta: { title: '数字员工', activeMenu: '/agents', permission: 'agent:view' },
         },
         {
+          path: 'agents/:agentId',
+          component: () => import('@/views/agent/AgentWorkspaceView.vue'),
+          redirect: to => ({ path: `/agents/${to.params.agentId}/conversations` }),
+          children: [
+            {
+              path: 'conversations/:conversationId?',
+              name: 'agent-conversations',
+              component: () => import('@/views/agent/AgentChatView.vue'),
+              meta: { title: '数字员工 · 对话', activeMenu: '/agents', permission: 'agent:view' },
+            },
+            {
+              path: 'history',
+              name: 'agent-history',
+              component: () => import('@/views/agent/AgentHistoryView.vue'),
+              meta: { title: '数字员工 · 历史', activeMenu: '/agents', permission: 'agent:view' },
+            },
+            {
+              path: 'memory',
+              name: 'agent-memory',
+              component: () => import('@/views/agent/AgentMemoryView.vue'),
+              meta: { title: '数字员工 · 记忆', activeMenu: '/agents', permission: 'agent:view' },
+            },
+            {
+              path: 'settings',
+              name: 'agent-settings',
+              component: () => import('@/views/agent/AgentSettingsView.vue'),
+              meta: { title: '数字员工 · 配置', activeMenu: '/agents', permission: 'agent:view' },
+            },
+          ],
+        },
+        {
           path: 'agent-issues',
           name: 'agent-issue-center',
           component: () => import('@/views/agent/AgentIssueCenterView.vue'),

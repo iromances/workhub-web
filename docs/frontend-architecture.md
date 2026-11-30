@@ -249,3 +249,8 @@ AI接入配置的ZCode通道通过后端zcode-models读取目录，复用Codex�
 
 ### 2026-11-22 结构化报告可读性 v1.2
 AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下载使用相同业务线名称上下文。structuredAgentReport 区分报告明确全量/显式时间/真实缺失，正文叙述分条并保护引用、代码、嵌套括号及时间小数；状态采用文字和彩色标签，保留原判定与计数。内部 Symbol 标记的安全单元格承载格式化 HTML，模型字符串始终转义。23 项前端测试与构建通过，真实智能柜最新报告完成桌面、390×844 窄屏弹层及 HTML 下载核验。既有工作台主导航窄屏占宽问题不属于本次报告范围。后端统一生成提示已修改但未部署；历史报告不改写。规格/证据沿用后端 REQ-72ecd9bc-ba95-4d1e-b927-253f019e0235 v1.2。
+
+
+## 2026-11-29 数字员工工作台与对话四子页（REQ-5e0a9e11）
+
+路由从单一 `/agents` 扩展为 `/agents`（列表）+ `/agents/:agentId/{conversations|history|memory|settings}`（会话子路由带 `:conversationId?`，默认重定向对话页）。新增组件：`AgentWorkspaceView`（外壳：员工信息头+左侧子导航，provide 员工与归属人状态）、`AgentChatView`/`AgentConversationList`/`AgentChatMessages`/`AgentChatActivityPanel`（对话页：SSE fetch 流解析 snapshot/delta/activity/done/error+心跳注释，10 秒无事件看门狗降级 3 秒轮询且终态即停，停止/重发/单条与会话 HTML 导出复用 buildAgentReportDocument，TASK 轮次回执卡片跳历史，HTML 交付物经无脚本 sandbox iframe 预览）、`AgentHistoryView`（原任务成果弹框迁入+任务/对话来源标记）、`AgentMemoryView`、`AgentSettingsView`+`AgentConfigForm`/`AgentTaskSettingsForm`（两个弹窗表单抽为内嵌区块）。`AgentWorkbenchView` 移除任务成果弹框，操作列改「进入/配置/停用/删除」，创建按钮对 `agent:view` 开放。API/类型：会话 CRUD、发送/重发、记忆 CRUD、交付物下载与预览取数、`subscribeAgentConversationStream`（EventSource 不能带 Authorization 头故自实现）。员工可见性后端口径为归属人+`agent:manage`，列表不需额外过滤。`npm run build` 多次全绿；页面走查待后端部署联调。规格归档于后端仓库 REQ-5e0a9e11（design §2 页面结构、§3 前端契约）。

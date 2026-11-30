@@ -69,6 +69,9 @@ export interface AgentRun {
   version: number
   createdAt: string
   updatedAt: string
+  /** 运行来源：任务轮次（默认）或对话轮次；见 REQ-5e0a9e11 design §3。 */
+  interaction?: AgentRunInteraction
+  conversationId?: string | null
 }
 export interface AgentEvent {
   id: string; runId: string; eventKey: string; ordinal: number; kind: string
@@ -132,4 +135,94 @@ export interface AgentIssue {
   firstRunId: string; lastRunId: string; firstSeenAt: string; lastSeenAt: string
   occurrenceCount: number; unseenRounds: number; reopenCount: number; version: number
   createdAt: string; updatedAt: string
+}
+
+/** ===== 对话式交互与记忆管理（REQ-5e0a9e11，design §3）===== */
+export type AgentRunInteraction = 'TASK' | 'CHAT'
+
+/** 会话摘要：按最近活动倒序，含进行中轮次标记。 */
+export interface AgentConversation {
+  id: string
+  agentId: string
+  title: string
+  lastSummary: string | null
+  /** 是否有进行中的对话轮次（QUEUED/RUNNING/CANCELLING）。 */
+  running: boolean
+  runId: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type AgentMessageRole = 'USER' | 'ASSISTANT'
+
+/** 会话消息：ASSISTANT 的 content 在轮次结束后由运行结果写入，status 按关联运行合成。 */
+export interface AgentConversationMessage {
+  id: string
+  conversationId: string
+  agentId: string
+  ordinal: number
+  role: AgentMessageRole
+  content: string
+  runId: string | null
+  /** 员工消息由运行状态合成（design §2 状态表）；用户消息为 null。 */
+  status: string | null
+  /** runId 指向运行的来源；TASK 表示任务轮次回执，前端渲染为报告卡片。 */
+  interaction: AgentRunInteraction | null
+  /** 关联运行的任务标识（停止与过程明细按任务级接口调用）。 */
+  taskId: string | null
+  errorMessage: string | null
+  deliverables: AgentDeliverable[]
+  createdAt: string
+}
+
+/** 会话详情：messages 倒序返回（新→旧），向前翻页用 beforeOrdinal。 */
+export interface AgentConversationDetail {
+  conversation: AgentConversation
+  messages: AgentConversationMessage[]
+  hasMore: boolean
+}
+
+/** 发送或重发的结果：重发时 userMessage 为 null（消息不变，仅换新运行）。 */
+export interface AgentConversationTurn {
+  userMessage: AgentConversationMessage | null
+  assistantMessage: AgentConversationMessage
+  run: AgentRun
+}
+
+/** 交付物：员工在会话中经 submit_deliverable 提交的工位文件（T-15 后端契约）。 */
+export interface AgentDeliverable {
+  id: string
+  agentId: string
+  runId: string
+  messageId: string | null
+  filename: string
+  contentType: string
+  sizeBytes: number
+  sha256: string
+  description: string | null
+  createdAt: string
+}
+
+/** 记忆条目：工位记忆目录内的 Markdown 文件（frontmatter 的 name/description/type 加正文）。 */
+export interface AgentMemoryEntry {
+  name: string
+  description: string
+  type: string
+  content: string
+  sizeBytes: number | null
+  updatedAt: string | null
+}
+
+export interface AgentMemorySaveRequest {
+  name: string
+  description: string
+  type: string
+  content: string
+}
+
+/** SSE 流上的过程活动（activity 事件与 snapshot 回放共用）。 */
+export interface AgentChatActivity {
+  kind: string
+  label: string
+  detail: string | null
 }
