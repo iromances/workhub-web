@@ -142,6 +142,11 @@ export async function updateIntakeDevelopmentBranch(id: number, developmentBranc
   return response.data.data
 }
 
+export async function updateIntakeApprovalCode(id: number, approvalCode: string): Promise<IntakeDetail> {
+  const response = await http.post<ApiResponse<IntakeDetail>>(`/intake/${id}/approval-code`, { approvalCode })
+  return response.data.data
+}
+
 export async function updateIntakeBusinessLine(id: number, request: IntakeBusinessLineUpdateRequest): Promise<IntakeDetail> {
   const response = await http.post<ApiResponse<IntakeDetail>>(`/intake/${id}/business-line`, request)
   return response.data.data

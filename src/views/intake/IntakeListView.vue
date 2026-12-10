@@ -45,6 +45,7 @@ import {
   startSubmitTestReview,
   syncIntakeTodoScreenshots,
   updateDevelopmentAnalysisDraft,
+  updateIntakeApprovalCode,
   updateIntakeBusinessLine,
   updateIntakeDevelopmentBranch,
   updateIntakePriority,
@@ -139,6 +140,8 @@ const prioritySubmitting = ref(false)
 const priorityTarget = ref<IntakeSummary | null>(null)
 const requirementTypeDialogVisible = ref(false)
 const requirementTypeSubmitting = ref(false)
+const approvalCodeDialogVisible = ref(false)
+const approvalCodeSubmitting = ref(false)
 const aiDevelopment = ref<IntakeAiDevelopment | null>(null)
 const retryingAiDevelopment = ref(false)
 const submitTestReview = ref<IntakeSubmitTestReview | null>(null)
@@ -243,6 +246,9 @@ const priorityForm = reactive({
 })
 const requirementTypeForm = reactive({
   requirementType: '',
+})
+const approvalCodeForm = reactive({
+  approvalCode: '',
 })
 
 const todoForm = reactive({
@@ -588,6 +594,64 @@ async function submitRequirementType() {
     console.error(error)
   } finally {
     requirementTypeSubmitting.value = false
+  }
+}
+
+function openApprovalCodeDialog() {
+  if (!selectedDetail.value) {
+    return
+  }
+  approvalCodeForm.approvalCode = selectedDetail.value.structuredData?.approvalCode || ''
+  approvalCodeDialogVisible.value = true
+}
+
+function resetApprovalCodeDialog() {
+  approvalCodeForm.approvalCode = ''
+}
+
+/** 只提示、不拦保存：其他格式的审批编号允许保留，留空表示清空。 */
+function resolveApprovalCodeFormatHint(approvalCode: string) {
+  const value = approvalCode.trim()
+  if (!value || /^\d{12}$/.test(value)) {
+    return ''
+  }
+  return '与常见格式（12 位数字）不一致，请确认'
+}
+
+/** 只有「待人工核对」的需求保存编号后识别才算完成；识别失败的需求要重试识别。 */
+function resolveApprovalCodeSaveNote(enrichmentStatus: string | null | undefined) {
+  const base = '请对照需求截图逐位核对连续的 0。'
+  const archiveNote = '已归档的研发评估目录和评估记录不会改名。'
+  if (enrichmentStatus === 'UNVERIFIED') {
+    return `${base}保存后识别完成，需求材料按新编号归档；${archiveNote}`
+  }
+  if (enrichmentStatus === 'FAILED') {
+    return `${base}保存只更新编号，识别状态不变，仍需重试识别；${archiveNote}`
+  }
+  return base + archiveNote
+}
+
+async function submitApprovalCode() {
+  if (!selectedDetail.value) {
+    return
+  }
+  const intakeId = selectedDetail.value.id
+  approvalCodeSubmitting.value = true
+  try {
+    const detail = normalizeIntakeDetail(await updateIntakeApprovalCode(intakeId, approvalCodeForm.approvalCode))
+    if (!selectedDetail.value || selectedDetail.value.id !== intakeId) {
+      return
+    }
+    selectedDetail.value = detail
+    syncDevelopmentForms(detail)
+    approvalCodeDialogVisible.value = false
+    ElMessage.success('审批编号已保存')
+    await loadIntakeRecords()
+  } catch (error) {
+    ElMessage.error(resolveErrorMessage(error, '保存审批编号失败'))
+    console.error(error)
+  } finally {
+    approvalCodeSubmitting.value = false
   }
 }
 
@@ -2943,7 +3007,7 @@ async function submitDetailAttachments(files: File[]) {
 }
 
 function canRetryEnrichment(record: Pick<IntakeDetail, 'enrichmentStatus'> | Pick<IntakeSummary, 'enrichmentStatus'> | null | undefined) {
-  return canOperateAi.value && record?.enrichmentStatus === 'FAILED'
+  return canOperateAi.value && (record?.enrichmentStatus === 'FAILED' || record?.enrichmentStatus === 'UNVERIFIED')
 }
 
 async function retryEnrichmentFromRow(row: IntakeSummary) {
@@ -3245,6 +3309,8 @@ function resolveEnrichmentStatusLabel(status: string | null) {
       return '处理中'
     case 'SUCCEEDED':
       return '已完成'
+    case 'UNVERIFIED':
+      return '待人工核对'
     case 'FAILED':
       return '失败'
     default:
@@ -3257,6 +3323,7 @@ function resolveEnrichmentStatusType(status: string | null) {
     case 'PENDING':
       return 'info'
     case 'RUNNING':
+    case 'UNVERIFIED':
       return 'warning'
     case 'SUCCEEDED':
       return 'success'
@@ -3275,6 +3342,8 @@ function resolveEnrichmentIndicatorClass(status: string | null) {
       return 'enrichment-dot--running'
     case 'SUCCEEDED':
       return 'enrichment-dot--success'
+    case 'UNVERIFIED':
+      return 'enrichment-dot--unverified'
     case 'FAILED':
       return 'enrichment-dot--failed'
     default:
@@ -4655,6 +4724,7 @@ onMounted(loadBaseData)
                             title="复制审批编号"
                             @click.stop="copyRequirementValue('审批编号', selectedDetail.structuredData.approvalCode)"
                           />
+                          <el-button v-if="canUpdateMetadata" link size="small" @click.stop="openApprovalCodeDialog">编辑</el-button>
                         </span>
                       </el-descriptions-item>
                       <el-descriptions-item label="提出人">
@@ -5607,7 +5677,7 @@ onMounted(loadBaseData)
               <el-alert
                 :title="`当前状态：${resolveEnrichmentStatusLabel(selectedDetail.enrichmentStatus)}`"
                 :description="selectedDetail.enrichmentErrorSummary || undefined"
-                :type="selectedDetail.enrichmentStatus === 'FAILED' ? 'error' : selectedDetail.enrichmentStatus === 'RUNNING' ? 'warning' : selectedDetail.enrichmentStatus === 'SUCCEEDED' ? 'success' : 'info'"
+                :type="selectedDetail.enrichmentStatus === 'FAILED' ? 'error' : selectedDetail.enrichmentStatus === 'RUNNING' || selectedDetail.enrichmentStatus === 'UNVERIFIED' ? 'warning' : selectedDetail.enrichmentStatus === 'SUCCEEDED' ? 'success' : 'info'"
                 show-icon
                 :closable="false"
               />
@@ -5781,6 +5851,25 @@ onMounted(loadBaseData)
     <template #footer>
       <el-button @click="requirementTypeDialogVisible = false">取消</el-button>
       <el-button type="primary" :loading="requirementTypeSubmitting" @click="submitRequirementType">保存</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog v-model="approvalCodeDialogVisible" title="修正审批编号" width="460px" @closed="resetApprovalCodeDialog">
+    <el-form label-position="top">
+      <el-form-item label="审批编号" :error="resolveApprovalCodeFormatHint(approvalCodeForm.approvalCode) || undefined">
+        <el-input v-model="approvalCodeForm.approvalCode" placeholder="对照截图逐位填写，例如 202611060003" maxlength="64" clearable />
+      </el-form-item>
+    </el-form>
+    <el-alert
+      :title="resolveApprovalCodeSaveNote(selectedDetail?.enrichmentStatus)"
+      type="info"
+      show-icon
+      :closable="false"
+    />
+
+    <template #footer>
+      <el-button @click="approvalCodeDialogVisible = false">取消</el-button>
+      <el-button type="primary" :loading="approvalCodeSubmitting" @click="submitApprovalCode">保存</el-button>
     </template>
   </el-dialog>
 
@@ -6787,6 +6876,14 @@ onMounted(loadBaseData)
 
 .enrichment-dot--failed::after {
   background: #e06262;
+}
+
+.enrichment-dot--unverified {
+  background: #f2c94c;
+}
+
+.enrichment-dot--unverified::after {
+  background: #f2c94c;
 }
 
 .section-title {
