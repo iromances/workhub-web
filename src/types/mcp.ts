@@ -167,6 +167,14 @@ export interface McpCatalog {
   serverTargets: Array<Record<string, unknown>>
 }
 
+/** AI 客户端接入信息；token 仅对持 MCP 资源管理权限的操作人返回明文。 */
+export interface McpAccess {
+  path: string
+  publicBaseUrl: string | null
+  tokenConfigured: boolean
+  token: string | null
+}
+
 export interface McpAuditEntry {
   fields: Record<string, unknown>
 }

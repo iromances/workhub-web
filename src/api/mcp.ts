@@ -1,5 +1,6 @@
 import type { ApiResponse, PageResponse } from '@/types/http'
 import type {
+  McpAccess,
   McpAuditEntry,
   McpBastion,
   McpBastionConnectionTestRequest,
@@ -92,6 +93,11 @@ export async function deleteMcpResource(id: number): Promise<void> {
 
 export async function fetchMcpCatalog(): Promise<McpCatalog> {
   const response = await http.get<ApiResponse<McpCatalog>>('/mcp/catalog')
+  return response.data.data
+}
+
+export async function fetchMcpAccess(): Promise<McpAccess> {
+  const response = await http.get<ApiResponse<McpAccess>>('/mcp/access')
   return response.data.data
 }
 

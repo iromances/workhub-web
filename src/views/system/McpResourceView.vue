@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isAxiosError } from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 
@@ -6,6 +7,7 @@ import {
   createMcpBastion,
   createMcpResource,
   deleteMcpResource,
+  fetchMcpAccess,
   fetchMcpAudits,
   fetchMcpBastions,
   fetchMcpCatalog,
@@ -20,6 +22,7 @@ import { fetchProjectGroups, fetchSelectableProjectInvolvedSystems } from '@/api
 import { toEnvironmentOptions } from '@/constants/environment'
 import { useAuthStore } from '@/stores/auth'
 import type {
+  McpAccess,
   McpAuditEntry,
   McpBastion,
   McpBastionConnectionTestResult,
@@ -33,6 +36,13 @@ import type {
   McpServerConnectionTestResult,
 } from '@/types/mcp'
 import type { ProjectGroup, ProjectInvolvedSystem } from '@/types/work-item'
+import {
+  ACCESS_CLIENTS,
+  buildAccessEndpoint,
+  buildClientSnippet,
+  type AccessClientKey,
+  type AccessClientVerification,
+} from './mcpClientAccess'
 
 const authStore = useAuthStore()
 const loading = ref(false)
@@ -61,12 +71,20 @@ const catalogVisible = ref(false)
 const editingId = ref<number | null>(null)
 const originalReadPaths = ref<string[]>([])
 const editingBastionId = ref<number | null>(null)
-const activeTab = ref<'DATABASE' | 'BASTION' | 'SERVER' | 'AUDIT'>('DATABASE')
+const activeTab = ref<'DATABASE' | 'BASTION' | 'SERVER' | 'AUDIT' | 'ACCESS'>('DATABASE')
 const resources = ref<McpResource[]>([])
 const bastions = ref<McpBastion[]>([])
 const bastionOptions = ref<McpBastion[]>([])
 const audits = ref<McpAuditEntry[]>([])
 const catalog = ref<McpCatalog | null>(null)
+// Token 只放在页面内存里，切走页签即清空，不写入本地存储
+const access = ref<McpAccess | null>(null)
+const accessLoading = ref(false)
+const accessError = ref('')
+const accessClient = ref<AccessClientKey>('zcode')
+const tokenVisible = ref(false)
+// 后端没有接入信息接口（404）时隐藏页签
+const accessUnsupported = ref(false)
 const businessLines = ref<ProjectGroup[]>([])
 const systemOptions = ref<ProjectInvolvedSystem[]>([])
 const editingPasswordConfigured = ref(false)
@@ -165,6 +183,23 @@ const canDelete = computed(() => authStore.hasAnyPermission(['ops:mcp-resource:d
 const canTestBastion = computed(() => canCreate.value || canUpdate.value)
 const canTestDatabase = computed(() => canCreate.value || canUpdate.value)
 const canTestServer = computed(() => canCreate.value || canUpdate.value)
+const currentAccessClient = computed(() => (
+  ACCESS_CLIENTS.find((item) => item.key === accessClient.value) ?? ACCESS_CLIENTS[0]
+))
+const accessEndpoint = computed(() => (access.value ? buildAccessEndpoint(access.value, window.location.origin) : ''))
+const accessSnippet = computed(() => (
+  access.value ? buildClientSnippet(currentAccessClient.value, accessEndpoint.value, access.value.token) : ''
+))
+const ACCESS_VERIFICATION_LABELS: Record<AccessClientVerification, string> = {
+  verified: '已对照资料核对',
+  version: '只核对过本机 CLI 版本',
+  unverified: '未经官方文档核对',
+}
+const ACCESS_VERIFICATION_TAG_TYPES: Record<AccessClientVerification, 'success' | 'warning' | 'danger'> = {
+  verified: 'success',
+  version: 'warning',
+  unverified: 'danger',
+}
 const resourceConnectionTesting = computed(() => databaseTesting.value || serverTesting.value)
 
 async function loadBusinessLines() {
@@ -233,6 +268,12 @@ async function loadBastionOptions() {
 }
 
 async function loadActiveTab() {
+  if (activeTab.value === 'ACCESS') {
+    await loadAccess()
+    return
+  }
+  access.value = null
+  tokenVisible.value = false
   if (activeTab.value === 'AUDIT') {
     await loadAudits()
     return
@@ -242,6 +283,39 @@ async function loadActiveTab() {
     return
   }
   await loadResources()
+}
+
+async function loadAccess() {
+  accessLoading.value = true
+  accessError.value = ''
+  tokenVisible.value = false
+  try {
+    access.value = await fetchMcpAccess()
+  } catch (error) {
+    access.value = null
+    if (isAxiosError(error) && error.response?.status === 404) {
+      // 后端还没有这个接口：隐藏页签，页面其余部分照常使用
+      accessUnsupported.value = true
+      activeTab.value = 'DATABASE'
+      ElMessage.info('当前后端版本未提供 AI 客户端接入')
+      await loadResources()
+    } else {
+      accessError.value = '加载接入信息失败'
+    }
+    console.error(error)
+  } finally {
+    accessLoading.value = false
+  }
+}
+
+async function copyText(text: string, message: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    ElMessage.success(message)
+  } catch (error) {
+    ElMessage.error('复制失败，请手动选择文本复制')
+    console.error(error)
+  }
 }
 
 async function loadAudits() {
@@ -954,7 +1028,7 @@ watch(
   <div class="page-card mcp-page">
     <div class="mcp-toolbar">
       <el-form
-        v-if="activeTab !== 'BASTION' && activeTab !== 'AUDIT'"
+        v-if="activeTab !== 'BASTION' && activeTab !== 'AUDIT' && activeTab !== 'ACCESS'"
         inline
         class="filter-form"
         @submit.prevent="loadResources"
@@ -1018,7 +1092,7 @@ watch(
       <div class="header-actions">
         <el-button @click="openCatalog">预览 Catalog</el-button>
         <el-button
-          v-if="canCreate && activeTab !== 'AUDIT'"
+          v-if="canCreate && activeTab !== 'AUDIT' && activeTab !== 'ACCESS'"
           type="primary"
           @click="activeTab === 'BASTION' ? openBastionCreate() : openCreate(activeTab === 'SERVER' ? 'SERVER' : 'DATABASE')"
         >
@@ -1252,6 +1326,52 @@ watch(
             @current-change="handleAuditPageChange"
             @size-change="handleAuditPageSizeChange"
           />
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane v-if="!accessUnsupported" label="AI 客户端接入" name="ACCESS">
+        <div v-loading="accessLoading" class="access-panel">
+          <el-alert v-if="accessError" :title="accessError" type="error" :closable="false" show-icon />
+          <template v-else-if="access">
+            <el-descriptions :column="1" border>
+              <el-descriptions-item label="接入地址">
+                <span class="access-value">{{ accessEndpoint }}</span>
+                <el-button link type="primary" @click="copyText(accessEndpoint, '接入地址已复制')">复制</el-button>
+              </el-descriptions-item>
+              <el-descriptions-item label="Token">
+                <template v-if="access.token">
+                  <span class="access-value">{{ tokenVisible ? access.token : '••••••••••••••••' }}</span>
+                  <el-button link type="primary" @click="tokenVisible = !tokenVisible">{{ tokenVisible ? '隐藏' : '显示' }}</el-button>
+                  <el-button link type="primary" @click="copyText(access.token, 'Token 已复制')">复制</el-button>
+                </template>
+                <span v-else-if="!access.tokenConfigured" class="access-hint">未配置 workhub.mcp.access-token，配置后才能接入</span>
+                <span v-else class="access-hint">需要 MCP 资源管理权限才能查看 Token，请向管理员索取</span>
+              </el-descriptions-item>
+            </el-descriptions>
+            <p class="access-hint">Token 全平台共用，持有者可以调用全部已启用的工具，请只交给可信的人。</p>
+
+            <div class="access-section-title">选择 AI 客户端</div>
+            <el-radio-group v-model="accessClient">
+              <el-radio-button v-for="client in ACCESS_CLIENTS" :key="client.key" :label="client.key">
+                {{ client.label }}
+              </el-radio-button>
+            </el-radio-group>
+            <div class="access-client-meta">
+              <span>{{ currentAccessClient.target }}</span>
+              <el-tag :type="ACCESS_VERIFICATION_TAG_TYPES[currentAccessClient.verification]">
+                {{ ACCESS_VERIFICATION_LABELS[currentAccessClient.verification] }}
+              </el-tag>
+              <a
+                v-if="currentAccessClient.sourceUrl"
+                :href="currentAccessClient.sourceUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+              >资料来源：{{ currentAccessClient.source }}</a>
+              <span v-else>资料来源：{{ currentAccessClient.source }}</span>
+            </div>
+            <pre class="access-snippet">{{ accessSnippet }}</pre>
+            <el-button type="primary" @click="copyText(accessSnippet, '配置已复制')">复制配置</el-button>
+          </template>
         </div>
       </el-tab-pane>
     </el-tabs>
@@ -1648,6 +1768,50 @@ watch(
 
 .keyword-filter {
   width: 220px;
+}
+
+.access-panel {
+  max-width: 880px;
+}
+
+.access-value {
+  margin-right: 8px;
+  word-break: break-all;
+}
+
+.access-hint {
+  margin: 8px 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.access-section-title {
+  margin: 20px 0 10px;
+  font-weight: 600;
+}
+
+.access-client-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.access-snippet {
+  margin: 12px 0;
+  padding: 12px 16px;
+  max-height: 320px;
+  overflow: auto;
+  background: var(--el-fill-color-light);
+  border-radius: 6px;
+  font-family: Consolas, Monaco, 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 .header-actions {
