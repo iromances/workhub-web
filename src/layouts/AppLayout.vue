@@ -12,6 +12,7 @@ import {
   markNotificationRead,
 } from '@/api/notification'
 import { menuItems } from '@/constants/menu'
+import { layoutViewKey } from '@/layouts/layoutViewKey'
 import { useAuthStore } from '@/stores/auth'
 import type { MenuItem } from '@/types/menu'
 import type { NotificationItem } from '@/types/notification'
@@ -21,7 +22,8 @@ const router = useRouter()
 const authStore = useAuthStore()
 
 const activeMenu = computed(() => String(route.meta.activeMenu || route.path))
-const viewKey = computed(() => activeMenu.value)
+// 缓存键按布局下第一层路由的路径模式区分：同一菜单下的不同页面组件（如数字员工列表与工位）不能共用缓存项。
+const viewKey = computed(() => layoutViewKey(route.matched, activeMenu.value))
 const visibleMenuItems = computed(() => filterMenuItems(menuItems))
 const defaultOpeneds = computed(() =>
   visibleMenuItems.value

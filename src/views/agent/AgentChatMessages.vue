@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import type { AgentChatActivity, AgentConversationMessage, AgentDeliverable, AgentEvent } from '@/types/agent'
 import { fetchAgentDeliverableObjectUrl } from '@/api/agent'
 import AgentChatActivityPanel from './AgentChatActivityPanel.vue'
+import { isInterruptedStatus, isReplyingStatus, messageStatusLabel } from './agentConversation'
 import { renderAgentReport } from './agentReportPresentation'
 import { localTime } from './agentPresentation'
 
@@ -27,26 +28,16 @@ const emit = defineEmits<{
   'download-deliverable': [message: AgentConversationMessage, deliverable: AgentDeliverable]
 }>()
 
-const chatStatusLabels: Record<string, string> = {
-  QUEUED: '回复中', RUNNING: '回复中', CANCELLING: '停止中', COMPLETED: '完成', FAILED: '失败', CANCELLED: '已停止',
-}
 function statusOf(message: AgentConversationMessage): string {
   if (message.id === props.streamingMessageId && props.streamStatus) return props.streamStatus
   return message.status || ''
-}
-function statusText(status: string): string {
-  return chatStatusLabels[status] ?? '已中断，待处理'
 }
 function statusTone(status: string): 'success' | 'danger' | 'warning' | 'primary' | 'info' {
   if (status === 'COMPLETED') return 'success'
   if (status === 'FAILED') return 'danger'
   if (status === 'CANCELLING') return 'warning'
-  if (status === 'QUEUED' || status === 'RUNNING') return 'primary'
+  if (status === 'QUEUED' || status === 'RUNNING' || status === 'REPLYING') return 'primary'
   return 'info'
-}
-/** 状态表：QUEUED/RUNNING/CANCELLING 视为进行中，其余终态或待处理。 */
-function isActive(status: string): boolean {
-  return ['QUEUED', 'RUNNING', 'CANCELLING'].includes(status)
 }
 function contentOf(message: AgentConversationMessage): string {
   if (message.id === props.streamingMessageId && props.streamText) return props.streamText
@@ -62,14 +53,13 @@ function showProcess(message: AgentConversationMessage): boolean {
   return message.role === 'ASSISTANT' && message.interaction !== 'TASK' && (!!message.runId || message.id === props.streamingMessageId)
 }
 function interrupted(message: AgentConversationMessage): boolean {
-  const status = statusOf(message)
-  return !!status && !isActive(status) && !(status in chatStatusLabels)
+  return isInterruptedStatus(statusOf(message))
 }
-/** 重发只对最后一条已失败或已停止的员工消息生效。 */
+/** 重发只对最后一条已失败或已停止的员工消息生效（后端按关联运行给出 retryAllowed）。 */
 const retryableMessage = computed<AgentConversationMessage | null>(() => {
   const last = props.messages[props.messages.length - 1]
   if (!last || last.role !== 'ASSISTANT' || last.interaction === 'TASK') return null
-  return ['FAILED', 'CANCELLED'].includes(statusOf(last)) ? last : null
+  return last.retryAllowed ? last : null
 })
 function sizeText(size: number): string {
   if (size >= 1024 * 1024) return `${(size / 1024 / 1024).toFixed(1)} MB`
@@ -111,7 +101,7 @@ function closePreview() {
         <span class="message-role">{{ message.role === 'USER' ? '使用者' : agentName }}</span>
         <time>{{ localTime(message.createdAt) }}</time>
       </div>
-      <div class="bubble" :class="{ 'is-streaming': message.id === streamingMessageId && isActive(statusOf(message)) }">
+      <div class="bubble" :class="{ 'is-streaming': message.id === streamingMessageId && isReplyingStatus(statusOf(message)) }">
         <template v-if="message.role === 'ASSISTANT'">
           <div v-if="isReceipt(message)" class="receipt-card" role="button" tabindex="0" @click="emit('open-report', message)" @keydown.enter="emit('open-report', message)">
             <div class="receipt-head">
@@ -122,13 +112,13 @@ function closePreview() {
           </div>
           <template v-else>
             <div class="status-line">
-              <el-tag size="small" :type="statusTone(statusOf(message))">{{ statusText(statusOf(message)) }}</el-tag>
+              <el-tag size="small" :type="statusTone(statusOf(message))">{{ messageStatusLabel(statusOf(message)) }}</el-tag>
               <el-button v-if="interrupted(message)" link type="primary" size="small" @click="emit('open-report', message)">查看运行详情</el-button>
             </div>
             <p v-if="message.errorMessage" class="error-text">{{ message.errorMessage }}</p>
-            <p v-if="message.id === streamingMessageId && isActive(statusOf(message)) && !contentOf(message)" class="pending-hint">正在组织回复…</p>
+            <p v-if="message.id === streamingMessageId && isReplyingStatus(statusOf(message)) && !contentOf(message)" class="pending-hint">正在组织回复…</p>
             <article v-else-if="contentOf(message)" class="agent-report" v-html="rendered(message)" />
-            <p v-else-if="!isActive(statusOf(message))" class="pending-hint">本轮未产生回复内容。</p>
+            <p v-else-if="!isReplyingStatus(statusOf(message))" class="pending-hint">本轮未产生回复内容。</p>
             <div v-if="message.deliverables?.length" class="deliverables">
               <div v-for="deliverable in message.deliverables" :key="deliverable.id" class="deliverable-chip">
                 <span class="deliverable-name">{{ deliverable.filename }}</span>

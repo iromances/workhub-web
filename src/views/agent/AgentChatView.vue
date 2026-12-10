@@ -17,9 +17,10 @@ import {
   type AgentConversationStreamSession,
 } from '@/api/agent'
 import { useAuthStore } from '@/stores/auth'
-import type { AgentChatActivity, AgentConversation, AgentConversationMessage, AgentDefinition, AgentDeliverable, AgentEvent, AgentRun } from '@/types/agent'
+import type { AgentChatActivity, AgentConversation, AgentConversationDetail, AgentConversationInfo, AgentConversationMessage, AgentDefinition, AgentDeliverable, AgentEvent, AgentRun } from '@/types/agent'
 import AgentConversationList from './AgentConversationList.vue'
 import AgentChatMessages from './AgentChatMessages.vue'
+import { ascendingMessages, conversationListItem, conversationOf, isReplyingStatus } from './agentConversation'
 import { buildAgentReportDocument } from './agentReportPresentation'
 import { errorText, localTime, requestKey } from './agentPresentation'
 
@@ -39,8 +40,9 @@ const convPage = ref(1)
 const convTotal = ref(0)
 const convLoading = ref(false)
 const convError = ref('')
+const convCreateError = ref('')
 
-const conversation = ref<AgentConversation | null>(null)
+const conversation = ref<AgentConversationInfo | null>(null)
 const messages = ref<AgentConversationMessage[]>([])
 const hasMore = ref(false)
 const loadingMessages = ref(false)
@@ -71,16 +73,12 @@ let active = true
 let initialized = false
 let autoSelected = false
 
-function isActiveStatus(status: string | null): boolean {
-  return !!status && ['QUEUED', 'RUNNING', 'CANCELLING'].includes(status)
-}
-
 async function loadConversations(quiet = false) {
   const epoch = ++conversationEpoch
   if (!quiet) convLoading.value = true
   convError.value = ''
   try {
-    const result = await fetchAgentConversations(agentId.value, { keyword: convKeyword.value, page: convPage.value, size: 20 })
+    const result = await fetchAgentConversations(agentId.value, { keyword: convKeyword.value, page: convPage.value, pageSize: 20 })
     if (epoch !== conversationEpoch || !active) return
     conversations.value = result.items
     convTotal.value = result.total
@@ -97,6 +95,13 @@ function selectConversation(target: AgentConversation) {
   if (target.id !== conversationId.value) void router.push({ name: 'agent-conversations', params: { agentId: agentId.value, conversationId: target.id } })
 }
 
+/** 应用会话详情：会话信息 + 按时间正序的消息流 + 是否还有更早的消息。 */
+function applyDetail(result: AgentConversationDetail) {
+  conversation.value = conversationOf(result)
+  messages.value = ascendingMessages(result)
+  hasMore.value = result.messages.hasMore
+}
+
 async function loadConversation(earlier = false) {
   const cid = conversationId.value
   if (!cid) return
@@ -108,18 +113,17 @@ async function loadConversation(earlier = false) {
     const before = earlier && messages.value.length ? messages.value[0].ordinal : undefined
     const result = await fetchAgentConversation(agentId.value, cid, { beforeOrdinal: before, size: 50 })
     if (epoch !== messageEpoch || conversationId.value !== cid || !active) return
-    const ascending = result.messages.slice().reverse()
     if (earlier) {
+      // 向前翻页：只补充尚未加载的更早消息，保留当前消息流。
       const known = new Set(messages.value.map(item => item.id))
-      messages.value = [...ascending.filter(item => !known.has(item.id)), ...messages.value]
+      messages.value = [...ascendingMessages(result).filter(item => !known.has(item.id)), ...messages.value]
     } else {
-      conversation.value = result.conversation
-      messages.value = ascending
-      const last = ascending[ascending.length - 1]
-      if (last && last.role === 'ASSISTANT' && isActiveStatus(last.status)) await resumeTurn(last)
+      applyDetail(result)
+      const last = messages.value[messages.value.length - 1]
+      if (last && last.role === 'ASSISTANT' && isReplyingStatus(last.status)) await resumeTurn(last)
       else cleanupTurn()
     }
-    hasMore.value = result.hasMore
+    hasMore.value = result.messages.hasMore
     void scrollToEnd(false)
   } catch (cause) { if (epoch === messageEpoch) messageError.value = errorText(cause) }
   finally {
@@ -208,17 +212,30 @@ function openStream(runId: string) {
 async function finishTurn() {
   const cid = conversationId.value
   const epoch = messageEpoch
+  const streamedId = streamingMessageId.value
+  const streamedText = streamText.value
+  const endedStatus = streamStatus.value
   cleanupTurn()
   if (!cid) return
   try {
     const result = await fetchAgentConversation(agentId.value, cid, { size: 50 })
     if (epoch !== messageEpoch || conversationId.value !== cid || !active) return
-    conversation.value = result.conversation
-    messages.value = result.messages.slice().reverse()
-    hasMore.value = result.hasMore
+    applyDetail(result)
     void scrollToEnd(false)
-  } catch { /* 保留现有内容，可手动刷新 */ }
+  } catch {
+    // 详情读取失败时保留已流式收到的回复，真实回复不能从页面上消失。
+    keepStreamedReply(streamedId, streamedText, endedStatus)
+  }
   void loadConversations(true)
+}
+
+/** 轮次已结束但详情读取失败：用流式文本回填空的员工消息，状态取流结束时的状态。 */
+function keepStreamedReply(messageId: string, text: string, status: string | null) {
+  if (!messageId || !text) return
+  const index = messages.value.findIndex(item => item.id === messageId)
+  if (index < 0 || messages.value[index].content) return
+  const streamed = messages.value[index]
+  messages.value = [...messages.value.slice(0, index), { ...streamed, content: text, status: status || streamed.status }, ...messages.value.slice(index + 1)]
 }
 
 function startPolling() {
@@ -234,13 +251,11 @@ async function pollOnce() {
   const epoch = messageEpoch
   try {
     const result = await fetchAgentConversation(agentId.value, cid, { size: 50 })
-    if (epoch !== messageEpoch || conversationId.value !== cid || !active) { stopPolling(); return }
-    conversation.value = result.conversation
-    messages.value = result.messages.slice().reverse()
-    hasMore.value = result.hasMore
-    const last = messages.value[messages.value.length - 1]
-    // 轮次结束即停；SSE 完全不可用时以拉取到的消息内容展示进度。
-    if (!last || last.role !== 'ASSISTANT' || !isActiveStatus(last.status)) {
+      if (epoch !== messageEpoch || conversationId.value !== cid || !active) { stopPolling(); return }
+      applyDetail(result)
+      const last = messages.value[messages.value.length - 1]
+      // 轮次结束即停；SSE 完全不可用时以拉取到的消息内容展示进度。
+      if (!last || last.role !== 'ASSISTANT' || !isReplyingStatus(last.status)) {
       stopPolling()
       streamingMessageId.value = ''
       streamText.value = ''
@@ -317,11 +332,22 @@ async function stopTurn() {
   stopping.value = true
   turnError.value = ''
   try {
-    await cancelAgentRun(run)
+    await cancelWithLatestVersion(run)
     ElMessage.success('已发送停止请求')
     streamStatus.value = 'CANCELLING'
   } catch (cause) { turnError.value = errorText(cause) }
   finally { stopping.value = false }
+}
+
+/** 运行版本在执行过程中递增，发送时拿到的版本会过期：每次先取最新版本再取消，期间再变化则重取重试。 */
+async function cancelWithLatestVersion(run: AgentRun, attempts = 3): Promise<void> {
+  const latest = run.taskId ? (await fetchAgentRun(run.taskId, run.id)).run : run
+  try {
+    await cancelAgentRun(latest)
+  } catch (cause) {
+    if (attempts <= 1 || !errorText(cause).includes('版本已变化')) throw cause
+    return cancelWithLatestVersion(run, attempts - 1)
+  }
 }
 
 /** 失败/已停止的最后一条员工消息可重发：原消息换新运行。 */
@@ -343,12 +369,13 @@ async function retryMessage(message: AgentConversationMessage) {
 }
 
 async function createConversation() {
+  convCreateError.value = ''
   try {
     const created = await createAgentConversation(agentId.value)
-    conversations.value = [created, ...conversations.value]
+    conversations.value = [conversationListItem(created), ...conversations.value]
     convTotal.value += 1
     void router.push({ name: 'agent-conversations', params: { agentId: agentId.value, conversationId: created.id } })
-  } catch (cause) { convError.value = errorText(cause) }
+  } catch (cause) { convCreateError.value = errorText(cause) }
 }
 
 async function removeConversation(target: AgentConversation) {
@@ -356,7 +383,7 @@ async function removeConversation(target: AgentConversation) {
     await ElMessageBox.confirm('删除后该会话的消息与对话轮次一并删除，任务轮次不受影响。', `删除会话 ${target.title || ''}`, { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
   } catch { return }
   try {
-    await deleteAgentConversation(agentId.value, target.id)
+    await deleteAgentConversation(agentId.value, target.id, target.version)
     ElMessage.success('会话已删除')
     conversations.value = conversations.value.filter(item => item.id !== target.id)
     convTotal.value = Math.max(0, convTotal.value - 1)
@@ -372,7 +399,11 @@ async function removeConversation(target: AgentConversation) {
         void router.push({ name: 'agent-conversations', params: { agentId: agentId.value } })
       }
     }
-  } catch (cause) { ElMessage.error(errorText(cause)) }
+  } catch (cause) {
+    ElMessage.error(errorText(cause))
+    // 版本过期等失败后刷新列表，拿到最新版本号再重试
+    void loadConversations(true)
+  }
 }
 
 function onSearch(keyword: string) {
@@ -472,6 +503,7 @@ onUnmounted(() => { active = false; cleanupTurn() })
   <div class="agent-chat">
     <div class="chat-error">
       <el-alert v-if="convError" :title="`会话列表读取失败：${convError}`" type="error" :closable="false" show-icon class="feedback" />
+      <el-alert v-if="convCreateError" :title="`新建会话失败：${convCreateError}`" type="error" :closable="false" show-icon class="feedback" />
     </div>
     <AgentConversationList
       :conversations="conversations" :active-id="conversationId" :loading="convLoading"

@@ -27,6 +27,8 @@ const editorError = ref('')
 const form = reactive({ name: '', description: '', type: '', content: '' })
 const editingEntry = ref<AgentMemoryEntry | null>(null)
 const namePattern = /^[A-Za-z0-9_-]+$/
+/** 与后端一致：类型只能包含字母、数字、下划线、冒号和中划线。 */
+const typePattern = /^[A-Za-z0-9_:-]+$/
 
 async function load(quiet = false) {
   if (!agentId.value) return
@@ -35,7 +37,7 @@ async function load(quiet = false) {
   try {
     const [memory, conversations] = await Promise.all([
       fetchAgentMemory(agentId.value),
-      fetchAgentConversations(agentId.value, { page: 1, size: 50 }).then(page => ({ items: page.items, error: '' }), (cause: unknown) => ({ items: [] as { running: boolean }[], error: errorText(cause) })),
+      fetchAgentConversations(agentId.value, { page: 1, pageSize: 50 }).then(page => ({ items: page.items, error: '' }), (cause: unknown) => ({ items: [] as { running: boolean }[], error: errorText(cause) })),
     ])
     entries.value = memory
     chatRunning.value = conversations.items.some(item => item.running)
@@ -62,6 +64,7 @@ function openEdit(entry: AgentMemoryEntry) {
 }
 async function save() {
   if (!form.name.trim() || !namePattern.test(form.name.trim())) { editorError.value = '名称仅限字母、数字、下划线和中划线'; return }
+  if (form.type.trim() && !typePattern.test(form.type.trim())) { editorError.value = '记忆类型只能包含字母、数字、下划线、冒号和中划线'; return }
   if (!form.content.trim()) { editorError.value = '请填写记忆正文'; return }
   busy.value = true
   editorError.value = ''
@@ -96,7 +99,7 @@ async function remove(entry: AgentMemoryEntry) {
 }
 async function refreshRunning() {
   try {
-    const page = await fetchAgentConversations(agentId.value, { page: 1, size: 50 })
+    const page = await fetchAgentConversations(agentId.value, { page: 1, pageSize: 50 })
     chatRunning.value = page.items.some(item => item.running)
   } catch { /* 状态刷新失败不影响主流程 */ }
 }
@@ -138,7 +141,7 @@ onActivated(() => void load(true))
           <el-input v-model="form.name" :disabled="!!editingEntry" maxlength="100" placeholder="仅限字母、数字、下划线和中划线；保存后不可改名" />
         </el-form-item>
         <el-form-item label="描述"><el-input v-model="form.description" maxlength="500" placeholder="一句话说明该条记忆的用途，会出现在索引中" /></el-form-item>
-        <el-form-item label="类型"><el-input v-model="form.type" maxlength="64" placeholder="例如：偏好、事实、流程；可留空" /></el-form-item>
+        <el-form-item label="类型"><el-input v-model="form.type" maxlength="64" placeholder="例如：preference、fact、workflow；可留空" /></el-form-item>
         <el-form-item label="正文" required>
           <el-input v-model="form.content" type="textarea" :autosize="{ minRows: 8, maxRows: 20 }" maxlength="262144" show-word-limit placeholder="Markdown 正文；单条上限 256 KiB" />
         </el-form-item>

@@ -138,17 +138,22 @@ export interface AgentIssue {
 /** ===== 对话式交互与记忆管理（REQ-5e0a9e11，design §3）===== */
 export type AgentRunInteraction = 'TASK' | 'CHAT'
 
-/** 会话摘要：按最近活动倒序，含进行中轮次标记。 */
-export interface AgentConversation {
+/** 会话的公共字段；version 为乐观锁版本，删除会话时回传。 */
+export interface AgentConversationInfo {
   id: string
   agentId: string
   title: string
-  lastSummary: string | null
-  /** 是否有进行中的对话轮次（QUEUED/RUNNING/CANCELLING）。 */
-  running: boolean
-  runId: string | null
+  version: number
   createdAt: string
   updatedAt: string
+}
+
+/** 会话列表项：按最近活动倒序，含进行中轮次标记。 */
+export interface AgentConversation extends AgentConversationInfo {
+  lastSummary: string | null
+  /** 是否有进行中的对话轮次。 */
+  running: boolean
+  runId: string | null
 }
 
 export type AgentMessageRole = 'USER' | 'ASSISTANT'
@@ -162,8 +167,10 @@ export interface AgentConversationMessage {
   role: AgentMessageRole
   content: string
   runId: string | null
-  /** 员工消息由运行状态合成（design §2 状态表）；用户消息为 null。 */
+  /** 员工消息的状态由关联运行合成：REPLYING / COMPLETED / FAILED / STOPPED / INTERRUPTED；用户消息为 null。 */
   status: string | null
+  /** 关联运行已失败或已停止，可重发（仅最后一条员工消息生效）。 */
+  retryAllowed: boolean
   /** runId 指向运行的来源；TASK 表示任务轮次回执，前端渲染为报告卡片。 */
   interaction: AgentRunInteraction | null
   /** 关联运行的任务标识（停止与过程明细按任务级接口调用）。 */
@@ -173,11 +180,12 @@ export interface AgentConversationMessage {
   createdAt: string
 }
 
-/** 会话详情：messages 倒序返回（新→旧），向前翻页用 beforeOrdinal。 */
-export interface AgentConversationDetail {
-  conversation: AgentConversation
-  messages: AgentConversationMessage[]
-  hasMore: boolean
+/** 会话详情：会话字段平铺；messages 按 ordinal 倒序分页（新→旧），向前翻页用 beforeOrdinal。 */
+export interface AgentConversationDetail extends AgentConversationInfo {
+  nativeSessionId: string | null
+  cliType: string | null
+  createdBy: string
+  messages: { items: AgentConversationMessage[]; hasMore: boolean }
 }
 
 /** 发送或重发的结果：重发时 userMessage 为 null（消息不变，仅换新运行）。 */

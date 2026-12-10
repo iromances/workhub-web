@@ -51,21 +51,23 @@ export const deployAgentIssue = (issue: AgentIssue, outcome: 'PASS' | 'FAIL') =>
 export const fetchStructuredAgentReport = (agentId: string, runId: string) => data(http.get<ApiResponse<{ available: boolean; report?: import('@/types/agentReport').StructuredReport }>>(`/agents/${segment(agentId)}/runs/${segment(runId)}/report`))
 
 /** ===== 会话、消息、记忆与交付物（REQ-5e0a9e11 design §3，路径前缀 /api/agents/{agentId}）===== */
-export interface AgentConversationListQuery { keyword?: string; page?: number; size?: number }
+export interface AgentConversationListQuery { keyword?: string; page?: number; pageSize?: number }
 
 export const fetchAgentConversations = (agentId: string, query: AgentConversationListQuery = {}) =>
   data(http.get<ApiResponse<PageResponse<AgentConversation>>>(`/agents/${segment(agentId)}/conversations`, {
-    params: { keyword: query.keyword?.trim() || undefined, page: query.page ?? 1, size: query.size ?? 20 },
+    params: { keyword: query.keyword?.trim() || undefined, page: query.page ?? 1, pageSize: query.pageSize ?? 20 },
   }))
+/** 新建会话：返回会话详情（消息分页为空）。 */
 export const createAgentConversation = (agentId: string) =>
-  data(http.post<ApiResponse<AgentConversation>>(`/agents/${segment(agentId)}/conversations`))
+  data(http.post<ApiResponse<AgentConversationDetail>>(`/agents/${segment(agentId)}/conversations`))
 /** 消息倒序分页（新→旧）；beforeOrdinal 取上一页最旧一条的 ordinal。 */
 export const fetchAgentConversation = (agentId: string, conversationId: string, query: { beforeOrdinal?: number; size?: number } = {}) =>
   data(http.get<ApiResponse<AgentConversationDetail>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}`, {
     params: { beforeOrdinal: query.beforeOrdinal, size: query.size ?? 50 },
   }))
-export const deleteAgentConversation = (agentId: string, conversationId: string) =>
-  data(http.delete<ApiResponse<null>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}`))
+/** 删除会话须带会话的乐观锁版本（列表与详情都会给出）。 */
+export const deleteAgentConversation = (agentId: string, conversationId: string, expectedVersion: number) =>
+  data(http.delete<ApiResponse<null>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}`, { params: { expectedVersion } }))
 /** 发送消息：1–12000 字符；返回用户消息、空的员工消息和排队中的运行。 */
 export const sendAgentConversationMessage = (agentId: string, conversationId: string, content: string, requestKey: string) =>
   data(http.post<ApiResponse<AgentConversationTurn>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}/messages`, { content, requestKey }))
