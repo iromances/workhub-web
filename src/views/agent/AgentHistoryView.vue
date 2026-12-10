@@ -15,7 +15,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const agent = inject<Ref<AgentDefinition | null>>('workspaceAgent', ref(null))
-const options = ref<AgentOptions>({ providers: [], scopes: [], positions: [] })
+const options = ref<AgentOptions>({ providers: [], scopes: [] })
 /** 职责执行任务：数字员工唯一的常设执行配置，「开始新一轮」与「执行设置」都作用于它。 */
 const dutyTask = ref<AgentTask | null>(null)
 const dutyError = ref('')
@@ -139,10 +139,10 @@ onUnmounted(() => { active = false; runEpoch++; detailEpoch++; window.removeEven
 
 <template>
   <div class="agent-history">
-    <h3 v-if="dutyTask" class="task-objective">{{ dutyTask.specification.objective || '按员工职责执行' }}</h3>
+    <h3 v-if="dutyTask" class="task-objective">{{ dutyTask.specification.objective || '按员工描述执行' }}</h3>
     <div v-if="agent" class="duty-brief">
-      <span class="duty-label">职责</span>
-      <p ref="dutyText" class="duty-text" :class="{ 'is-expanded': dutyExpanded }">{{ agent.configuration.instructions }}</p>
+      <span class="duty-label">描述</span>
+      <p ref="dutyText" class="duty-text" :class="{ 'is-expanded': dutyExpanded }">{{ agent.configuration.description }}</p>
       <el-button v-if="dutyClamped" class="duty-toggle" link type="primary" :aria-expanded="dutyExpanded" @click="dutyExpanded = !dutyExpanded">{{ dutyExpanded ? '收起' : '展开' }}</el-button>
     </div>
     <p v-if="dutyTask?.specification.acceptanceCriteria" class="description">验收：{{ dutyTask.specification.acceptanceCriteria }}</p>

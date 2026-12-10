@@ -92,7 +92,7 @@ defineExpose({ submit, saving })
     <el-alert v-if="error" :title="error" type="error" :closable="false" class="feedback" />
     <el-alert type="info" :closable="false" show-icon class="feedback" title="修改只影响后续新运行；已有运行保留原配置快照。" />
     <el-form label-width="110px" :disabled="saving || disabled" @submit.prevent="submit">
-      <el-form-item label="工作目标"><el-input v-model="form.objective" type="textarea" :rows="3" maxlength="12000" placeholder="例如：巡检生产环境的系统预警、服务监测与业务监测；可留空，默认按员工职责执行" /></el-form-item>
+      <el-form-item label="工作目标"><el-input v-model="form.objective" type="textarea" :rows="3" maxlength="12000" placeholder="例如：巡检生产环境的系统预警、服务监测与业务监测；可留空，默认按员工描述执行" /></el-form-item>
       <el-form-item label="补充资料"><el-input v-model="form.context" type="textarea" :autosize="{ minRows: 6, maxRows: 16 }" maxlength="24000" placeholder="提供已知情况、限制或需要参考的资料" /></el-form-item>
       <el-form-item label="期望产物" required><el-checkbox-group v-model="form.expectedArtifacts"><el-checkbox v-for="(label, kind) in artifactLabels" :key="kind" :value="kind">{{ label }}</el-checkbox></el-checkbox-group></el-form-item>
       <el-form-item label="数据范围">

@@ -68,7 +68,7 @@ watch(() => route.name, name => {
         <div>
           <h2>数字员工 › {{ agent?.configuration.name ?? agentId }}</h2>
           <p class="description">
-            <template v-if="agent">{{ agent.configuration.position }} · 归属人 {{ agent.ownerName }}</template>
+            <template v-if="agent">归属人 {{ agent.ownerName }}</template>
             <template v-else-if="!loadError">正在读取员工信息…</template>
           </p>
         </div>

@@ -1,8 +1,7 @@
 export interface AgentScope { businessLineCode: string; environmentCode: string }
 export interface AgentConfiguration {
   name: string
-  position: string
-  instructions: string
+  description: string
   providerConfigId: number
   model: string | null
   scopes: AgentScope[]
@@ -100,7 +99,6 @@ export interface AgentRunAcceptance {
 export interface AgentOptions {
   providers: { id: number; code: string; name: string; channelType: string; defaultModel: string | null; enabled: boolean }[]
   scopes: { businessLineCode: string; businessLineName: string; environments: string[] }[]
-  positions: { code: string; name: string }[]
 }
 
 export type AgentReconciliationAction = 'RESUME' | 'WAIT_INPUT' | 'CANCEL'

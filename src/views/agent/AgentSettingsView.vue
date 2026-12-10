@@ -13,7 +13,7 @@ const agent = inject<Ref<AgentDefinition | null>>('workspaceAgent', ref(null))
 const canEdit = inject<Ref<boolean>>('workspaceCanEdit', ref(false))
 const agentId = computed(() => String(route.params.agentId || ''))
 
-const options = ref<AgentOptions>({ providers: [], scopes: [], positions: [] })
+const options = ref<AgentOptions>({ providers: [], scopes: [] })
 const dutyTask = ref<AgentTask | null>(null)
 const dutyError = ref('')
 const loading = ref(false)
@@ -49,7 +49,7 @@ onMounted(load)
 
     <section class="settings-section">
       <header class="section-head">
-        <div><h3>基本配置</h3><p class="section-hint">身份、岗位、职责、授权范围与模型；保存后下一轮对话即按新配置执行。</p></div>
+        <div><h3>基本配置</h3><p class="section-hint">名称、描述、授权范围与模型；保存后下一轮对话即按新配置执行。</p></div>
         <el-button v-if="canEdit" type="primary" :loading="configForm?.saving" @click="configForm?.submit()">保存配置</el-button>
       </header>
       <AgentConfigForm v-if="agent" ref="configForm" :agent="agent" :options="options" :disabled="!canEdit" @saved="onAgentSaved" />

@@ -11,7 +11,7 @@ const emit = defineEmits<{ saved: [AgentDefinition] }>()
 const saving = ref(false)
 const error = ref('')
 const selectedScopes = ref<string[]>([])
-const form = reactive<AgentConfiguration>({ name: '', position: '', instructions: '', providerConfigId: 0, model: null, scopes: [], maxSteps: 40, maxRunSeconds: 900, maxConcurrentRuns: 1, alertLevel: 'P0', alertChannels: ['INBOX'] })
+const form = reactive<AgentConfiguration>({ name: '', description: '', providerConfigId: 0, model: null, scopes: [], maxSteps: 40, maxRunSeconds: 900, maxConcurrentRuns: 1, alertLevel: 'P0', alertChannels: ['INBOX'] })
 const provider = computed(() => props.options.providers.find(item => item.id === form.providerConfigId))
 const scopeOptions = computed(() => props.options.scopes.flatMap(line => line.environments.map(environment => ({
   value: `${line.businessLineCode}/${environment}`, label: `${line.businessLineName} / ${environment}`,
@@ -19,8 +19,8 @@ const scopeOptions = computed(() => props.options.scopes.flatMap(line => line.en
 
 function init() {
   error.value = ''
-  Object.assign(form, props.agent ? { position: '', alertLevel: 'P0', alertChannels: ['INBOX'], ...JSON.parse(JSON.stringify(props.agent.configuration)) } : {
-    name: '', position: '', instructions: '', providerConfigId: 0, model: null, scopes: [], maxSteps: 40, maxRunSeconds: 900, maxConcurrentRuns: 1,
+  Object.assign(form, props.agent ? { alertLevel: 'P0', alertChannels: ['INBOX'], ...JSON.parse(JSON.stringify(props.agent.configuration)) } : {
+    name: '', description: '', providerConfigId: 0, model: null, scopes: [], maxSteps: 40, maxRunSeconds: 900, maxConcurrentRuns: 1,
     alertLevel: 'P0', alertChannels: ['INBOX'],
   })
   form.alertLevel = form.alertLevel || 'P0'
@@ -36,8 +36,7 @@ watch(() => props.options.providers.map(item => `${item.id}:${item.enabled}`).jo
   if (!form.providerConfigId) form.providerConfigId = props.options.providers.find(item => item.enabled)?.id || 0
 })
 async function submit() {
-  if (!form.name.trim() || !form.instructions.trim() || !form.providerConfigId) { error.value = '请填写名称、职责并选择 AI 接入'; return }
-  if (!form.position) { error.value = '请选择岗位'; return }
+  if (!form.name.trim() || !form.description.trim() || !form.providerConfigId) { error.value = '请填写名称、描述并选择 AI 接入'; return }
   if (!form.model?.trim() && !provider.value?.defaultModel) { error.value = '请填写模型，或先为所选 AI 配置默认模型'; return }
   if (!form.alertChannels?.length) { error.value = '请至少选择一种预警方式'; return }
   saving.value = true
@@ -58,9 +57,8 @@ defineExpose({ submit, saving })
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="feedback" />
     <el-form label-width="100px" :disabled="saving || disabled" @submit.prevent="submit">
       <el-form-item label="名称" required><el-input v-model="form.name" maxlength="128" placeholder="例如：工作台巡检助手" /></el-form-item>
-      <el-form-item label="岗位" required><el-select v-model="form.position" filterable placeholder="选择岗位；可输入关键字过滤"><el-option v-for="item in options.positions" :key="item.code" :value="item.code" :label="item.name" /></el-select></el-form-item>
-      <el-form-item label="职责" required>
-        <el-input v-model="form.instructions" type="textarea" :autosize="{ minRows: 8, maxRows: 24 }" maxlength="12000" :placeholder="`建议公式：身份 + 常态职责边界 + 输出习惯 + 升级规则。写长期不变的常态职责，常态的工作目标在「历史 → 执行设置」里填写，业务线/环境在业务范围选择，不写代码坐标。\n例如：你是xx业务线的运维数字员工。负责监控逾期账款、扣款失败与账务差异，按周输出巡检报告。只做查询与分析，不得修改业务数据；发现重大差异或需要人工决策的事项，在报告中单列“需人工处理”并说明理由。`" />
+      <el-form-item label="描述" required>
+        <el-input v-model="form.description" type="textarea" :autosize="{ minRows: 8, maxRows: 24 }" maxlength="12000" placeholder="说明我是谁，主要职责是什么" />
       </el-form-item>
       <el-form-item label="AI 接入" required>
         <el-select :model-value="form.providerConfigId || undefined" placeholder="选择系统已配置的 AI" filterable @update:model-value="form.providerConfigId = $event ?? 0">
