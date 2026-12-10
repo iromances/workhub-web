@@ -26,7 +26,7 @@ import type {
   CodexModelCatalog,
 } from '@/types/ai-config'
 
-import { createCodexCatalogLoader, matchingEffort, reasoningAfterModelChange, validateCliSelection,
+import { catalogModel, createCodexCatalogLoader, matchingEffort, reasoningAfterModelChange, validateCliSelection,
   type CodexCatalogState } from './codexModelForm'
 
 interface OptionItem {
@@ -184,7 +184,8 @@ function cliModelText(value?: string) {
 let originalCli: ChannelForm | null = null
 const isZCode = computed(() => providerForm.cli.cliType === 'ZCODE')
 const cliModels = computed(() => cliCatalog.catalog?.models ?? [])
-const selectedCliModel = computed(() => cliModels.value.find(item => item.model === providerForm.cli.defaultModel))
+/** 模型可只写模型名：按目录里同名（不分大小写）的模型取推理档位，供应商由后端在运行机器上解析。 */
+const selectedCliModel = computed(() => catalogModel(cliCatalog.catalog, providerForm.cli.defaultModel, isZCode.value))
 const cliEfforts = computed(() => selectedCliModel.value?.supportedReasoningEfforts ?? [])
 const cliModelMissing = computed(() => !!providerForm.cli.defaultModel && !selectedCliModel.value)
 const cliEffortMissing = computed(() => !!providerForm.cli.defaultReasoningLevel
@@ -226,7 +227,7 @@ function cliEnabledChanged() {
 }
 
 function validateZCodeFormat(channel: ChannelForm) {
-  if (!/^[^\s/$]+\/[^\s$]+$/.test(channel.defaultModel)) return '请填写 ZCode 的 Provider/Model 标识'
+  if (!/^[^\s/$]+(?:\/[^\s$]+)?$/.test(channel.defaultModel)) return '请填写 ZCode 的模型名或 Provider/Model 标识'
   if (!channel.defaultReasoningLevel.trim()) return '请填写 ZCode 模型支持的推理档位'
   if (channel.defaultSpeedMode !== 'STANDARD') return 'ZCode 速度使用标准模式'
   return ''
@@ -235,7 +236,11 @@ function validateZCodeFormat(channel: ChannelForm) {
 /** 仅接入配置弹框使用：目录选型校验依赖该弹框的 cliCatalog 与 originalCli */
 function validateZCode(channel: ChannelForm) {
   if (!channel.enabled) return ''
-  return validateZCodeFormat(channel) || validateCliSelection(channel, originalCli, cliCatalog.catalog)
+  const format = validateZCodeFormat(channel)
+  if (format) return format
+  const catalogMatched = selectedCliModel.value?.model
+  return validateCliSelection(catalogMatched && catalogMatched !== channel.defaultModel ? { ...channel, defaultModel: catalogMatched } : channel,
+    originalCli, cliCatalog.catalog, true)
 }
 
 function cliModelChanged() {
@@ -608,7 +613,7 @@ async function saveProviderForm() {
     providerChannelTab.value = invalidDefault.channelType
     return
   }
-  if (providerForm.cli.enabled && !providerForm.cli.cliCommand) {
+  if (providerForm.cli.enabled && !providerForm.cli.cliCommand && !isZCode.value) {
     ElMessage.warning('请填写 CLI 命令')
     providerChannelTab.value = 'CLI'
     return
@@ -725,7 +730,7 @@ function validateProviderConnection(channel: ChannelForm): string {
     if (!channel.apiProtocol || !channel.apiBaseUrl || !channel.apiKey) {
       return '请完整填写 API 协议、Base URL 和 API Key'
     }
-  } else if (!channel.cliCommand) {
+  } else if (!channel.cliCommand && channel.cliType !== 'ZCODE') {
     return '请先填写 CLI 命令'
   } else if (channel.cliType === 'ZCODE') {
     return validateZCode(channel)
@@ -1308,15 +1313,15 @@ onMounted(async () => {
               title="原配置的模型或推理强度当前不可选，已保留原值，请核对后选择。" type="warning" :closable="false" show-icon />
             <div class="form-grid two-grid">
               <el-form-item label="CLI命令">
-                <el-input v-model="providerForm.cli.cliCommand" :placeholder="isZCode ? 'zcode 或已安装 zcode.cjs 的绝对路径' : '例如 codex'" @input="invalidateCliCatalog" @change="loadCliCatalog()" />
+                <el-input v-model="providerForm.cli.cliCommand" :placeholder="isZCode ? 'zcode 或留空：自动查找本机已安装的 ZCode；也可填 zcode.cjs 的绝对路径' : '例如 codex'" @input="invalidateCliCatalog" @change="loadCliCatalog()" />
               </el-form-item>
               <el-form-item v-if="!isZCode" label="CLI工作目录">
                 <el-input v-model="providerForm.cli.cliWorkingDirectory" @input="invalidateCliCatalog" @change="loadCliCatalog()" />
               </el-form-item>
             </div>
             <div v-if="isZCode" class="form-grid two-grid">
-              <el-form-item label="Node 程序（CJS 分发）"><el-input v-model="providerForm.cli.cliRuntimeCommand" @input="invalidateCliCatalog" @change="loadCliCatalog()" placeholder="留空使用 node；填写已有兼容版本的程序路径" /></el-form-item>
-              <el-form-item label="内置 Provider 定义"><el-input v-model="providerForm.cli.cliBuiltinConfigPath" @input="invalidateCliCatalog" @change="loadCliCatalog()" placeholder="已安装分发包中的 zcode-builtin.json；Mac App CJS 可自动定位" /></el-form-item>
+              <el-form-item label="Node 程序（CJS 分发）"><el-input v-model="providerForm.cli.cliRuntimeCommand" @input="invalidateCliCatalog" @change="loadCliCatalog()" placeholder="留空取 PATH 上的 node，或由本机环境变量 WORKHUB_ZCODE_NODE 指定；也可填写兼容版本的程序路径" /></el-form-item>
+              <el-form-item label="内置 Provider 定义"><el-input v-model="providerForm.cli.cliBuiltinConfigPath" @input="invalidateCliCatalog" @change="loadCliCatalog()" placeholder="留空时按 zcode.cjs 的位置取已安装分发包中的 zcode-builtin.json；也可填写其绝对路径" /></el-form-item>
               <el-form-item label="个人 Provider 配置"><el-input v-model="providerForm.cli.cliPersonalConfigPath" @input="invalidateCliCatalog" @change="loadCliCatalog()" placeholder="留空使用服务用户 ~/.zcode/v2/provider_config.json" /></el-form-item>
             </div>
             <div class="form-grid three-grid">
@@ -1328,7 +1333,7 @@ onMounted(async () => {
                     <span v-if="cliCatalog.catalog && !cliCatalog.loading" class="sub-text">{{ cliCatalog.catalog.cached ? '使用最近查询结果' : '模型列表已更新' }} · {{ new Date(cliCatalog.catalog.fetchedAt).toLocaleTimeString() }}</span>
                   </span>
                 </template>
-                <el-select v-model="providerForm.cli.defaultModel" filterable style="width: 100%"
+                <el-select v-model="providerForm.cli.defaultModel" filterable :allow-create="isZCode" :default-first-option="isZCode" style="width: 100%"
                   :loading="cliCatalog.loading" :disabled="!cliCatalog.catalog || cliCatalog.loading" @change="cliModelChanged">
                   <el-option v-if="cliModelMissing" :value="providerForm.cli.defaultModel"
                     :label="providerForm.cli.defaultModel + (cliCatalog.catalog ? '（当前不可选）' : '（原配置）')" disabled />

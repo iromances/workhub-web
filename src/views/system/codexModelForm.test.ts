@@ -1,5 +1,5 @@
 import type { CodexModelCatalog } from '../../types/ai-config'
-import { createCodexCatalogLoader, matchingEffort, reasoningAfterModelChange, validateCliSelection, type CodexCatalogState } from './codexModelForm'
+import { catalogModel, createCodexCatalogLoader, matchingEffort, reasoningAfterModelChange, validateCliSelection, type CodexCatalogState } from './codexModelForm'
 
 let checks = 0
 function equal(actual: unknown, expected: unknown, message: string) {
@@ -70,3 +70,14 @@ const glm = { ...model, model: 'provider/glm-5.3', defaultReasoningEffort: 'max'
   { reasoningEffort: 'low', description: '' }, { reasoningEffort: 'high', description: '' }, { reasoningEffort: 'max', description: '' }] }
 equal(reasoningAfterModelChange(glm, 'low'), 'low', 'GLM 切换保留支持的 low')
 equal(reasoningAfterModelChange(glm, 'ultra'), 'max', 'GLM 切换使用目录默认 max')
+
+// ZCode 只写模型名：按目录里同名（不分大小写）的模型校验档位，供应商由后端在运行机器上解析
+const zcodeCatalog: CodexModelCatalog = { models: [{ ...glm, model: 'new-provider/GLM-5.3' }], fetchedAt: '2026-12-10T00:00:00Z', cached: false }
+equal(catalogModel(zcodeCatalog, 'GLM-5.3', true)?.model, 'new-provider/GLM-5.3', 'ZCode 模型名不分大小写对应目录项')
+equal(catalogModel(zcodeCatalog, 'GLM-5.3', false), undefined, 'Codex 不按模型名忽略大小写匹配')
+const portable = { ...zcodeSaved, cliCommand: 'zcode', defaultModel: 'glm-5.3', defaultReasoningLevel: 'high' }
+equal(validateCliSelection(portable, zcodeSaved, zcodeCatalog, true), '', '只写模型名的 ZCode 配置可保存')
+equal(!!validateCliSelection({ ...portable, defaultReasoningLevel: 'medium' }, zcodeSaved, zcodeCatalog, true), true, '模型名对应的推理档位仍受目录约束')
+equal(!!validateCliSelection({ ...portable, defaultModel: 'glm-9' }, zcodeSaved, zcodeCatalog, true), true, '本机目录没有的模型名不能保存')
+equal(!!validateCliSelection({ ...portable, defaultModel: 'other/glm-5.3' }, zcodeSaved, zcodeCatalog, true), true, '写全标识时只认目录里完全相同的')
+equal(!!validateCliSelection({ ...saved, id: null, defaultModel: 'casemodel', defaultReasoningLevel: 'ultra' }, null, catalog), true, 'Codex 模型标识仍区分大小写')
