@@ -1,10 +1,10 @@
 # WorkHub 前端架构说明
 
-## 数字员工通用成果展示（2026-11-19）
+## 数字员工回复与报告渲染（2026-12-11 收口）
 
-运行成果采用左侧历史批次、右侧报告布局，窄屏历史列表可展开；首次优先当前页最近完成轮次，轮询保留人工选择。`AgentReportView` 和 `agentReportPresentation.ts` 统一所有员工的摘要、显式指标摘录和安全 Markdown 子集渲染，`agentReport.css` 同时用于页面及 HTML 导出。原始 HTML 作为文本，链接限制为 HTTP/HTTPS/页内锚点。
+对话回复、会话导出与正式报告共用一套安全渲染：`agentReportPresentation.ts` 的 `renderAgentReport` 只把受控的 Markdown 子集转成标记，原始 HTML 作为文本，链接限制为 HTTP/HTTPS/页内锚点；`buildAgentReportDocument` 导出单条回复或整个会话的 HTML，只有标题、元信息与正文。模型经 `submit_report` 提交的结构化正式报告由 `structuredAgentReport.ts` 转义渲染，页内 `AgentReportCard` 与下载的 HTML 同源。`agentReport.css` 同时用于页面及 HTML 导出。
 
-报告无明确摘要时显示有长度限制的“报告摘录”，无可识别指标时明确提示；不从任意数字推断业务统计，不以执行完成替代健康/验收。中文编号旧报告可分节，关键指标保留原始名称、值和统计上下文。API、数据库及权限保持现有契约。规格与验证归档于后端 REQ-10c04b69-e4fa-4bca-a80d-b32462f17230。
+页面只呈现模型给出的原文与结构化结果：不从正文推断摘要、“关键指标”或健康状态，不以执行完成替代健康/验收。旧的固定报告页与摘要、指标摘录已随任务模式删除，规格见后端 REQ-c051a911。
 
 ## 1. 技术栈
 
@@ -141,26 +141,22 @@ AI 接入弹框中的 CLI 通道从后端 `/manage/system/ai-provider/codex-mode
 业务监测详情默认查询失败的 XXL-JOB 日志。打开详情时，以该监测项上次采集日期为结束日期，查询包含该日在内的七天；采集日期缺失或无法解析时使用最近七天。手工重置筛选时同样默认查询最近七天的失败日志，日期与日志状态仍可由用户调整。
 
 
-## 数字员工（原 Agent 工作台，v4 扩展）
+## 数字员工（对话式，REQ-c051a911 收口）
 
 2026-11-06 起菜单、路由标题与页面标题显示“数字员工”；页内 Agent 实体称谓与代码标识（`/agents`、`agent:view`、`src/views/agent/` 等）保持不变。
 
-- 新增 `/agents`（agent:view），紧邻工作台入口。2026-11-26 起按 Agent → 运行呈现：页面配置多 Agent、选择已有 AI，员工列表「任务成果」直接打开该员工的任务成果弹框并「开始新一轮」，常设配置经「执行设置」调整（含手动/周期），可查看独立运行、补充指令、取消和重试；不再有任务列表与「分派任务」。
-- 类型与 API 分别位于 `src/types/agent.ts`、`src/api/agent.ts`；页面放在 `src/views/agent/`。表单及选择状态留在页面，不新增全局 store。
-- 接口使用 `/api/agents`、`/api/agents/{id}/duty-task`、`/api/agents/{id}/runs`、`/api/agents/options` 与任务级 `/api/agent-tasks`（执行、执行设置与运行操作按职责执行任务或运行自身的 `taskId` 调用）；后端返回已授权的选择项，不向页面发送密钥、执行命令或全局 MCP Token。写入携带版本，运行/补充使用请求标识；网络重试沿用原标识。
-- 运行和产物只呈现后端事实；`CANCELLING` 表示正在停止，`WAITING_RESOURCE` 表示需处理执行资源或核实外部状态。不能把已取消请求显示为已停止。`AI_REPORT` 与平台测试/部署证据分别标注。
-- 页面离开或被 KeepAlive 停用时停止轮询，恢复时重新读取状态。异步请求绑定当前 Agent/运行，旧响应不能覆盖新选择。时间字段来自 UTC，显示为浏览器本地时间。
-- 分支、Jenkins 审核和上线验证入口随后端相应契约接入；没有实际结果时不补造成功记录。
-- 工具管理（2026-11-07）：数字员工页头部新增「工具管理」入口（`agent:manage` 可见），打开 `AgentToolsDialog.vue` 列表编辑每个工具的人读名称与短描述，契约为 `GET/PUT /api/agent-tools`（乐观锁版本，保存后刷新 options）。`/api/agents/options` 的 tools 返回 `{code, name, description}`，Agent 配置与任务分派的工具选择器按名称显示、短描述作辅助提示；工具本体与 AI 运行时目录由后端代码定义，页面不提供增删。
+2026-12-11 起数字员工只有对话一种形态（对话 / 记忆 / 配置）：运行即对话轮次，必属于一个会话和一条消息；旧的“员工 → 任务 → 运行 → 固定报告”任务模式连同「历史」子页、任务成果与执行设置面板、候选变更、发布计划、复查与对账面板一并删除。本节只描述现行形态，后文带日期的条目是历史记录。
 
-- Agent 工作台增加授权范围内的巡检问题面板，类型/API 位于 `autonomy.ts`，调用 `/api/autonomy/cases`。按业务线/环境筛选，问题详情分别分页查看监测证据与不可变 AI 方案；当前只读查看，不增加未接入的批准或关闭动作。新选择和页面停用使旧请求失效，来源权限及范围由后端再次校验。
-
-- 运行详情增加“候选变更”页签，契约为 `/api/agent-changes` 列表及 `/{id}` 详情，使用 `agentChange.ts` 类型/API 和 `AgentChangesPanel.vue`。展示多仓库准确提交、拟交付分支、依赖顺序、差异及 AI 验收/回退建议；候选当前性和审核条件由后端返回。页面不把分支名当作远端交付证据，当前未接入审核动作。请求失败清除旧内容，切换运行及 KeepAlive 停用丢弃旧响应。
-
-- 候选详情通过 `/api/agent-changes/{id}/deliveries` 独立读取每仓库交付记录，展示实际分支、目标分支、MR 链接、最后核验时间及未知/冲突等状态；未登记与读取失败分开显示。交付请求失败清除旧交付内容但保留已成功读取的清单，切换版本/运行后丢弃旧响应。MR 链接只开放 http(s)，不提供页面直接推送或发布按钮。
-
-- 候选详情增加 `AgentReleasesPanel.vue`，使用 `agentRelease.ts` 类型/API 读取 `/api/agent-release-plans` 的列表和冻结材料、平台证据、Job 依赖、审核历史及部署状态。有 `autonomy:release:review` 权限的用户可填写意见并显式批准/驳回；批准二次确认提示 WorkHub 将自动调用整组 Jenkins Job。请求固定材料摘要、版本和幂等标识，结果未知时重试原请求；切换候选/计划或停用组件丢弃旧响应。页面不直接调用 Jenkins，不能以构建成功替代部署或业务验证。
-
+- 列表页 `/agents`（agent:view）：配置多个数字员工、选择已有 AI；行内「进入 / 配置 / 停用 / 删除」，头部「工单中心」入口。删除须已停用、无启用中的定时、无未结束的轮次。
+- 工作台 `/agents/:agentId/{conversations|memory|settings}`（会话子路由带 `:conversationId?`，默认重定向对话页）。`AgentWorkspaceView` 是外壳（员工信息头 + 左侧子导航，provide 员工与归属人状态）。
+- 对话页 `AgentChatView` / `AgentConversationList` / `AgentChatMessages` / `AgentChatActivityPanel`：SSE fetch 流解析 snapshot/delta/activity/done/error 与心跳注释，10 秒无事件看门狗降级 3 秒轮询且终态即停。定时、需求 AI 开发、问题修复的系统会话也在同一列表里并标出来源，同样可以追问。
+- 正式报告：模型在对话里调用 `submit_report` 后，后端在员工消息上给出 `reportAvailable`；前端只对这些轮次调用 `GET /api/agents/{agentId}/runs/{runId}/report`，由 `AgentReportCard` 以 `structuredAgentReport.ts` 的转义渲染展示并提供 HTML 下载。回复正文与报告卡片的 `.agent-report` 样式由 `AgentChatMessages` 引入 `agentReport.css`，不依赖其他页面。
+- 过程明细：按 `GET /api/agents/{agentId}/runs/{runId}` 取事件，页内折叠展示；中断消息的「查看运行详情」直接展开它，本轮跑过业务监测正式批次时附规则结果表（`AgentMonitorResults`）。停止走 `POST /api/agents/{agentId}/runs/{runId}/cancel`，版本以最新详情为准并重试。
+- 配置页 `AgentSettingsView` + `AgentConfigForm`：名称、描述、AI 接入、模型、业务范围、预警级别与方式、企微机器人 Webhook 地址（员工级，后端加密落库，`AgentDefinition.alertWebhook` 明文回显）。「定时」区块只展示并支持暂停/恢复（`GET/PUT /api/agents/{agentId}/schedule`，以定时版本做乐观锁）；周期与定时指令由数字员工在对话里经 `update_schedule` 设置。
+- 工单中心 `/agent-issues`：勾选同一数字员工的工单「发起修复」（`POST /api/agent-issues/fix`）会新开修复会话并排队一轮，工单上的「修复对话」跳回该会话；审核与测试确认是人工流程，平台只记录结论。
+- 提测页「AI 分支开发」区块由任务标识改为「查看对话」链接（`agentConversationId`）。
+- 类型与 API 分别位于 `src/types/agent.ts`、`src/api/agent.ts`；页面放在 `src/views/agent/`。表单及选择状态留在页面，不新增全局 store。写入携带版本；重发/重试沿用请求标识。
+- 页面只呈现后端事实：`CANCELLING` 表示正在停止，`WAITING_RESOURCE` 表示执行器失联、外部结果待确认，不能把已请求停止显示为已停止。页面离开或被 KeepAlive 停用时停止轮询与流，恢复时重新读取；异步请求绑定当前会话，旧响应不能覆盖新选择。时间字段来自 UTC，显示为浏览器本地时间。
 
 ### 2026-11-04 ZCode CLI 接入补充
 
@@ -254,3 +250,7 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 ## 2026-11-29 数字员工工作台与对话四子页（REQ-5e0a9e11）
 
 路由从单一 `/agents` 扩展为 `/agents`（列表）+ `/agents/:agentId/{conversations|history|memory|settings}`（会话子路由带 `:conversationId?`，默认重定向对话页）。新增组件：`AgentWorkspaceView`（外壳：员工信息头+左侧子导航，provide 员工与归属人状态）、`AgentChatView`/`AgentConversationList`/`AgentChatMessages`/`AgentChatActivityPanel`（对话页：SSE fetch 流解析 snapshot/delta/activity/done/error+心跳注释，10 秒无事件看门狗降级 3 秒轮询且终态即停，停止/重发/单条与会话 HTML 导出复用 buildAgentReportDocument，TASK 轮次回执卡片跳历史，HTML 交付物经无脚本 sandbox iframe 预览）、`AgentHistoryView`（原任务成果弹框迁入+任务/对话来源标记）、`AgentMemoryView`、`AgentSettingsView`+`AgentConfigForm`/`AgentTaskSettingsForm`（两个弹窗表单抽为内嵌区块）。`AgentWorkbenchView` 移除任务成果弹框，操作列改「进入/配置/停用/删除」，创建按钮对 `agent:view` 开放。API/类型：会话 CRUD、发送/重发、记忆 CRUD、交付物下载与预览取数、`subscribeAgentConversationStream`（EventSource 不能带 Authorization 头故自实现）。员工可见性后端口径为归属人+`agent:manage`，列表不需额外过滤。`npm run build` 多次全绿；页面走查待后端部署联调。规格归档于后端仓库 REQ-5e0a9e11（design §2 页面结构、§3 前端契约）。
+
+## 2026-12-11 数字员工对话化收口：删除任务模式（REQ-c051a911）
+
+旧任务模式（员工 → 任务 → 运行 → 固定报告）连同表和数据一起删除，数字员工只保留对话形态（对话 / 记忆 / 配置）。前端删除：「历史」子页与 `agent-history` 路由、`AgentRunPanel` 及其子面板（结果报告、产物验收、候选变更、发布计划、复查结果、工单面板、人工对账）、`AgentTaskDialog` / `AgentTaskSettingsForm`、`api/agentChange.ts` / `agentRelease.ts` / `autonomy.ts` 及对应类型；固定报告页 `AgentReportView` 与摘要、“关键指标”摘录（`agentReportOverview`、`renderReportOverview`、`selectReportRun`、`monitorOverview`）一并删除，回复与会话的 HTML 导出只含标题、元信息与正文。对话页去掉“任务报告回执”与跳历史：本轮提交过正式报告时（消息 `reportAvailable`）在回复下方显示 `AgentReportCard`（结构化报告 + HTML 下载），中断消息的“查看运行详情”改为页内展开过程明细，停止与过程明细改用 `/api/agents/{agentId}/runs/{runId}` 与 `.../cancel`；会话列表与标题标出来源（定时 / 需求开发 / 问题修复）。配置页去掉「执行设置」，新增「预警机器人」地址与「定时」区块（`GET/PUT /api/agents/{agentId}/schedule`，暂停/恢复）。列表页头部加「工单中心」入口；工单中心支持勾选发起修复与跳转修复对话。提测页 AI 分支开发区块改「查看对话」。`tests/agent-conversation.test.mjs` 同步契约（来源、报告标记），`tests/agent-report.test.mjs` 去掉摘要、指标与历史选择用例，`npm run build` 与 `node --test tests/*.test.mjs` 通过；页面走查待后端部署联调。

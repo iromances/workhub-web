@@ -9,22 +9,27 @@ import {
   downloadAgentDeliverable,
   fetchAgentConversation,
   fetchAgentConversations,
+  fetchAgentOptions,
   fetchAgentRun,
-  fetchAgentRuns,
+  fetchStructuredAgentReport,
   retryAgentConversationMessage,
   sendAgentConversationMessage,
   subscribeAgentConversationStream,
   type AgentConversationStreamSession,
 } from '@/api/agent'
 import { useAuthStore } from '@/stores/auth'
-import type { AgentChatActivity, AgentConversation, AgentConversationDetail, AgentConversationInfo, AgentConversationMessage, AgentDefinition, AgentDeliverable, AgentEvent, AgentRun } from '@/types/agent'
+import type { AgentChatActivity, AgentConversation, AgentConversationDetail, AgentConversationInfo, AgentConversationMessage, AgentDefinition, AgentDeliverable, AgentEvent, AgentOptions, AgentRun } from '@/types/agent'
 import AgentConversationList from './AgentConversationList.vue'
 import AgentChatMessages from './AgentChatMessages.vue'
-import { ascendingMessages, conversationListItem, conversationOf, isReplyingStatus } from './agentConversation'
+import { ascendingMessages, conversationListItem, conversationOf, conversationSourceLabel, isReplyingStatus } from './agentConversation'
 import { buildAgentReportDocument } from './agentReportPresentation'
+import type { StructuredReport } from './structuredAgentReport'
 import { errorText, localTime, requestKey } from './agentPresentation'
 
-/** 对话子页：会话列表 + 消息流 + 流式回复。进行中轮次经 SSE 订阅；连接失败或跨实例时在该轮结束前每 3 秒降级拉取；无进行中轮次时零周期请求。 */
+/**
+ * 对话子页：会话列表 + 消息流 + 流式回复。进行中轮次经 SSE 订阅；连接失败或跨实例时在该轮结束前每 3 秒降级拉取；无进行中轮次时零周期请求。
+ * 定时、需求开发、问题修复的系统会话也在这个列表里（来源标记），同样可以追问。
+ */
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -60,6 +65,12 @@ const streamStatus = ref<string | null>(null)
 const activities = ref<AgentChatActivity[]>([])
 const processEvents = ref<Record<string, AgentEvent[]>>({})
 const processLoading = ref<Record<string, boolean>>({})
+/** 本轮提交的正式报告（REQ-c051a911）：后端在消息上给出 reportAvailable，前端只对这些轮次取报告。 */
+const reports = ref<Record<string, StructuredReport | null>>({})
+const reportLoading = ref<Record<string, boolean>>({})
+const reportErrors = ref<Record<string, string>>({})
+/** 业务线名称，供报告卡片把业务线编码显示成名称。 */
+const businessLines = ref<AgentOptions['scopes']>([])
 
 const scrollBox = ref<HTMLElement | null>(null)
 let streamSession: AgentConversationStreamSession | null = null
@@ -95,11 +106,32 @@ function selectConversation(target: AgentConversation) {
   if (target.id !== conversationId.value) void router.push({ name: 'agent-conversations', params: { agentId: agentId.value, conversationId: target.id } })
 }
 
-/** 应用会话详情：会话信息 + 按时间正序的消息流 + 是否还有更早的消息。 */
+/** 应用会话详情：会话信息 + 按时间正序的消息流 + 是否还有更早的消息；有正式报告的轮次顺带取报告。 */
 function applyDetail(result: AgentConversationDetail) {
   conversation.value = conversationOf(result)
   messages.value = ascendingMessages(result)
   hasMore.value = result.messages.hasMore
+  for (const item of result.messages.items) {
+    if (item.reportAvailable && item.runId) void loadReport(item.runId)
+  }
+}
+
+async function loadReport(runId: string) {
+  if (runId in reports.value || reportLoading.value[runId] || reportErrors.value[runId]) return
+  reportLoading.value = { ...reportLoading.value, [runId]: true }
+  try {
+    const response = await fetchStructuredAgentReport(agentId.value, runId)
+    if (!active) return
+    reports.value = { ...reports.value, [runId]: response.available ? response.report || null : null }
+  } catch (cause) {
+    if (active) reportErrors.value = { ...reportErrors.value, [runId]: errorText(cause) }
+  } finally {
+    reportLoading.value = { ...reportLoading.value, [runId]: false }
+  }
+}
+
+async function loadBusinessLines() {
+  try { businessLines.value = (await fetchAgentOptions()).scopes } catch { /* 取不到名称时报告按编码显示 */ }
 }
 
 async function loadConversation(earlier = false) {
@@ -143,19 +175,13 @@ watch(conversationId, () => {
   void loadConversation(false)
 }, { immediate: true })
 
-/** 恢复进行中的轮次：优先按消息携带的任务标识读取运行详情（顺带取得过程事件），否则从运行列表定位。 */
+/** 恢复进行中的轮次：按轮次详情读取运行（顺带取得过程事件），读取失败时按消息状态兜底。 */
 async function resolveRun(message: AgentConversationMessage): Promise<AgentRun | null> {
   if (!message.runId) return null
-  if (message.taskId) {
-    try {
-      const detail = await fetchAgentRun(message.taskId, message.runId)
-      processEvents.value = { ...processEvents.value, [detail.run.id]: detail.events }
-      return detail.run
-    } catch { /* 运行详情读取失败时按运行列表兜底 */ }
-  }
   try {
-    const page = await fetchAgentRuns(agentId.value, 1)
-    return page.items.find(run => run.id === message.runId) ?? null
+    const detail = await fetchAgentRun(agentId.value, message.runId)
+    processEvents.value = { ...processEvents.value, [detail.run.id]: detail.events }
+    return detail.run
   } catch { return null }
 }
 
@@ -163,9 +189,9 @@ async function resumeTurn(message: AgentConversationMessage) {
   if (!message.runId) return
   const run = await resolveRun(message)
   const fallback: AgentRun = {
-    id: message.runId, taskId: message.taskId ?? '', agentId: agentId.value, status: message.status || 'RUNNING',
+    id: message.runId, agentId: agentId.value, status: message.status || 'RUNNING',
     stepCount: 0, elapsedMillis: 0, cancelRequested: false, resultText: null, errorMessage: null, retryAllowed: false,
-    version: 0, createdAt: message.createdAt, updatedAt: message.createdAt,
+    version: 0, createdAt: message.createdAt, updatedAt: message.createdAt, conversationId: message.conversationId,
   }
   startTurn(run ?? fallback, message)
 }
@@ -339,11 +365,11 @@ async function stopTurn() {
   finally { stopping.value = false }
 }
 
-/** 运行版本在执行过程中递增，发送时拿到的版本会过期：每次先取最新版本再取消，期间再变化则重取重试。 */
+/** 轮次版本在执行过程中递增，发送时拿到的版本会过期：每次先取最新版本再取消，期间再变化则重取重试。 */
 async function cancelWithLatestVersion(run: AgentRun, attempts = 3): Promise<void> {
-  const latest = run.taskId ? (await fetchAgentRun(run.taskId, run.id)).run : run
+  const latest = (await fetchAgentRun(agentId.value, run.id)).run
   try {
-    await cancelAgentRun(latest)
+    await cancelAgentRun(agentId.value, latest)
   } catch (cause) {
     if (attempts <= 1 || !errorText(cause).includes('版本已变化')) throw cause
     return cancelWithLatestVersion(run, attempts - 1)
@@ -380,7 +406,7 @@ async function createConversation() {
 
 async function removeConversation(target: AgentConversation) {
   try {
-    await ElMessageBox.confirm('删除后该会话的消息与对话轮次一并删除，任务轮次不受影响。', `删除会话 ${target.title || ''}`, { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+    await ElMessageBox.confirm('删除后该会话的消息、对话轮次与正式报告一并删除；工单属员工，不受影响。', `删除会话 ${target.title || ''}`, { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
   } catch { return }
   try {
     await deleteAgentConversation(agentId.value, target.id, target.version)
@@ -416,23 +442,13 @@ function onPageChange(page: number) {
   void loadConversations()
 }
 
-function openReport(message: AgentConversationMessage) {
-  if (!message.runId) return
-  void router.push({ name: 'agent-history', params: { agentId: agentId.value }, query: { runId: message.runId } })
-}
-
+/** 过程明细：按轮次详情取事件；进行中的轮次在恢复时已取到，这里只补已结束的轮次。 */
 async function loadProcess(message: AgentConversationMessage) {
   const runId = message.runId
   if (!runId || processEvents.value[runId] || processLoading.value[runId]) return
-  let taskId = message.taskId || (activeRun.value?.id === runId ? activeRun.value.taskId : '')
-  if (!taskId) {
-    const run = await resolveRun(message)
-    taskId = run?.taskId ?? ''
-  }
-  if (!taskId) return
   processLoading.value = { ...processLoading.value, [runId]: true }
   try {
-    const detail = await fetchAgentRun(taskId, runId)
+    const detail = await fetchAgentRun(agentId.value, runId)
     processEvents.value = { ...processEvents.value, [runId]: detail.events }
   } catch { /* 过程明细读取失败时保留空态，可重试 */ }
   finally { processLoading.value = { ...processLoading.value, [runId]: false } }
@@ -456,7 +472,7 @@ function downloadHtml(html: string, filename: string) {
   link.click()
   URL.revokeObjectURL(url)
 }
-/** 单条员工回复导出：与任务报告下载同源（renderAgentReport + buildAgentReportDocument）。 */
+/** 单条员工回复导出：与正式报告下载同源（renderAgentReport + buildAgentReportDocument）。 */
 function exportMessage(message: AgentConversationMessage) {
   if (!message.content) return
   const html = buildAgentReportDocument(`${agentName.value} · 对话回复`, message.content, [
@@ -487,7 +503,7 @@ async function scrollToEnd(force = false) {
 }
 watch(streamText, () => void scrollToEnd(false))
 
-onMounted(() => { void loadConversations().then(() => { initialized = true }) })
+onMounted(() => { void loadBusinessLines(); void loadConversations().then(() => { initialized = true }) })
 onActivated(() => {
   active = true
   if (initialized) {
@@ -516,6 +532,7 @@ onUnmounted(() => { active = false; cleanupTurn() })
         <div class="chat-toolbar">
           <div class="chat-title">
             <strong>{{ conversation?.title || '会话' }}</strong>
+            <el-tag v-if="conversation?.source && conversation.source !== 'USER'" size="small" effect="plain">{{ conversationSourceLabel(conversation.source) }}</el-tag>
             <span v-if="conversation" class="chat-subtitle">最近活动 {{ localTime(conversation.updatedAt) }}</span>
           </div>
           <el-button size="small" :disabled="!messages.length" @click="exportConversation">导出会话 HTML</el-button>
@@ -526,8 +543,9 @@ onUnmounted(() => { active = false; cleanupTurn() })
             :agent-id="agentId" :messages="messages" :agent-name="agentName"
             :streaming-message-id="streamingMessageId" :stream-text="streamText" :stream-status="streamStatus"
             :activities="activities" :events="processEvents" :events-loading="processLoading"
+            :reports="reports" :report-loading="reportLoading" :report-errors="reportErrors" :business-lines="businessLines"
             :can-operate="canOperate"
-            @retry="retryMessage" @export-message="exportMessage" @open-report="openReport"
+            @retry="retryMessage" @export-message="exportMessage"
             @load-process="loadProcess" @download-deliverable="downloadDeliverable"
           />
           <div v-if="hasMore" class="earlier">

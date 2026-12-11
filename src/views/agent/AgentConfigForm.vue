@@ -11,14 +11,18 @@ const emit = defineEmits<{ saved: [AgentDefinition] }>()
 const saving = ref(false)
 const error = ref('')
 const selectedScopes = ref<string[]>([])
+/** 预警企微机器人地址（员工级）：留空表示不配；保存时原样提交，后端加密落库。 */
+const alertWebhook = ref('')
 const form = reactive<AgentConfiguration>({ name: '', description: '', providerConfigId: 0, model: null, scopes: [], maxSteps: 40, maxRunSeconds: 900, maxConcurrentRuns: 1, alertLevel: 'P0', alertChannels: ['INBOX'] })
 const provider = computed(() => props.options.providers.find(item => item.id === form.providerConfigId))
 const scopeOptions = computed(() => props.options.scopes.flatMap(line => line.environments.map(environment => ({
   value: `${line.businessLineCode}/${environment}`, label: `${line.businessLineName} / ${environment}`,
 }))))
+const wecomSelected = computed(() => !!form.alertChannels?.includes('WECOM'))
 
 function init() {
   error.value = ''
+  alertWebhook.value = props.agent?.alertWebhook ?? ''
   Object.assign(form, props.agent ? { alertLevel: 'P0', alertChannels: ['INBOX'], ...JSON.parse(JSON.stringify(props.agent.configuration)) } : {
     name: '', description: '', providerConfigId: 0, model: null, scopes: [], maxSteps: 40, maxRunSeconds: 900, maxConcurrentRuns: 1,
     alertLevel: 'P0', alertChannels: ['INBOX'],
@@ -39,13 +43,16 @@ async function submit() {
   if (!form.name.trim() || !form.description.trim() || !form.providerConfigId) { error.value = '请填写名称、描述并选择 AI 接入'; return }
   if (!form.model?.trim() && !provider.value?.defaultModel) { error.value = '请填写模型，或先为所选 AI 配置默认模型'; return }
   if (!form.alertChannels?.length) { error.value = '请至少选择一种预警方式'; return }
+  const webhook = alertWebhook.value.trim()
+  if (webhook && !/^https:\/\/qyapi\.weixin\.qq\.com\/cgi-bin\/webhook\/send\?\S+$/.test(webhook)) { error.value = '预警地址必须是企微机器人的 Webhook 地址'; return }
   saving.value = true
   error.value = ''
   try {
+    // 地址留空即提交空串：表示清除（修改时缺省才是保持原值）
     const agent = await saveAgent(props.agent?.id || null, props.agent?.version ?? null, {
       ...form, name: form.name.trim(), model: form.model?.trim() || null, scopes: scopesFromKeys(selectedScopes.value),
-    })
-    ElMessage.success(props.agent ? 'Agent 配置已保存' : 'Agent 已创建，启用后即可执行')
+    }, webhook)
+    ElMessage.success(props.agent ? 'Agent 配置已保存' : 'Agent 已创建，启用后即可对话')
     emit('saved', agent)
   } catch (cause) { error.value = errorText(cause) } finally { saving.value = false }
 }
@@ -80,12 +87,16 @@ defineExpose({ submit, saving })
           <el-checkbox value="INBOX">站内信</el-checkbox>
           <el-checkbox value="WECOM">企微机器人</el-checkbox>
         </el-checkbox-group>
-        <p class="alert-hint">选企微机器人后，在「历史 → 执行设置」里填写机器人的 webhook 地址。</p>
+        <p class="alert-hint">选企微机器人后，在下方填写群机器人的 Webhook 地址。</p>
+      </el-form-item>
+      <el-form-item v-if="wecomSelected" label="预警机器人">
+        <el-input v-model="alertWebhook" maxlength="600" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" />
+        <p class="alert-hint">在企微群「添加群机器人」里复制 Webhook 地址；平台加密保存，留空则不推送企微。</p>
       </el-form-item>
       <div class="limits">
         <el-form-item label="行动上限"><el-input-number v-model="form.maxSteps" :min="1" :max="200" /></el-form-item>
         <el-form-item label="时长（秒）"><el-input-number v-model="form.maxRunSeconds" :min="30" :max="14400" /></el-form-item>
-        <el-form-item label="并行任务"><span>不设并发上限</span></el-form-item>
+        <el-form-item label="并行轮次"><span>同一员工串行</span></el-form-item>
       </div>
     </el-form>
   </div>

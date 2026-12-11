@@ -1,13 +1,20 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { AgentChatActivity, AgentConversationMessage, AgentDeliverable, AgentEvent } from '@/types/agent'
+import type { AgentChatActivity, AgentConversationMessage, AgentDeliverable, AgentEvent, AgentOptions } from '@/types/agent'
 import { fetchAgentDeliverableObjectUrl } from '@/api/agent'
 import AgentChatActivityPanel from './AgentChatActivityPanel.vue'
+import AgentReportCard from './AgentReportCard.vue'
+import type { StructuredReport } from './structuredAgentReport'
+// 对话气泡里的回复与报告卡片共用 .agent-report 样式，由本组件引入，不再依赖其他页面加载。
+import './agentReport.css'
 import { isInterruptedStatus, isReplyingStatus, messageStatusLabel } from './agentConversation'
 import { renderAgentReport } from './agentReportPresentation'
 import { localTime } from './agentPresentation'
 
-/** 对话消息流：用户/员工气泡；员工消息经 renderAgentReport 安全渲染（脚本不执行），任务轮次回执渲染为报告卡片。 */
+/**
+ * 对话消息流：用户/员工气泡；员工消息经 renderAgentReport 安全渲染（脚本不执行）。
+ * 本轮提交过正式报告时在回复下方显示报告卡片；中断消息的“查看运行详情”在页内展开过程明细。
+ */
 const props = defineProps<{
   messages: AgentConversationMessage[]
   agentId: string
@@ -19,11 +26,15 @@ const props = defineProps<{
   events: Record<string, AgentEvent[]>
   eventsLoading: Record<string, boolean>
   canOperate: boolean
+  /** 本轮正式报告，按轮次标识存放；未提交报告的轮次不取。 */
+  reports: Record<string, StructuredReport | null>
+  reportLoading: Record<string, boolean>
+  reportErrors: Record<string, string>
+  businessLines?: AgentOptions['scopes']
 }>()
 const emit = defineEmits<{
   retry: [message: AgentConversationMessage]
   'export-message': [message: AgentConversationMessage]
-  'open-report': [message: AgentConversationMessage]
   'load-process': [message: AgentConversationMessage]
   'download-deliverable': [message: AgentConversationMessage, deliverable: AgentDeliverable]
 }>()
@@ -46,19 +57,26 @@ function contentOf(message: AgentConversationMessage): string {
 function rendered(message: AgentConversationMessage): string {
   return renderAgentReport(contentOf(message))
 }
-function isReceipt(message: AgentConversationMessage): boolean {
-  return message.role === 'ASSISTANT' && message.interaction === 'TASK'
-}
 function showProcess(message: AgentConversationMessage): boolean {
-  return message.role === 'ASSISTANT' && message.interaction !== 'TASK' && (!!message.runId || message.id === props.streamingMessageId)
+  return message.role === 'ASSISTANT' && (!!message.runId || message.id === props.streamingMessageId)
 }
 function interrupted(message: AgentConversationMessage): boolean {
   return isInterruptedStatus(statusOf(message))
 }
-/** 重发只对最后一条已失败或已停止的员工消息生效（后端按关联运行给出 retryAllowed）。 */
+/** 本轮提交过且已取到的正式报告；未提交或尚未取到时为空。 */
+function reportOf(message: AgentConversationMessage): StructuredReport | undefined {
+  return message.runId ? props.reports[message.runId] ?? undefined : undefined
+}
+/** 点过“查看运行详情”的消息：过程明细保持展开。 */
+const inspected = ref<Record<string, boolean>>({})
+function inspect(message: AgentConversationMessage) {
+  inspected.value = { ...inspected.value, [message.id]: true }
+  emit('load-process', message)
+}
+/** 重发只对最后一条已失败或已停止的员工消息生效（后端按关联轮次给出 retryAllowed）。 */
 const retryableMessage = computed<AgentConversationMessage | null>(() => {
   const last = props.messages[props.messages.length - 1]
-  if (!last || last.role !== 'ASSISTANT' || last.interaction === 'TASK') return null
+  if (!last || last.role !== 'ASSISTANT') return null
   return last.retryAllowed ? last : null
 })
 function sizeText(size: number): string {
@@ -103,42 +121,45 @@ function closePreview() {
       </div>
       <div class="bubble" :class="{ 'is-streaming': message.id === streamingMessageId && isReplyingStatus(statusOf(message)) }">
         <template v-if="message.role === 'ASSISTANT'">
-          <div v-if="isReceipt(message)" class="receipt-card" role="button" tabindex="0" @click="emit('open-report', message)" @keydown.enter="emit('open-report', message)">
-            <div class="receipt-head">
-              <el-tag size="small" effect="plain">任务报告回执</el-tag>
-              <el-button link type="primary" size="small" @click.stop="emit('open-report', message)">查看完整报告</el-button>
-            </div>
-            <article class="agent-report receipt-body" v-html="rendered(message)" />
+          <div class="status-line">
+            <el-tag size="small" :type="statusTone(statusOf(message))">{{ messageStatusLabel(statusOf(message)) }}</el-tag>
+            <el-button v-if="interrupted(message)" link type="primary" size="small" @click="inspect(message)">查看运行详情</el-button>
           </div>
-          <template v-else>
-            <div class="status-line">
-              <el-tag size="small" :type="statusTone(statusOf(message))">{{ messageStatusLabel(statusOf(message)) }}</el-tag>
-              <el-button v-if="interrupted(message)" link type="primary" size="small" @click="emit('open-report', message)">查看运行详情</el-button>
-            </div>
-            <p v-if="message.errorMessage" class="error-text">{{ message.errorMessage }}</p>
-            <p v-if="message.id === streamingMessageId && isReplyingStatus(statusOf(message)) && !contentOf(message)" class="pending-hint">正在组织回复…</p>
-            <article v-else-if="contentOf(message)" class="agent-report" v-html="rendered(message)" />
-            <p v-else-if="!isReplyingStatus(statusOf(message))" class="pending-hint">本轮未产生回复内容。</p>
-            <div v-if="message.deliverables?.length" class="deliverables">
-              <div v-for="deliverable in message.deliverables" :key="deliverable.id" class="deliverable-chip">
-                <span class="deliverable-name">{{ deliverable.filename }}</span>
-                <span class="deliverable-size">{{ sizeText(deliverable.sizeBytes) }}</span>
-                <el-button v-if="isHtml(deliverable)" link type="primary" size="small" :disabled="previewLoading" @click="openPreview(message, deliverable)">预览</el-button>
-                <el-button link type="primary" size="small" @click="emit('download-deliverable', message, deliverable)">下载</el-button>
-              </div>
-            </div>
-            <AgentChatActivityPanel
-              v-if="showProcess(message)"
-              :activities="message.id === streamingMessageId ? activities : []"
-              :events="message.runId ? (events[message.runId] ?? null) : null"
-              :loading="!!(message.runId && eventsLoading[message.runId])"
-              @load="emit('load-process', message)"
+          <p v-if="message.errorMessage" class="error-text">{{ message.errorMessage }}</p>
+          <p v-if="message.id === streamingMessageId && isReplyingStatus(statusOf(message)) && !contentOf(message)" class="pending-hint">正在组织回复…</p>
+          <article v-else-if="contentOf(message)" class="agent-report" v-html="rendered(message)" />
+          <p v-else-if="!isReplyingStatus(statusOf(message))" class="pending-hint">本轮未产生回复内容。</p>
+          <template v-if="message.reportAvailable && message.runId">
+            <p v-if="reportLoading[message.runId]" class="pending-hint report-note">正在读取本轮提交的正式报告…</p>
+            <p v-else-if="reportErrors[message.runId]" class="error-text">正式报告读取失败：{{ reportErrors[message.runId] }}</p>
+            <AgentReportCard
+              v-else-if="reportOf(message)"
+              :report="reportOf(message)!"
+              :agent-name="agentName"
+              :created-at="message.createdAt"
+              :business-lines="businessLines"
             />
-            <div class="message-actions">
-              <el-button v-if="contentOf(message)" link size="small" @click="emit('export-message', message)">导出 HTML</el-button>
-              <el-button v-if="canOperate && retryableMessage?.id === message.id" link size="small" type="primary" @click="emit('retry', message)">重发</el-button>
-            </div>
           </template>
+          <div v-if="message.deliverables?.length" class="deliverables">
+            <div v-for="deliverable in message.deliverables" :key="deliverable.id" class="deliverable-chip">
+              <span class="deliverable-name">{{ deliverable.filename }}</span>
+              <span class="deliverable-size">{{ sizeText(deliverable.sizeBytes) }}</span>
+              <el-button v-if="isHtml(deliverable)" link type="primary" size="small" :disabled="previewLoading" @click="openPreview(message, deliverable)">预览</el-button>
+              <el-button link type="primary" size="small" @click="emit('download-deliverable', message, deliverable)">下载</el-button>
+            </div>
+          </div>
+          <AgentChatActivityPanel
+            v-if="showProcess(message)"
+            :activities="message.id === streamingMessageId ? activities : []"
+            :events="message.runId ? (events[message.runId] ?? null) : null"
+            :loading="!!(message.runId && eventsLoading[message.runId])"
+            :force-open="!!inspected[message.id]"
+            @load="emit('load-process', message)"
+          />
+          <div class="message-actions">
+            <el-button v-if="contentOf(message)" link size="small" @click="emit('export-message', message)">导出 HTML</el-button>
+            <el-button v-if="canOperate && retryableMessage?.id === message.id" link size="small" type="primary" @click="emit('retry', message)">重发</el-button>
+          </div>
         </template>
         <p v-else class="user-text">{{ message.content }}</p>
       </div>
@@ -183,11 +204,7 @@ function closePreview() {
 .status-line { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .error-text { color: #c45656; font-size: 12px; margin: 0 0 6px; white-space: pre-wrap; }
 .pending-hint { color: #93a3ad; font-size: 12px; margin: 4px 0; }
-.receipt-card { border: 1px solid #d8e0e5; border-radius: 10px; background: #fbfcfc; padding: 10px 14px; cursor: pointer; }
-.receipt-card:hover { border-color: #438c75; }
-.receipt-card:focus-visible { outline: 2px solid #267c65; outline-offset: 2px; }
-.receipt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.receipt-body { font-size: 13px; }
+.report-note { margin-top: 8px; }
 .deliverables { display: grid; gap: 6px; margin-top: 8px; }
 .deliverable-chip { display: flex; align-items: center; gap: 8px; border: 1px solid #e4eaee; border-radius: 8px; padding: 6px 10px; font-size: 12px; background: #f8fafb; }
 .deliverable-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

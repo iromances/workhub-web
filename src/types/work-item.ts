@@ -384,7 +384,8 @@ export interface IntakeAiDevelopment {
   intakeId: number
   developmentBranch: string | null
   agentId: string | null
-  agentTaskId: string | null
+  /** 需求 AI 开发在数字员工上的会话（来源 INTAKE_DEV）；重试在同一会话追加一轮。 */
+  agentConversationId: string | null
   executionStatus: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | string
   executionMessage: string | null
   updatedAt: string | null

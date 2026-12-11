@@ -1,15 +1,26 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { AgentChatActivity } from '@/types/agent'
 import type { AgentEvent } from '@/types/agent'
 import { eventLabels, eventSummary, localTime, prettyPayload } from './agentPresentation'
+import { monitorEvidence } from './agentMonitorEvidence'
+import AgentMonitorResults from './AgentMonitorResults.vue'
 
-/** 对话轮次的过程明细折叠区：SSE activity 事件（实时）+ 运行事件列表（CHAT_ACTIVITY 落库，复用 agentPresentation 展示）。 */
-const props = defineProps<{ activities: AgentChatActivity[]; events: AgentEvent[] | null; loading: boolean }>()
+/**
+ * 对话轮次的过程明细折叠区：SSE activity 事件（实时）+ 运行事件列表（CHAT_ACTIVITY 落库，复用 agentPresentation 展示）；
+ * 本轮跑过业务监测正式批次时附规则结果表。forceOpen 为 true 时展开（中断消息的“查看运行详情”）。
+ */
+const props = defineProps<{ activities: AgentChatActivity[]; events: AgentEvent[] | null; loading: boolean; forceOpen?: boolean }>()
 const emit = defineEmits<{ load: [] }>()
 const open = ref(false)
-const chatEventLabels: Record<string, string> = { ...eventLabels, CHAT_ACTIVITY: '过程活动' }
 const totalCount = computed(() => (props.activities.length ? props.activities.length : 0) + (props.events?.length ?? 0))
+const monitorResults = computed(() => (props.events ? monitorEvidence(props.events) : []))
+watch(() => props.forceOpen, value => {
+  if (value && !open.value) {
+    open.value = true
+    emit('load')
+  }
+}, { immediate: true })
 function toggle() {
   open.value = !open.value
   if (open.value) emit('load')
@@ -23,6 +34,10 @@ function toggle() {
     </button>
     <div v-if="open" class="panel-body" v-loading="loading">
       <p v-if="!activities.length && !events?.length && !loading" class="empty-hint">暂无过程记录</p>
+      <template v-if="monitorResults.length">
+        <div class="panel-section-title">业务监测正式批次</div>
+        <AgentMonitorResults :batches="monitorResults" />
+      </template>
       <template v-if="activities.length">
         <div class="panel-section-title">实时活动</div>
         <ul class="activity-list">
@@ -36,7 +51,7 @@ function toggle() {
         <div class="panel-section-title">运行事件</div>
         <ul class="activity-list">
           <li v-for="event in events" :key="event.id">
-            <strong>{{ chatEventLabels[event.kind] || event.kind }}</strong>
+            <strong>{{ eventLabels[event.kind] || event.kind }}</strong>
             <span class="event-time">{{ localTime(event.createdAt) }}</span>
             <p v-if="eventSummary(event.payloadJson)" class="activity-detail">{{ eventSummary(event.payloadJson) }}</p>
             <details><summary>查看记录</summary><pre>{{ prettyPayload(event.payloadJson) }}</pre></details>

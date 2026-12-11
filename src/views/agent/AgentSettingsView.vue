@@ -1,44 +1,63 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref, type Ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { fetchAgentDutyTask, fetchAgentOptions } from '@/api/agent'
-import type { AgentDefinition, AgentOptions, AgentTask } from '@/types/agent'
+import { ElMessage } from 'element-plus'
+import { fetchAgentOptions, fetchAgentSchedule, setAgentScheduleEnabled } from '@/api/agent'
+import { useAuthStore } from '@/stores/auth'
+import type { AgentDefinition, AgentOptions, AgentScheduleView } from '@/types/agent'
 import AgentConfigForm from './AgentConfigForm.vue'
-import AgentTaskSettingsForm from './AgentTaskSettingsForm.vue'
 import { errorText, localTime } from './agentPresentation'
 
-/** 配置子页：原配置弹窗与执行设置弹窗的表单改为页内区块（字段与校验、保存接口不变）；非归属人且无 agent:manage 时只读。 */
+/**
+ * 配置子页：基本配置（名称、描述、授权范围、模型、预警）与定时。定时挂在员工上——周期和每次要执行的内容由数字员工在对话里设置，
+ * 这里只展示并支持暂停与恢复；非归属人且无 agent:manage 时只读。
+ */
 const route = useRoute()
+const auth = useAuthStore()
 const agent = inject<Ref<AgentDefinition | null>>('workspaceAgent', ref(null))
 const canEdit = inject<Ref<boolean>>('workspaceCanEdit', ref(false))
 const agentId = computed(() => String(route.params.agentId || ''))
+const canViewSchedule = computed(() => auth.hasPermission('agent:task:view'))
+const canToggleSchedule = computed(() => canEdit.value && auth.hasPermission('agent:task:operate'))
 
 const options = ref<AgentOptions>({ providers: [], scopes: [] })
-const dutyTask = ref<AgentTask | null>(null)
-const dutyError = ref('')
+const schedule = ref<AgentScheduleView | null>(null)
+const scheduleError = ref('')
+const scheduleBusy = ref(false)
 const loading = ref(false)
 const configForm = ref<InstanceType<typeof AgentConfigForm> | null>(null)
-const taskForm = ref<InstanceType<typeof AgentTaskSettingsForm> | null>(null)
 
+async function loadSchedule() {
+  try {
+    schedule.value = await fetchAgentSchedule(agentId.value)
+    scheduleError.value = ''
+  } catch (cause) { scheduleError.value = errorText(cause) }
+}
 async function load() {
   if (!agentId.value) return
   loading.value = true
-  dutyError.value = ''
   try {
-    const [optionsResult, duty] = await Promise.all([
-      fetchAgentOptions(),
-      fetchAgentDutyTask(agentId.value).then(task => ({ task, error: '' }), (cause: unknown) => ({ task: null, error: errorText(cause) })),
-    ])
+    const [optionsResult] = await Promise.all([fetchAgentOptions(), loadSchedule()])
     options.value = optionsResult
-    dutyTask.value = duty.task
-    dutyError.value = duty.error
-  } finally { loading.value = false }
+  } catch (cause) { scheduleError.value = errorText(cause) }
+  finally { loading.value = false }
 }
 function onAgentSaved(updated: AgentDefinition) {
   // 外壳持有的员工信息同步刷新（标题、状态等）
   if (agent.value && updated.id === agent.value.id) agent.value = updated
 }
-function onTaskSaved(task: AgentTask) { dutyTask.value = task }
+async function toggleSchedule() {
+  if (!schedule.value) return
+  scheduleBusy.value = true
+  try {
+    schedule.value = await setAgentScheduleEnabled(agentId.value, { expectedVersion: schedule.value.version, enabled: !schedule.value.enabled })
+    ElMessage.success(schedule.value.enabled ? '定时已恢复' : '定时已暂停')
+  } catch (cause) {
+    ElMessage.error(errorText(cause))
+    // 版本过期（到点执行会让定时版本前进）等失败后重新读取，拿到最新版本号再试
+    void loadSchedule()
+  } finally { scheduleBusy.value = false }
+}
 onMounted(load)
 </script>
 
@@ -56,14 +75,31 @@ onMounted(load)
       <p v-else class="section-hint">正在读取员工信息…</p>
     </section>
 
-    <section class="settings-section">
+    <section v-if="canViewSchedule" class="settings-section">
       <header class="section-head">
-        <div><h3>执行设置</h3><p class="section-hint">职责执行任务（任务轮次）的工作目标、产物与调度；对话轮次的时间预算同样取自这里。</p></div>
-        <el-button v-if="canEdit && dutyTask" type="primary" :loading="taskForm?.saving" @click="taskForm?.submit()">保存设置</el-button>
+        <div>
+          <h3>定时</h3>
+          <p class="section-hint">到点时平台新开一个会话，按定时指令执行，过程和报告都留在会话里。周期和每次要执行的内容，在对话里直接告诉数字员工（例如“每天早上 9 点汇总昨天的账务差异”）。</p>
+        </div>
+        <div v-if="canToggleSchedule" class="section-actions">
+          <el-button :loading="scheduleBusy" @click="loadSchedule">刷新</el-button>
+          <el-button v-if="schedule?.cronExpression" :type="schedule.enabled ? 'warning' : 'success'" :loading="scheduleBusy" @click="toggleSchedule">
+            {{ schedule.enabled ? '暂停定时' : '恢复定时' }}
+          </el-button>
+        </div>
       </header>
-      <el-alert v-if="dutyError" :title="`执行设置读取失败：${dutyError}`" type="error" :closable="false" show-icon class="feedback" />
-      <AgentTaskSettingsForm v-else-if="agent && dutyTask" ref="taskForm" :agent="agent" :options="options" :task="dutyTask" :disabled="!canEdit" @saved="onTaskSaved" />
-      <p v-else class="section-hint">尚未初始化执行配置。</p>
+      <el-alert v-if="scheduleError" :title="`定时读取失败：${scheduleError}`" type="error" :closable="false" show-icon class="feedback" />
+      <el-descriptions v-else-if="schedule?.cronExpression" :column="1" border>
+        <el-descriptions-item label="状态">
+          <el-tag :type="schedule.enabled ? 'success' : 'info'">{{ schedule.enabled ? '已启用' : '已暂停' }}</el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="定时指令"><p class="schedule-instruction">{{ schedule.instruction || '未设置' }}</p></el-descriptions-item>
+        <el-descriptions-item label="周期">{{ schedule.cronExpression }}（{{ schedule.zoneId }}）</el-descriptions-item>
+        <el-descriptions-item label="下次执行">{{ schedule.enabled && schedule.nextRunAt ? localTime(schedule.nextRunAt) : '—' }}</el-descriptions-item>
+        <el-descriptions-item label="上次执行">{{ schedule.lastScheduledAt ? localTime(schedule.lastScheduledAt) : '尚未执行过' }}</el-descriptions-item>
+      </el-descriptions>
+      <p v-else-if="schedule" class="section-hint">尚未设置定时。</p>
+      <p v-else class="section-hint">正在读取定时…</p>
     </section>
   </div>
 </template>
@@ -75,5 +111,8 @@ onMounted(load)
 .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
 .section-head h3 { margin: 0; font-size: 15px; }
 .section-hint { margin: 6px 0 0; color: #6b7280; font-size: 12px; }
+.section-actions { display: flex; gap: 8px; }
+.section-actions .el-button + .el-button { margin-left: 0; }
+.schedule-instruction { margin: 0; white-space: pre-wrap; line-height: 1.65; }
 .feedback { margin: 0 0 12px; }
 </style>

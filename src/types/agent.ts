@@ -19,44 +19,13 @@ export interface AgentDefinition {
   version: number
   createdAt: string
   updatedAt: string
+  /** 预警企微机器人地址（明文回显）；未配置为 null。 */
+  alertWebhook: string | null
 }
-export type AgentArtifactKind = 'REPORT' | 'CHANGE_SET' | 'TEST_REPORT' | 'DEPLOYMENT' | 'VERIFICATION'
-export type AgentAnalysisScope = 'FULL' | 'INCREMENTAL'
-export interface AgentTaskSpecification {
-  objective: string
-  context: string | null
-  acceptanceCriteria: string | null
-  expectedArtifacts: AgentArtifactKind[]
-  completionTargets: AgentScope[]
-  scopes: AgentScope[]
-  monitorMode?: 'OBSERVE' | 'EXECUTE_CONFIGURED'
-  monitorConfigIds?: number[]
-  monitorCheckDate?: string | null
-  analysisScope?: AgentAnalysisScope
-  webhookUrl?: string | null
-}
-export interface AgentSchedule {
-  expectedVersion: number | null
-  mode: 'MANUAL' | 'CRON'
-  cronExpression: string | null
-  zoneId: string
-  misfirePolicy: 'SKIP' | 'RUN_ONCE'
-  enabled: boolean
-}
-export interface AgentTask {
-  id: string
-  agentId: string
-  specification: AgentTaskSpecification
-  requestedBy: string
-  schedule: AgentSchedule
-  nextRunAt: string | null
-  version: number
-  createdAt: string
-  updatedAt: string
-}
+
+/** 对话轮次：数字员工的一次执行，必属于一个会话和一条消息（REQ-c051a911）。 */
 export interface AgentRun {
   id: string
-  taskId: string
   agentId: string
   status: string
   stepCount: number
@@ -68,81 +37,71 @@ export interface AgentRun {
   version: number
   createdAt: string
   updatedAt: string
-  /** 运行来源：任务轮次（默认）或对话轮次；见 REQ-5e0a9e11 design §3。 */
-  interaction?: AgentRunInteraction
-  conversationId?: string | null
+  conversationId: string | null
 }
 export interface AgentEvent {
   id: string; runId: string; eventKey: string; ordinal: number; kind: string
   payloadJson: string; actor: string; createdAt: string
 }
-export interface AgentArtifact {
-  id: string; runId: string; artifactKey: string; kind: string; provenance: string
-  payloadJson: string; contentHash: string; createdAt: string
+/** 本轮目标与授权范围：入队时按员工配置固化，之后修改员工配置不影响已入队的轮次。 */
+export interface AgentRunSpec {
+  objective: string
+  scopes: AgentScope[]
 }
+/** 轮次详情（过程明细）：运行、配置快照、范围快照、通道绑定与事件。 */
 export interface AgentRunDetail {
   run: AgentRun
   configuration: AgentConfiguration
-  specification: AgentTaskSpecification
+  spec: AgentRunSpec
   providerBinding: { providerConfigId: number; channelType: string; apiProtocol: string | null; configurationVersion: number }
   events: AgentEvent[]
-  artifacts: AgentArtifact[]
-}
-export interface AgentRunAcceptance {
-  runId: string
-  checkedAt: string
-  satisfied: boolean
-  items: { kind: AgentArtifactKind; status: 'SATISFIED' | 'MISSING' | 'BLOCKED' | 'UNAVAILABLE'; message: string
-    evidence: { kind: 'ARTIFACT' | 'CHANGE_SET' | 'EVENT'; id: string; contentHash: string }[]
-    targets?: { scope: AgentScope; status: string; message: string; evidence: { kind: string; id: string; contentHash: string }[] }[] }[]
 }
 export interface AgentOptions {
   providers: { id: number; code: string; name: string; channelType: string; defaultModel: string | null; enabled: boolean }[]
   scopes: { businessLineCode: string; businessLineName: string; environments: string[] }[]
 }
 
-export type AgentReconciliationAction = 'RESUME' | 'WAIT_INPUT' | 'CANCEL'
-export type AgentReconciliationOutcome = 'NOT_STARTED' | 'ENDED'
-export interface AgentReconciliationCall {
-  kind: 'API' | 'TOOL' | 'CLI'; key: string; toolCode: string | null; readOnly: boolean | null
-  host: string | null; pid: number | null; startInstant: string | null; phase: string | null
-  processState: string | null; receiptSource: string | null; receiptKey: string | null
-  needsConfirmation: boolean; requestPayloadJson: string | null
+/** 员工定时（挂在员工上）：周期、时区、错过策略、启停、下次执行时间与定时指令；version 为定时的乐观锁版本。 */
+export interface AgentScheduleView {
+  mode: 'MANUAL' | 'CRON'
+  cronExpression: string | null
+  zoneId: string
+  misfirePolicy: 'SKIP' | 'RUN_ONCE'
+  enabled: boolean
+  instruction: string | null
+  nextRunAt: string | null
+  lastScheduledAt: string | null
+  version: number
 }
-export interface AgentRunReconciliation {
-  runId: string; version: number; snapshotHash: string; leaseUntil: string | null
-  canReconcile: boolean; blockedReasons: string[]; resumeBlockedReasons: string[]
-  cancelRequested: boolean; calls: AgentReconciliationCall[]
-}
-export interface AgentReconciliationDecision { key: string; outcome: AgentReconciliationOutcome; evidence: string }
-export interface AgentRunReconciliationRequest {
-  requestKey: string; expectedVersion: number; snapshotHash: string
-  nextAction: AgentReconciliationAction; decisions: AgentReconciliationDecision[]
-}
-export interface AgentRunReconciliationResult { runId: string; status: string; version: number; eventKey: string }
+/** 页面只用于暂停与恢复；周期与指令在对话里让数字员工设置。 */
+export interface AgentScheduleUpdateRequest { expectedVersion: number; enabled: boolean }
 
-export type AgentIssueDomain = 'SYSTEM_ALERT' | 'BUSINESS_MONITOR' | 'ACCOUNTING'
+export type AgentIssueDomain = 'SYSTEM_ALERT' | 'BUSINESS_MONITOR' | 'ACCOUNTING' | 'CHAT'
 export interface AgentIssue {
-  id: string; taskId: string; agentId: string; businessLineCode: string; environmentCode: string
+  id: string; agentId: string; businessLineCode: string; environmentCode: string
   domain: AgentIssueDomain; signature: string; title: string; severity: 'P0' | 'P1' | 'P2'; status: string
   analysis: { codeLocation: string; repro: string; rootCause: string; impactVerification: string; fixDirection: string; repos: { system: string; repository: string; path: string }[] } | null
   evidence: { summary: string; references: string[]; window: string } | null
-  fix: { branch: string; repos: { system: string; repository: string; path: string }[]; commit: string; mrUrl: string; diffSummary: string; fixRunId: string } | null
+  /** 修复分支、涉及仓库与修复会话；全部仓库核验通过且带 MR 后转待审核。 */
+  fix: { branch: string; repos: { system: string; repository: string; path: string }[]; commit: string | null; mrUrl: string | null; diffSummary: string | null; fixRunId: string | null; conversationId: string | null } | null
   review: { reviewer: string; decision: string; note: string; reviewedAt: string } | null
   deploy: { testStatus: string; testReceipt: string; testedAt: string; prodStatus: string; prodReceipt: string; prodAt: string } | null
-  firstRunId: string; lastRunId: string; firstSeenAt: string; lastSeenAt: string
+  firstRunId: string | null; lastRunId: string | null; firstSeenAt: string; lastSeenAt: string
   occurrenceCount: number; unseenRounds: number; reopenCount: number; version: number
   createdAt: string; updatedAt: string
 }
 
 /** ===== 对话式交互与记忆管理（REQ-5e0a9e11，design §3）===== */
-export type AgentRunInteraction = 'TASK' | 'CHAT'
+
+/** 会话来源：人工对话、定时执行、需求 AI 开发、问题修复；系统发起的会话首条消息由平台写入，之后同样可以追问。 */
+export type AgentConversationSource = 'USER' | 'SCHEDULE' | 'INTAKE_DEV' | 'ISSUE_FIX'
 
 /** 会话的公共字段；version 为乐观锁版本，删除会话时回传。 */
 export interface AgentConversationInfo {
   id: string
   agentId: string
   title: string
+  source: AgentConversationSource
   version: number
   createdAt: string
   updatedAt: string
@@ -158,7 +117,7 @@ export interface AgentConversation extends AgentConversationInfo {
 
 export type AgentMessageRole = 'USER' | 'ASSISTANT'
 
-/** 会话消息：ASSISTANT 的 content 在轮次结束后由运行结果写入，status 按关联运行合成。 */
+/** 会话消息：ASSISTANT 的 content 在轮次结束后由回复写入，status 按关联轮次合成。 */
 export interface AgentConversationMessage {
   id: string
   conversationId: string
@@ -167,14 +126,12 @@ export interface AgentConversationMessage {
   role: AgentMessageRole
   content: string
   runId: string | null
-  /** 员工消息的状态由关联运行合成：REPLYING / COMPLETED / FAILED / STOPPED / INTERRUPTED；用户消息为 null。 */
+  /** 员工消息的状态由关联轮次合成：REPLYING / COMPLETED / FAILED / STOPPED / INTERRUPTED；用户消息为 null。 */
   status: string | null
-  /** 关联运行已失败或已停止，可重发（仅最后一条员工消息生效）。 */
+  /** 关联轮次已失败或已停止，可重发（仅最后一条员工消息生效）。 */
   retryAllowed: boolean
-  /** runId 指向运行的来源；TASK 表示任务轮次回执，前端渲染为报告卡片。 */
-  interaction: AgentRunInteraction | null
-  /** 关联运行的任务标识（停止与过程明细按任务级接口调用）。 */
-  taskId: string | null
+  /** 本轮提交过正式报告（对话内 submit_report），前端渲染为报告卡片。 */
+  reportAvailable: boolean
   errorMessage: string | null
   deliverables: AgentDeliverable[]
   createdAt: string
@@ -188,7 +145,7 @@ export interface AgentConversationDetail extends AgentConversationInfo {
   messages: { items: AgentConversationMessage[]; hasMore: boolean }
 }
 
-/** 发送或重发的结果：重发时 userMessage 为 null（消息不变，仅换新运行）。 */
+/** 发送或重发的结果：重发时 userMessage 为 null（消息不变，仅换新轮次）。 */
 export interface AgentConversationTurn {
   userMessage: AgentConversationMessage | null
   assistantMessage: AgentConversationMessage

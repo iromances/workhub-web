@@ -8,7 +8,7 @@ import type { AgentDefinition, AgentOptions } from '@/types/agent'
 import AgentConfigDialog from './AgentConfigDialog.vue'
 import { errorText } from './agentPresentation'
 
-/** 数字员工列表：行点击或「进入」跳工作台（默认对话子页）；创建入口对 agent:view 开放（归属自己）。 */
+/** 数字员工列表：行点击或「进入」跳工作台（默认对话子页）；创建入口对 agent:view 开放（归属自己）；工单中心从这里进入。 */
 const router = useRouter()
 const auth = useAuthStore()
 const canManage = computed(() => auth.hasPermission('agent:manage'))
@@ -61,14 +61,14 @@ async function toggle(agent: AgentDefinition) {
     catch (cause) { error.value = errorText(cause) }
     return
   }
-  try { await ElMessageBox.confirm('停用后不再开始新的运行，并向正在执行的运行发出停止请求。', `停用 ${agent.configuration.name}`, { type: 'warning', confirmButtonText: '停用', cancelButtonText: '取消' }) }
+  try { await ElMessageBox.confirm('停用后不再开始新的对话轮次，并向正在执行的轮次发出停止请求。', `停用 ${agent.configuration.name}`, { type: 'warning', confirmButtonText: '停用', cancelButtonText: '取消' }) }
   catch { return }
-  try { await setAgentEnabled(agent, false); ElMessage.success('Agent 已停用，正在确认运行停止结果'); await loadAgents() }
+  try { await setAgentEnabled(agent, false); ElMessage.success('Agent 已停用，正在执行的轮次会尽快停止'); await loadAgents() }
   catch (cause) { error.value = errorText(cause) }
 }
 async function removeAgent(agent: AgentDefinition) {
   try {
-    await ElMessageBox.confirm('将物理删除该 Agent 及其全部任务、运行、会话记录与产物（保留审计）；须已停用，存在启用中周期、未结束运行或过程数据时会被拒绝。', `删除 ${agent.configuration.name}`, { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+    await ElMessageBox.confirm('将删除该数字员工及其全部会话、消息、对话轮次、正式报告与工单（保留审计）；须已停用，存在启用中的定时或未结束的轮次时会被拒绝。', `删除 ${agent.configuration.name}`, { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
   } catch { return }
   try {
     await deleteAgent(agent)
@@ -84,7 +84,7 @@ onDeactivated(() => { active = false })
 <template>
   <div class="agent-workbench">
     <section class="page-card agent-card">
-      <div class="page-header"><div><h2>数字员工</h2></div><div><el-button @click="initialize">刷新</el-button><el-button type="primary" @click="configure(null)">创建 Agent</el-button></div></div>
+      <div class="page-header"><div><h2>数字员工</h2></div><div class="header-actions"><el-button @click="router.push('/agent-issues')">工单中心</el-button><el-button @click="initialize">刷新</el-button><el-button type="primary" @click="configure(null)">创建 Agent</el-button></div></div>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="feedback" />
       <el-table v-loading="loading" :data="agents" row-key="id" @row-click="enterWorkspace">
         <el-table-column label="Agent" min-width="190"><template #default="{ row }"><strong>{{ row.configuration.name }}</strong><div class="muted line-clamp">{{ row.configuration.description }}</div></template></el-table-column>
@@ -109,6 +109,8 @@ onDeactivated(() => { active = false })
 .agent-workbench { display: grid; gap: 20px; }
 .agent-card { padding: 22px; }
 .page-header { align-items: center; gap: 12px; }
+.header-actions { display: flex; gap: 8px; }
+.header-actions .el-button + .el-button { margin-left: 0; }
 h2 { margin: 0; }
 .muted { color: #6b7280; font-size: 12px; margin-top: 5px; }
 .line-clamp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 360px; }

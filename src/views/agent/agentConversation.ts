@@ -1,4 +1,4 @@
-import type { AgentConversation, AgentConversationDetail, AgentConversationInfo, AgentConversationMessage } from '@/types/agent'
+import type { AgentConversation, AgentConversationDetail, AgentConversationInfo, AgentConversationMessage, AgentConversationSource } from '@/types/agent'
 
 /** 会话详情里的消息按 ordinal 倒序返回（新→旧），消息流按时间正序展示。 */
 export function ascendingMessages(detail: AgentConversationDetail): AgentConversationMessage[] {
@@ -11,10 +11,18 @@ export function conversationOf(detail: AgentConversationDetail): AgentConversati
     id: detail.id,
     agentId: detail.agentId,
     title: detail.title,
+    source: detail.source,
     version: detail.version,
     createdAt: detail.createdAt,
     updatedAt: detail.updatedAt,
   }
+}
+
+const sourceLabels: Record<AgentConversationSource, string> = { USER: '对话', SCHEDULE: '定时', INTAKE_DEV: '需求开发', ISSUE_FIX: '问题修复' }
+
+/** 会话来源文案；系统发起的会话（定时、需求开发、问题修复）在列表与标题上标出来源。 */
+export function conversationSourceLabel(source: AgentConversationSource | null | undefined): string {
+  return (source && sourceLabels[source]) || '对话'
 }
 
 /** 新建会话的详情转为列表项：尚无消息，也没有进行中的轮次。 */

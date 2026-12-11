@@ -41,12 +41,6 @@ const router = createRouter({
               meta: { title: '数字员工 · 对话', activeMenu: '/agents', permission: 'agent:view' },
             },
             {
-              path: 'history',
-              name: 'agent-history',
-              component: () => import('@/views/agent/AgentHistoryView.vue'),
-              meta: { title: '数字员工 · 历史', activeMenu: '/agents', permission: 'agent:view' },
-            },
-            {
               path: 'memory',
               name: 'agent-memory',
               component: () => import('@/views/agent/AgentMemoryView.vue'),

@@ -2,7 +2,7 @@ import type { AxiosResponse } from 'axios'
 import http from './http'
 import { useAuthStore } from '@/stores/auth'
 import type { ApiResponse, PageResponse } from '@/types/http'
-import type { AgentChatActivity, AgentConfiguration, AgentConversation, AgentConversationDetail, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentIssue, AgentMemoryEntry, AgentMemorySaveRequest, AgentOptions, AgentRun, AgentRunDetail, AgentRunAcceptance, AgentRunReconciliation, AgentRunReconciliationRequest, AgentRunReconciliationResult, AgentSchedule, AgentTask, AgentTaskSpecification } from '@/types/agent'
+import type { AgentChatActivity, AgentConfiguration, AgentConversation, AgentConversationDetail, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentIssue, AgentMemoryEntry, AgentMemorySaveRequest, AgentOptions, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView } from '@/types/agent'
 
 async function data<T>(call: Promise<AxiosResponse<ApiResponse<T>>>): Promise<T> {
   const response = await call
@@ -13,34 +13,26 @@ const segment = encodeURIComponent
 export const fetchAgentOptions = () => data(http.get<ApiResponse<AgentOptions>>('/agents/options'))
 export const fetchAgents = (page: number) => data(http.get<ApiResponse<PageResponse<AgentDefinition>>>('/agents', { params: { page, pageSize: 20 } }))
 export const fetchAgent = (id: string) => data(http.get<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`))
-export const saveAgent = (id: string | null, expectedVersion: number | null, configuration: AgentConfiguration) => id
-  ? data(http.put<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`, { expectedVersion, configuration }))
-  : data(http.post<ApiResponse<AgentDefinition>>('/agents', { expectedVersion, configuration }))
+/** 保存员工配置；预警企微机器人地址缺省（undefined）保持原值，空串表示清除。 */
+export const saveAgent = (id: string | null, expectedVersion: number | null, configuration: AgentConfiguration, alertWebhook?: string) => id
+  ? data(http.put<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`, { expectedVersion, configuration, alertWebhook: alertWebhook ?? null }))
+  : data(http.post<ApiResponse<AgentDefinition>>('/agents', { expectedVersion, configuration, alertWebhook: alertWebhook?.trim() || null }))
 export const setAgentEnabled = (agent: AgentDefinition, enabled: boolean) => data(http.post<ApiResponse<AgentDefinition>>(`/agents/${segment(agent.id)}/${enabled ? 'enable' : 'disable'}`, { expectedVersion: agent.version }))
 export const deleteAgent = (agent: AgentDefinition) =>
   data(http.delete<ApiResponse<null>>(`/agents/${segment(agent.id)}`, { params: { expectedVersion: agent.version } }))
-/** 职责执行任务：数字员工唯一的常设执行配置；员工还没有时由后端认领存量任务或补建。 */
-export const fetchAgentDutyTask = (agentId: string) => data(http.get<ApiResponse<AgentTask>>(`/agents/${segment(agentId)}/duty-task`))
-export const updateAgentTask = (task: AgentTask, specification: AgentTaskSpecification, schedule: AgentSchedule) =>
-  data(http.put<ApiResponse<AgentTask>>(`/agent-tasks/${segment(task.id)}`, { expectedVersion: task.version, specification, schedule }))
-export const runAgentTask = (task: AgentTask, requestKey: string) => data(http.post<ApiResponse<AgentRun>>(`/agent-tasks/${segment(task.id)}/run`, { expectedVersion: task.version, requestKey }))
-export const fetchAgentRuns = (agentId: string, page: number) => data(http.get<ApiResponse<PageResponse<AgentRun>>>(`/agents/${segment(agentId)}/runs`, { params: { page, pageSize: 5 } }))
-export const fetchAgentRun = (taskId: string, runId: string) => data(http.get<ApiResponse<AgentRunDetail>>(`/agent-tasks/${segment(taskId)}/runs/${segment(runId)}`))
-export const cancelAgentRun = (run: AgentRun) => data(http.post<ApiResponse<AgentRun>>(`/agent-tasks/${segment(run.taskId)}/runs/${segment(run.id)}/cancel`, { expectedVersion: run.version }))
-export const retryAgentRun = (run: AgentRun, requestKey: string) => data(http.post<ApiResponse<AgentRun>>(`/agent-tasks/${segment(run.taskId)}/runs/${segment(run.id)}/retry`, { expectedVersion: run.version, requestKey }))
-export const replyToAgentRun = (run: AgentRun, requestKey: string, message: string) => data(http.post<ApiResponse<AgentRun>>(`/agent-tasks/${segment(run.taskId)}/messages`, { runId: run.id, expectedVersion: run.version, requestKey, message }))
 
-export const fetchAgentRunAcceptance = (taskId: string, runId: string) => data(http.get<ApiResponse<AgentRunAcceptance>>(`/agent-tasks/${segment(taskId)}/runs/${segment(runId)}/acceptance`))
+/** 员工定时：页面只读取与暂停恢复；周期、时区与定时指令由数字员工在对话里经 update_schedule 设置。 */
+export const fetchAgentSchedule = (agentId: string) => data(http.get<ApiResponse<AgentScheduleView>>(`/agents/${segment(agentId)}/schedule`))
+export const setAgentScheduleEnabled = (agentId: string, request: AgentScheduleUpdateRequest) =>
+  data(http.put<ApiResponse<AgentScheduleView>>(`/agents/${segment(agentId)}/schedule`, request))
 
-export const deleteAgentRun = (taskId: string, run: AgentRun) =>
-  data(http.delete<ApiResponse<null>>(`/agent-tasks/${segment(taskId)}/runs/${segment(run.id)}`, { params: { expectedVersion: run.version } }))
-
-export const fetchAgentRunReconciliation = (taskId: string, runId: string) => data(http.get<ApiResponse<AgentRunReconciliation>>(`/agent-tasks/${segment(taskId)}/runs/${segment(runId)}/reconciliation`))
-export const reconcileAgentRun = (taskId: string, runId: string, request: AgentRunReconciliationRequest) => data(http.post<ApiResponse<AgentRunReconciliationResult>>(`/agent-tasks/${segment(taskId)}/runs/${segment(runId)}/reconciliation`, request))
+/** 轮次详情（过程明细）与停止：轮次属于某个员工，路径带员工标识。 */
+export const fetchAgentRun = (agentId: string, runId: string) => data(http.get<ApiResponse<AgentRunDetail>>(`/agents/${segment(agentId)}/runs/${segment(runId)}`))
+export const cancelAgentRun = (agentId: string, run: AgentRun) => data(http.post<ApiResponse<AgentRun>>(`/agents/${segment(agentId)}/runs/${segment(run.id)}/cancel`, { expectedVersion: run.version }))
 
 export const fetchAgentIssues = (params: { runId?: string; status?: string; domain?: string; agentId?: string; limit?: number }) =>
   data(http.get<ApiResponse<AgentIssue[]>>('/agent-issues', { params }))
-
+/** 发起问题修复：为所选工单（须属于同一数字员工）新开修复会话并排队一轮，修复在会话里完成。 */
 export const fixAgentIssues = (issueIds: string[]) =>
   data(http.post<ApiResponse<AgentIssue[]>>('/agent-issues/fix', { issueIds }))
 export const reviewAgentIssue = (issue: AgentIssue, decision: 'APPROVE' | 'REJECT', note: string) =>
@@ -48,6 +40,7 @@ export const reviewAgentIssue = (issue: AgentIssue, decision: 'APPROVE' | 'REJEC
 export const deployAgentIssue = (issue: AgentIssue, outcome: 'PASS' | 'FAIL') =>
   data(http.post<ApiResponse<AgentIssue>>(`/agent-issues/${segment(issue.id)}/deploy`, { outcome }))
 
+/** 本轮提交的正式报告（对话内 submit_report）；没有报告时 available=false。 */
 export const fetchStructuredAgentReport = (agentId: string, runId: string) => data(http.get<ApiResponse<{ available: boolean; report?: import('@/types/agentReport').StructuredReport }>>(`/agents/${segment(agentId)}/runs/${segment(runId)}/report`))
 
 /** ===== 会话、消息、记忆与交付物（REQ-5e0a9e11 design §3，路径前缀 /api/agents/{agentId}）===== */
@@ -68,10 +61,10 @@ export const fetchAgentConversation = (agentId: string, conversationId: string, 
 /** 删除会话须带会话的乐观锁版本（列表与详情都会给出）。 */
 export const deleteAgentConversation = (agentId: string, conversationId: string, expectedVersion: number) =>
   data(http.delete<ApiResponse<null>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}`, { params: { expectedVersion } }))
-/** 发送消息：1–12000 字符；返回用户消息、空的员工消息和排队中的运行。 */
+/** 发送消息：1–12000 字符；返回用户消息、空的员工消息和排队中的轮次。 */
 export const sendAgentConversationMessage = (agentId: string, conversationId: string, content: string, requestKey: string) =>
   data(http.post<ApiResponse<AgentConversationTurn>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}/messages`, { content, requestKey }))
-/** 重发：只对最后一条已失败或已停止的员工消息生效，原消息换新运行。 */
+/** 重发：只对最后一条已失败或已停止的员工消息生效，原消息换新轮次。 */
 export const retryAgentConversationMessage = (agentId: string, conversationId: string, messageId: string, requestKey: string) =>
   data(http.post<ApiResponse<AgentConversationTurn>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}/messages/${segment(messageId)}/retry`, { requestKey }))
 

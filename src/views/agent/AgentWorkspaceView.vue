@@ -7,7 +7,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { AgentDefinition } from '@/types/agent'
 import { errorText } from './agentPresentation'
 
-/** 数字员工工作台外壳：左侧子导航（对话/历史/记忆/配置）+ 员工信息头，子页经嵌套路由渲染。 */
+/** 数字员工工作台外壳：左侧子导航（对话/记忆/配置）+ 员工信息头，子页经嵌套路由渲染。 */
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -28,7 +28,6 @@ provide<Ref<boolean>>('workspaceIsOwner', isOwner)
 
 const tabs = computed(() => [
   { name: 'agent-conversations', label: '对话', visible: canViewTasks.value },
-  { name: 'agent-history', label: '历史', visible: canViewTasks.value },
   { name: 'agent-memory', label: '记忆', visible: canViewTasks.value },
   { name: 'agent-settings', label: '配置', visible: true },
 ].filter(tab => tab.visible))

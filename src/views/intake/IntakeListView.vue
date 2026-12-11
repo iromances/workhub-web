@@ -5433,7 +5433,7 @@ onMounted(loadBaseData)
                   <div class="section-title section-title--actions">
                     <span>AI 分支开发</span>
                     <el-button
-                      v-if="aiDevelopment && canOperateStage && selectedDetail?.demandStatus === '开发中' && (aiDevelopment.executionStatus === 'FAILED' || (aiDevelopment.executionStatus === 'PENDING' && !aiDevelopment.agentTaskId))"
+                      v-if="aiDevelopment && canOperateStage && selectedDetail?.demandStatus === '开发中' && (aiDevelopment.executionStatus === 'FAILED' || (aiDevelopment.executionStatus === 'PENDING' && !aiDevelopment.agentConversationId))"
                       size="small" type="primary" plain :loading="retryingAiDevelopment" @click="retryAiDevelopmentAction"
                       >重试</el-button>
                     <el-button
@@ -5452,8 +5452,15 @@ onMounted(loadBaseData)
                         <div class="task-metric-value">{{ aiDevelopment?.developmentBranch || selectedDetail?.structuredData?.developmentBranchName || '-' }}</div>
                       </div>
                       <div class="task-metric-card">
-                        <div class="task-metric-label">Agent 任务</div>
-                        <div class="task-metric-value">{{ aiDevelopment?.agentTaskId || '-' }}</div>
+                        <div class="task-metric-label">开发对话</div>
+                        <div class="task-metric-value">
+                          <el-button
+                            v-if="aiDevelopment?.agentId && aiDevelopment.agentConversationId"
+                            link type="primary"
+                            @click="router.push({ name: 'agent-conversations', params: { agentId: aiDevelopment.agentId, conversationId: aiDevelopment.agentConversationId } })"
+                          >查看对话</el-button>
+                          <span v-else>-</span>
+                        </div>
                       </div>
                     </div>
                     <div v-if="aiDevelopment?.executionMessage" class="muted-text">{{ aiDevelopment.executionMessage }}</div>

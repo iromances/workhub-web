@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AgentConversation } from '@/types/agent'
+import { conversationSourceLabel } from './agentConversation'
 import { localTime } from './agentPresentation'
 
 /** 对话页左侧会话列表：最近活动倒序，支持搜索、新建与删除（删除由父级二次确认）。 */
@@ -40,6 +41,7 @@ function summaryOf(conversation: AgentConversation): string {
       >
         <span class="item-top">
           <strong class="item-title">{{ conversation.title || '未命名会话' }}</strong>
+          <span v-if="conversation.source && conversation.source !== 'USER'" class="source-badge">{{ conversationSourceLabel(conversation.source) }}</span>
           <span v-if="conversation.running" class="running-badge">回复中</span>
         </span>
         <span class="item-summary">{{ summaryOf(conversation) }}</span>
@@ -67,6 +69,7 @@ function summaryOf(conversation: AgentConversation): string {
 .item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .item-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .running-badge { flex: none; font-size: 11px; color: #2b6b57; background: #dff0e9; border-radius: 8px; padding: 1px 8px; }
+.source-badge { flex: none; font-size: 11px; color: #5b6b8c; background: #e9edf6; border-radius: 8px; padding: 1px 8px; }
 .item-summary { font-size: 12px; color: #637582; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-foot { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #637582; }
 .item-foot .el-button { margin: 0; padding: 0; height: auto; }
