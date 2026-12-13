@@ -4,6 +4,12 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onMounted, reactive, ref } from 'vue'
 
 import {
+  fetchMcpCapabilities,
+  fetchMcpRolePolicy,
+  saveMcpRolePolicy,
+} from '@/api/mcp'
+import { fetchProjectGroups } from '@/api/project'
+import {
   createSystemRole,
   deleteSystemRole,
   fetchSystemPermissions,
@@ -14,19 +20,39 @@ import {
   updateSystemRoleStatus,
 } from '@/api/system'
 import { useAuthStore } from '@/stores/auth'
+import type { McpCapabilityGroupSummary, McpRolePolicySaveRequest } from '@/types/mcp'
 import type { SysPermission, SysRole, SysRoleSaveRequest } from '@/types/system'
+import type { ProjectGroup } from '@/types/work-item'
 
 const authStore = useAuthStore()
 const loading = ref(false)
 const submitting = ref(false)
 const roleDialogVisible = ref(false)
 const permissionDialogVisible = ref(false)
+const mcpPolicyDialogVisible = ref(false)
+const mcpPolicyLoading = ref(false)
+const mcpPolicySubmitting = ref(false)
 const roles = ref<SysRole[]>([])
 const permissions = ref<SysPermission[]>([])
+const mcpCapabilities = ref<McpCapabilityGroupSummary[]>([])
+const businessLines = ref<ProjectGroup[]>([])
 const editingRole = ref<SysRole | null>(null)
 const permissionEditingRole = ref<SysRole | null>(null)
+const mcpPolicyEditingRole = ref<SysRole | null>(null)
 const permissionTreeRef = ref<InstanceType<typeof ElTree>>()
 const checkedPermissionCodes = ref<string[]>([])
+const mcpPolicyForm = reactive<McpRolePolicySaveRequest>({
+  enabled: false,
+  capabilityGroups: [],
+  allowedToolsOverride: [],
+  deniedTools: [],
+  businessLineScope: 'MEMBER_ONLY',
+  businessLineCodes: [],
+  allowProdEnv: false,
+  allowWriteTools: false,
+  clientTiers: ['INTERNAL_CLIENT', 'EXTERNAL_CLOUD_AI'],
+  remark: '',
+})
 const filters = reactive({
   keyword: '',
 })
@@ -48,6 +74,10 @@ const canUpdate = computed(() => authStore.hasAnyPermission(['system:role:update
 const canUpdateStatus = computed(() => authStore.hasAnyPermission(['system:role:status', 'system:role:manage']))
 const canDelete = computed(() => authStore.hasAnyPermission(['system:role:delete', 'system:role:manage']))
 const canAssignPermission = computed(() => authStore.hasAnyPermission(['system:role:assign-permission', 'system:role:manage']))
+const canAssignMcpPolicy = computed(() =>
+  authStore.hasAnyPermission(['system:role:assign-permission', 'system:role:manage', 'ops:mcp-governance:manage', 'ops:mcp-resource:manage']),
+)
+const externalCapabilityGroups = computed(() => mcpCapabilities.value.filter((g) => !g.internalAgentOnly))
 
 async function loadRoles() {
   loading.value = true
@@ -165,6 +195,68 @@ async function submitPermissions() {
   }
 }
 
+async function openMcpPolicy(row: SysRole) {
+  mcpPolicyEditingRole.value = row
+  mcpPolicyDialogVisible.value = true
+  mcpPolicyLoading.value = true
+  try {
+    const [policy, caps, lines] = await Promise.all([
+      fetchMcpRolePolicy(row.id),
+      mcpCapabilities.value.length ? Promise.resolve(mcpCapabilities.value) : fetchMcpCapabilities(),
+      businessLines.value.length ? Promise.resolve(businessLines.value) : fetchProjectGroups().catch(() => [] as ProjectGroup[]),
+    ])
+    mcpCapabilities.value = caps
+    businessLines.value = lines
+    mcpPolicyForm.enabled = policy.enabled
+    mcpPolicyForm.capabilityGroups = [...(policy.capabilityGroups || [])]
+    mcpPolicyForm.allowedToolsOverride = [...(policy.allowedToolsOverride || [])]
+    mcpPolicyForm.deniedTools = [...(policy.deniedTools || [])]
+    mcpPolicyForm.businessLineScope = policy.businessLineScope || 'MEMBER_ONLY'
+    mcpPolicyForm.businessLineCodes = [...(policy.businessLineCodes || [])]
+    mcpPolicyForm.allowProdEnv = policy.allowProdEnv
+    mcpPolicyForm.allowWriteTools = policy.allowWriteTools
+    mcpPolicyForm.clientTiers = policy.clientTiers?.length
+      ? [...policy.clientTiers]
+      : ['INTERNAL_CLIENT', 'EXTERNAL_CLOUD_AI']
+    mcpPolicyForm.remark = policy.remark || ''
+  } catch (error) {
+    ElMessage.error('加载角色 MCP 授权策略失败')
+    console.error(error)
+  } finally {
+    mcpPolicyLoading.value = false
+  }
+}
+
+async function submitMcpPolicy() {
+  if (!mcpPolicyEditingRole.value) return
+  if (mcpPolicyForm.enabled && mcpPolicyForm.businessLineScope === 'SPECIFIED' && !mcpPolicyForm.businessLineCodes.length) {
+    ElMessage.warning('业务线范围为「指定业务线」时，请至少选择一条业务线')
+    return
+  }
+  mcpPolicySubmitting.value = true
+  try {
+    await saveMcpRolePolicy(mcpPolicyEditingRole.value.id, {
+      enabled: mcpPolicyForm.enabled,
+      capabilityGroups: [...mcpPolicyForm.capabilityGroups],
+      allowedToolsOverride: [...(mcpPolicyForm.allowedToolsOverride || [])],
+      deniedTools: [...(mcpPolicyForm.deniedTools || [])],
+      businessLineScope: mcpPolicyForm.businessLineScope,
+      businessLineCodes: [...mcpPolicyForm.businessLineCodes],
+      allowProdEnv: mcpPolicyForm.allowProdEnv,
+      allowWriteTools: mcpPolicyForm.allowWriteTools,
+      clientTiers: [...mcpPolicyForm.clientTiers],
+      remark: mcpPolicyForm.remark?.trim() || undefined,
+    })
+    ElMessage.success(`角色「${mcpPolicyEditingRole.value.roleName}」的 MCP 授权已保存`)
+    mcpPolicyDialogVisible.value = false
+  } catch (error) {
+    ElMessage.error('保存角色 MCP 授权失败')
+    console.error(error)
+  } finally {
+    mcpPolicySubmitting.value = false
+  }
+}
+
 function normalizeRoleRequest(): SysRoleSaveRequest {
   return {
     roleCode: form.roleCode.trim(),
@@ -225,10 +317,11 @@ onMounted(async () => {
         </template>
       </el-table-column>
       <el-table-column prop="remark" label="备注" min-width="220" show-overflow-tooltip />
-      <el-table-column label="操作" width="260" fixed="right">
+      <el-table-column label="操作" width="320" fixed="right">
         <template #default="{ row }">
           <el-button v-if="canUpdate" link type="primary" @click="openEdit(row)">编辑</el-button>
           <el-button v-if="canAssignPermission" link type="primary" @click="openPermissions(row)">权限</el-button>
+          <el-button v-if="canAssignMcpPolicy" link type="success" @click="openMcpPolicy(row)">MCP 授权</el-button>
           <el-button v-if="canUpdateStatus" link :type="row.enabled ? 'warning' : 'success'" @click="toggleRole(row)">
             {{ row.enabled ? '停用' : '启用' }}
           </el-button>
@@ -281,6 +374,84 @@ onMounted(async () => {
     <template #footer>
       <el-button @click="permissionDialogVisible = false">取消</el-button>
       <el-button type="primary" :loading="submitting" @click="submitPermissions">保存</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog
+    v-model="mcpPolicyDialogVisible"
+    :title="`角色 MCP 开放能力授权 · ${mcpPolicyEditingRole?.roleName || ''}`"
+    width="680px"
+  >
+    <el-form v-loading="mcpPolicyLoading" label-position="top">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 14px"
+        title="按角色统一管控外部 AI 可调用的企业集成与 WorkHub 能力；写操作受「开放治理与风控」全局写开关硬控制（默认关闭）。"
+      />
+      <el-form-item label="允许该角色通过外部 AI（OAuth / PAT）访问 MCP">
+        <el-switch v-model="mcpPolicyForm.enabled" active-text="已开通" inactive-text="未开通" />
+      </el-form-item>
+
+      <el-form-item label="可用能力分组">
+        <el-checkbox-group v-model="mcpPolicyForm.capabilityGroups" class="mcp-group-grid">
+          <el-checkbox
+            v-for="group in externalCapabilityGroups"
+            :key="group.code"
+            :label="group.code"
+            :value="group.code"
+            border
+            style="margin-bottom: 8px"
+          >
+            <span>{{ group.displayName }}</span>
+            <el-tag v-if="group.writeGroup" size="small" type="danger" style="margin-left: 6px">写（全局关闭）</el-tag>
+          </el-checkbox>
+        </el-checkbox-group>
+      </el-form-item>
+
+      <el-form-item label="业务线数据范围">
+        <el-radio-group v-model="mcpPolicyForm.businessLineScope">
+          <el-radio value="MEMBER_ONLY">仅员工所属业务线（默认，复用业务线成员关系）</el-radio>
+          <el-radio value="SPECIFIED">指定业务线</el-radio>
+          <el-radio value="ALL">全部业务线</el-radio>
+        </el-radio-group>
+      </el-form-item>
+
+      <el-form-item v-if="mcpPolicyForm.businessLineScope === 'SPECIFIED'" label="选择指定业务线" required>
+        <el-select v-model="mcpPolicyForm.businessLineCodes" multiple filterable style="width: 100%" placeholder="请选择业务线">
+          <el-option
+            v-for="line in businessLines"
+            :key="line.businessLineCode"
+            :label="`${line.businessLineName} (${line.businessLineCode})`"
+            :value="line.businessLineCode"
+          />
+        </el-select>
+      </el-form-item>
+
+      <el-row :gutter="16">
+        <el-col :span="12">
+          <el-form-item label="允许访问生产环境（PROD）资源与日志">
+            <el-switch v-model="mcpPolicyForm.allowProdEnv" active-text="允许" inactive-text="禁止" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item label="允许接入的 AI 客户端等级">
+            <el-checkbox-group v-model="mcpPolicyForm.clientTiers">
+              <el-checkbox label="INTERNAL_CLIENT" value="INTERNAL_CLIENT">内网/本地客户端</el-checkbox>
+              <el-checkbox label="EXTERNAL_CLOUD_AI" value="EXTERNAL_CLOUD_AI">外部云端 AI</el-checkbox>
+            </el-checkbox-group>
+          </el-form-item>
+        </el-col>
+      </el-row>
+
+      <el-form-item label="备注">
+        <el-input v-model="mcpPolicyForm.remark" type="textarea" :rows="2" placeholder="说明该角色的 MCP 授权口径" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="mcpPolicyDialogVisible = false">取消</el-button>
+      <el-button type="primary" :loading="mcpPolicySubmitting" @click="submitMcpPolicy">保存 MCP 授权</el-button>
     </template>
   </el-dialog>
 </template>

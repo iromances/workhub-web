@@ -1,17 +1,31 @@
 import type { ApiResponse, PageResponse } from '@/types/http'
 import type {
   McpAccess,
+  McpApprovalItem,
   McpAuditEntry,
   McpBastion,
   McpBastionConnectionTestRequest,
   McpBastionConnectionTestResult,
   McpBastionSaveRequest,
+  McpCapabilityGroupSummary,
   McpCatalog,
   McpDatabaseConnectionTestRequest,
   McpDatabaseConnectionTestResult,
+  McpGovernanceConfig,
+  McpGovernanceConfigUpdateRequest,
+  McpOAuthAuthorizeContext,
+  McpOAuthClient,
+  McpOAuthSession,
+  McpPersonalToken,
+  McpPersonalTokenCreateResponse,
+  McpPluginBundle,
   McpResource,
   McpResourceSaveRequest,
   McpResourceType,
+  McpRiskRule,
+  McpRiskRuleSaveRequest,
+  McpRolePolicy,
+  McpRolePolicySaveRequest,
   McpServerConnectionTestRequest,
   McpServerConnectionTestResult,
 } from '@/types/mcp'
@@ -106,5 +120,153 @@ export async function fetchMcpAudits(params?: {
   pageSize?: number
 }): Promise<PageResponse<McpAuditEntry>> {
   const response = await http.get<ApiResponse<PageResponse<McpAuditEntry>>>('/mcp/audits', { params })
+  return response.data.data
+}
+
+export async function fetchMcpCapabilities(): Promise<McpCapabilityGroupSummary[]> {
+  const response = await http.get<ApiResponse<McpCapabilityGroupSummary[]>>('/mcp/governance/capabilities')
+  return response.data.data
+}
+
+export async function fetchMcpGovernanceConfig(): Promise<McpGovernanceConfig> {
+  const response = await http.get<ApiResponse<McpGovernanceConfig>>('/mcp/governance/config')
+  return response.data.data
+}
+
+export async function updateMcpGovernanceConfig(
+  request: McpGovernanceConfigUpdateRequest,
+): Promise<McpGovernanceConfig> {
+  const response = await http.put<ApiResponse<McpGovernanceConfig>>('/mcp/governance/config', request)
+  return response.data.data
+}
+
+export async function fetchMcpRolePolicies(): Promise<McpRolePolicy[]> {
+  const response = await http.get<ApiResponse<McpRolePolicy[]>>('/mcp/governance/role-policies')
+  return response.data.data
+}
+
+export async function fetchMcpRolePolicy(roleId: number): Promise<McpRolePolicy> {
+  const response = await http.get<ApiResponse<McpRolePolicy>>(`/mcp/governance/role-policies/${roleId}`)
+  return response.data.data
+}
+
+export async function saveMcpRolePolicy(
+  roleId: number,
+  request: McpRolePolicySaveRequest,
+): Promise<McpRolePolicy> {
+  const response = await http.put<ApiResponse<McpRolePolicy>>(`/mcp/governance/role-policies/${roleId}`, request)
+  return response.data.data
+}
+
+export async function fetchMcpRiskRules(): Promise<McpRiskRule[]> {
+  const response = await http.get<ApiResponse<McpRiskRule[]>>('/mcp/governance/risk-rules')
+  return response.data.data
+}
+
+export async function createMcpRiskRule(request: McpRiskRuleSaveRequest): Promise<McpRiskRule> {
+  const response = await http.post<ApiResponse<McpRiskRule>>('/mcp/governance/risk-rules', request)
+  return response.data.data
+}
+
+export async function updateMcpRiskRule(id: number, request: McpRiskRuleSaveRequest): Promise<McpRiskRule> {
+  const response = await http.put<ApiResponse<McpRiskRule>>(`/mcp/governance/risk-rules/${id}`, request)
+  return response.data.data
+}
+
+export async function deleteMcpRiskRule(id: number): Promise<void> {
+  await http.delete<ApiResponse<void>>(`/mcp/governance/risk-rules/${id}`)
+}
+
+export async function fetchMcpOAuthClients(): Promise<McpOAuthClient[]> {
+  const response = await http.get<ApiResponse<McpOAuthClient[]>>('/mcp/governance/oauth-clients')
+  return response.data.data
+}
+
+export async function updateMcpOAuthClient(
+  id: number,
+  request: { clientName?: string; clientTier?: string; enabled?: boolean },
+): Promise<McpOAuthClient> {
+  const response = await http.put<ApiResponse<McpOAuthClient>>(`/mcp/governance/oauth-clients/${id}`, request)
+  return response.data.data
+}
+
+export async function fetchMcpOAuthSessions(params?: {
+  userName?: string
+  activeOnly?: boolean
+}): Promise<McpOAuthSession[]> {
+  const response = await http.get<ApiResponse<McpOAuthSession[]>>('/mcp/governance/oauth-sessions', { params })
+  return response.data.data
+}
+
+export async function revokeMcpOAuthSession(id: number): Promise<void> {
+  await http.post<ApiResponse<void>>(`/mcp/governance/oauth-sessions/${id}/revoke`)
+}
+
+export async function fetchMyMcpPersonalTokens(): Promise<McpPersonalToken[]> {
+  const response = await http.get<ApiResponse<McpPersonalToken[]>>('/mcp/personal-tokens')
+  return response.data.data
+}
+
+export async function createMyMcpPersonalToken(request: {
+  label: string
+  expireDays: number
+  clientTier: string
+}): Promise<McpPersonalTokenCreateResponse> {
+  const response = await http.post<ApiResponse<McpPersonalTokenCreateResponse>>('/mcp/personal-tokens', request)
+  return response.data.data
+}
+
+export async function revokeMyMcpPersonalToken(id: number): Promise<void> {
+  await http.post<ApiResponse<void>>(`/mcp/personal-tokens/${id}/revoke`)
+}
+
+export async function fetchMcpPluginBundle(): Promise<McpPluginBundle> {
+  const response = await http.get<ApiResponse<McpPluginBundle>>('/mcp/access/plugin-bundle')
+  return response.data.data
+}
+
+export async function fetchMcpApprovals(status?: string): Promise<McpApprovalItem[]> {
+  const response = await http.get<ApiResponse<McpApprovalItem[]>>('/mcp/approvals', {
+    params: status ? { status } : undefined,
+  })
+  return response.data.data
+}
+
+export async function fetchMcpApprovalDetail(approvalNo: string): Promise<McpApprovalItem> {
+  const response = await http.get<ApiResponse<McpApprovalItem>>(`/mcp/approvals/${approvalNo}`)
+  return response.data.data
+}
+
+export async function approveMcpRequest(approvalNo: string, comment?: string): Promise<McpApprovalItem> {
+  const response = await http.post<ApiResponse<McpApprovalItem>>(`/mcp/approvals/${approvalNo}/approve`, { comment })
+  return response.data.data
+}
+
+export async function rejectMcpRequest(approvalNo: string, comment?: string): Promise<McpApprovalItem> {
+  const response = await http.post<ApiResponse<McpApprovalItem>>(`/mcp/approvals/${approvalNo}/reject`, { comment })
+  return response.data.data
+}
+
+export async function fetchMcpOAuthAuthorizeContext(params: {
+  client_id: string
+  redirect_uri: string
+  scope?: string
+  state?: string
+}): Promise<McpOAuthAuthorizeContext> {
+  const response = await http.get<ApiResponse<McpOAuthAuthorizeContext>>('/mcp/oauth/authorize/context', { params })
+  return response.data.data
+}
+
+export async function submitMcpOAuthAuthorizeDecision(request: {
+  clientId: string
+  redirectUri: string
+  scope?: string
+  state?: string
+  codeChallenge: string
+  codeChallengeMethod?: string
+  resource?: string
+  approved: boolean
+}): Promise<{ redirectUrl: string }> {
+  const response = await http.post<ApiResponse<{ redirectUrl: string }>>('/mcp/oauth/authorize/decision', request)
   return response.data.data
 }

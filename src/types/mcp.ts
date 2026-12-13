@@ -178,3 +178,252 @@ export interface McpAccess {
 export interface McpAuditEntry {
   fields: Record<string, unknown>
 }
+
+export interface McpToolMeta {
+  toolName: string
+  capabilityGroup: string
+  displayName: string
+  writeOperation: boolean
+  internalAgentOnly: boolean
+  defaultRiskLevel: string
+}
+
+export interface McpCapabilityGroupSummary {
+  code: string
+  displayName: string
+  description: string
+  writeGroup: boolean
+  internalAgentOnly: boolean
+  tools: McpToolMeta[]
+}
+
+export interface McpGovernanceConfig {
+  externalMcpEnabled: boolean
+  externalWriteEnabled: boolean
+  patEnabled: boolean
+  identityProvider: string
+  availableIdentityProviders: string[]
+  approvalChannel: string
+  availableApprovalChannels: string[]
+  publicBaseUrl: string | null
+  externalAllowedTools: string[]
+  cloudAiAllowedTools: string[]
+  forceMaskExternal: boolean
+  extraMaskPatterns: string[]
+  aiRiskReviewEnabled: boolean
+  aiRiskReviewTimeoutSeconds: number
+  aiRiskReviewFallback: 'REQUIRE_APPROVAL' | 'DENY' | 'ALLOW'
+  aiRiskReviewPolicy: string | null
+  aiRiskReviewUseCaseConfigured: boolean
+  approvalWaitSeconds: number
+  approvalTtlSeconds: number
+  approvalMode: 'SELF_CONFIRM' | 'ROLE_APPROVER'
+  approverRoleCodes: string[]
+  updatedBy: string | null
+  updatedAt: string | null
+}
+
+export interface McpGovernanceConfigUpdateRequest {
+  externalMcpEnabled?: boolean
+  externalWriteEnabled?: boolean
+  patEnabled?: boolean
+  identityProvider?: string
+  approvalChannel?: string
+  publicBaseUrl?: string
+  externalAllowedTools?: string[]
+  cloudAiAllowedTools?: string[]
+  forceMaskExternal?: boolean
+  extraMaskPatterns?: string[]
+  aiRiskReviewEnabled?: boolean
+  aiRiskReviewTimeoutSeconds?: number
+  aiRiskReviewFallback?: string
+  aiRiskReviewPolicy?: string
+  approvalWaitSeconds?: number
+  approvalTtlSeconds?: number
+  approvalMode?: string
+  approverRoleCodes?: string[]
+}
+
+export interface McpRolePolicy {
+  roleId: number
+  roleCode: string
+  roleName: string
+  roleEnabled: boolean
+  enabled: boolean
+  capabilityGroups: string[]
+  allowedToolsOverride: string[]
+  deniedTools: string[]
+  businessLineScope: 'MEMBER_ONLY' | 'SPECIFIED' | 'ALL'
+  businessLineCodes: string[]
+  allowProdEnv: boolean
+  allowWriteTools: boolean
+  clientTiers: string[]
+  remark: string | null
+  updatedBy: string | null
+  updatedAt: string | null
+}
+
+export interface McpRolePolicySaveRequest {
+  enabled: boolean
+  capabilityGroups: string[]
+  allowedToolsOverride?: string[]
+  deniedTools?: string[]
+  businessLineScope: 'MEMBER_ONLY' | 'SPECIFIED' | 'ALL'
+  businessLineCodes: string[]
+  allowProdEnv: boolean
+  allowWriteTools: boolean
+  clientTiers: string[]
+  remark?: string
+}
+
+export interface McpRiskRule {
+  id: number
+  ruleCode: string
+  ruleName: string
+  enabled: boolean
+  priority: number
+  toolPattern: string
+  environmentPattern: string
+  clientTier: string
+  argumentRegex: string | null
+  action: 'ALLOW' | 'REQUIRE_APPROVAL' | 'DENY'
+  approvalMode: 'SELF_CONFIRM' | 'ROLE_APPROVER' | null
+  reasonTemplate: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface McpRiskRuleSaveRequest {
+  ruleCode?: string
+  ruleName: string
+  enabled: boolean
+  priority: number
+  toolPattern: string
+  environmentPattern: string
+  clientTier: string
+  argumentRegex?: string
+  action: 'ALLOW' | 'REQUIRE_APPROVAL' | 'DENY'
+  approvalMode?: string
+  reasonTemplate?: string
+}
+
+export interface McpOAuthClient {
+  id: number
+  clientId: string
+  clientName: string
+  redirectUris: string[]
+  grantTypes: string[]
+  tokenEndpointAuthMethod: string
+  clientTier: 'INTERNAL_CLIENT' | 'EXTERNAL_CLOUD_AI'
+  registrationSource: string
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface McpOAuthSession {
+  id: number
+  clientId: string
+  clientName: string
+  clientTier: string
+  userId: number
+  userName: string
+  scope: string | null
+  accessExpiresAt: string
+  refreshExpiresAt: string
+  revokedAt: string | null
+  lastUsedAt: string | null
+  createdIp: string | null
+  createdAt: string
+  active: boolean
+}
+
+export interface McpPersonalToken {
+  id: number
+  userName: string
+  label: string
+  tokenPrefix: string
+  clientTier: string
+  expiresAt: string | null
+  revokedAt: string | null
+  lastUsedAt: string | null
+  createdAt: string
+  active: boolean
+}
+
+export interface McpPersonalTokenCreateResponse {
+  meta: McpPersonalToken
+  token: string
+}
+
+export interface McpApprovalItem {
+  id: number
+  approvalNo: string
+  status: 'PENDING' | 'APPROVED_EXECUTING' | 'EXECUTED' | 'EXECUTION_FAILED' | 'REJECTED' | 'EXPIRED'
+  requesterUserId: number
+  requesterUserName: string
+  clientId: string | null
+  clientName: string | null
+  clientTier: string
+  toolName: string
+  capabilityGroup: string | null
+  businessLineCode: string | null
+  environmentCode: string | null
+  argumentsJson: string
+  argumentsSha256: string
+  riskSource: string
+  riskLevel: string
+  riskReason: string | null
+  approvalMode: string
+  approverRoleCodes: string[]
+  decisionBy: string | null
+  decisionComment: string | null
+  decisionAt: string | null
+  resultJson: string | null
+  errorMessage: string | null
+  expiresAt: string
+  createdAt: string
+  canApprove: boolean
+  approvalUrl: string
+}
+
+export interface McpPluginBundle {
+  baseUrl: string
+  mcpEndpoint: string
+  protectedResourceMetadataUrl: string
+  authorizationServerMetadataUrl: string
+  externalMcpEnabled: boolean
+  externalWriteEnabled: boolean
+  patEnabled: boolean
+  forceMaskExternal: boolean
+  identityProvider: string
+  approvalChannel: string
+  httpsEndpoint: boolean
+  networkNotice: string
+  cursorDeeplink: string
+  vscodeDeeplink: string
+  claudeCodeCommand: string
+  codexCommand: string
+  marketplaceFiles: Record<string, string>
+  capabilityGroups: McpCapabilityGroupSummary[]
+}
+
+export interface McpOAuthAuthorizeContext {
+  externalMcpEnabled: boolean
+  identityProvider: string
+  clientId: string
+  clientName: string
+  clientTier: string
+  redirectUri: string
+  scope: string
+  state: string | null
+  userName: string | null
+  displayName: string | null
+  userAuthorizedForMcp: boolean
+  unauthorizedReason: string | null
+  effectiveRoles: string[]
+  effectiveCapabilityGroups: string[]
+  effectiveTools: string[]
+  allowProdEnv: boolean
+  forceMaskExternal: boolean
+}

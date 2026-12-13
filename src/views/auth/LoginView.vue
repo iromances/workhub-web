@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
 
+const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const loading = ref(false)
@@ -19,7 +20,9 @@ async function submit() {
   loading.value = true
   try {
     await authStore.signIn(form)
-    await router.push('/')
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+    const target = redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/'
+    await router.push(target)
   } finally {
     loading.value = false
   }

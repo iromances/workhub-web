@@ -12,6 +12,18 @@ const router = createRouter({
       meta: { public: true, title: '登录' },
     },
     {
+      path: '/oauth/authorize',
+      name: 'mcp-oauth-authorize',
+      component: () => import('@/views/mcp/McpOAuthAuthorizeView.vue'),
+      meta: { title: 'MCP 授权登录' },
+    },
+    {
+      path: '/mcp/approvals/:approvalNo',
+      name: 'mcp-approval-detail',
+      component: () => import('@/views/mcp/McpApprovalDetailView.vue'),
+      meta: { title: 'MCP 二次授权确认' },
+    },
+    {
       path: '/',
       component: () => import('@/layouts/AppLayout.vue'),
       redirect: '/dashboard',
@@ -226,6 +238,9 @@ router.beforeEach(async (to) => {
     return true
   }
   if (!authStore.isAuthenticated) {
+    if (to.fullPath && to.fullPath !== '/' && to.fullPath !== '/dashboard') {
+      return { path: '/login', query: { redirect: to.fullPath } }
+    }
     return '/login'
   }
   if (!authStore.profileLoaded) {

@@ -43,6 +43,9 @@ import {
   type AccessClientKey,
   type AccessClientVerification,
 } from './mcpClientAccess'
+import McpApprovalPanel from './McpApprovalPanel.vue'
+import McpGovernancePanel from './McpGovernancePanel.vue'
+import McpPluginAccessPanel from './McpPluginAccessPanel.vue'
 
 const authStore = useAuthStore()
 const loading = ref(false)
@@ -71,7 +74,8 @@ const catalogVisible = ref(false)
 const editingId = ref<number | null>(null)
 const originalReadPaths = ref<string[]>([])
 const editingBastionId = ref<number | null>(null)
-const activeTab = ref<'DATABASE' | 'BASTION' | 'SERVER' | 'AUDIT' | 'ACCESS'>('DATABASE')
+const activeTab = ref<'DATABASE' | 'BASTION' | 'SERVER' | 'AUDIT' | 'ACCESS' | 'GOVERNANCE' | 'APPROVAL'>('DATABASE')
+const legacyTokenExpanded = ref<string[]>([])
 const resources = ref<McpResource[]>([])
 const bastions = ref<McpBastion[]>([])
 const bastionOptions = ref<McpBastion[]>([])
@@ -274,6 +278,9 @@ async function loadActiveTab() {
   }
   access.value = null
   tokenVisible.value = false
+  if (activeTab.value === 'GOVERNANCE' || activeTab.value === 'APPROVAL') {
+    return
+  }
   if (activeTab.value === 'AUDIT') {
     await loadAudits()
     return
@@ -1028,7 +1035,7 @@ watch(
   <div class="page-card mcp-page">
     <div class="mcp-toolbar">
       <el-form
-        v-if="activeTab !== 'BASTION' && activeTab !== 'AUDIT' && activeTab !== 'ACCESS'"
+        v-if="activeTab === 'DATABASE' || activeTab === 'SERVER'"
         inline
         class="filter-form"
         @submit.prevent="loadResources"
@@ -1092,7 +1099,7 @@ watch(
       <div class="header-actions">
         <el-button @click="openCatalog">预览 Catalog</el-button>
         <el-button
-          v-if="canCreate && activeTab !== 'AUDIT' && activeTab !== 'ACCESS'"
+          v-if="canCreate && (activeTab === 'DATABASE' || activeTab === 'SERVER' || activeTab === 'BASTION')"
           type="primary"
           @click="activeTab === 'BASTION' ? openBastionCreate() : openCreate(activeTab === 'SERVER' ? 'SERVER' : 'DATABASE')"
         >
@@ -1283,8 +1290,17 @@ watch(
               </el-tooltip>
             </template>
           </el-table-column>
+          <el-table-column label="调用者" width="110">
+            <template #default="{ row }">{{ auditField(row, 'userName') || 'workhub-mcp' }}</template>
+          </el-table-column>
+          <el-table-column label="客户端" width="120" show-overflow-tooltip>
+            <template #default="{ row }">{{ auditField(row, 'clientName') || '内部通道' }}</template>
+          </el-table-column>
           <el-table-column label="工具" width="180">
             <template #default="{ row }">{{ auditField(row, 'tool') }}</template>
+          </el-table-column>
+          <el-table-column label="风控决策" width="115">
+            <template #default="{ row }">{{ auditField(row, 'decision') || '-' }}</template>
           </el-table-column>
           <el-table-column label="资源" width="110">
             <template #default="{ row }">{{ auditField(row, 'resourceType') }}</template>
@@ -1329,50 +1345,64 @@ watch(
         </div>
       </el-tab-pane>
 
-      <el-tab-pane v-if="!accessUnsupported" label="AI 客户端接入" name="ACCESS">
-        <div v-loading="accessLoading" class="access-panel">
-          <el-alert v-if="accessError" :title="accessError" type="error" :closable="false" show-icon />
-          <template v-else-if="access">
-            <el-descriptions :column="1" border>
-              <el-descriptions-item label="接入地址">
-                <span class="access-value">{{ accessEndpoint }}</span>
-                <el-button link type="primary" @click="copyText(accessEndpoint, '接入地址已复制')">复制</el-button>
-              </el-descriptions-item>
-              <el-descriptions-item label="Token">
-                <template v-if="access.token">
-                  <span class="access-value">{{ tokenVisible ? access.token : '••••••••••••••••' }}</span>
-                  <el-button link type="primary" @click="tokenVisible = !tokenVisible">{{ tokenVisible ? '隐藏' : '显示' }}</el-button>
-                  <el-button link type="primary" @click="copyText(access.token, 'Token 已复制')">复制</el-button>
-                </template>
-                <span v-else-if="!access.tokenConfigured" class="access-hint">未配置 workhub.mcp.access-token，配置后才能接入</span>
-                <span v-else class="access-hint">需要 MCP 资源管理权限才能查看 Token，请向管理员索取</span>
-              </el-descriptions-item>
-            </el-descriptions>
-            <p class="access-hint">Token 全平台共用，持有者可以调用全部已启用的工具，请只交给可信的人。</p>
+      <el-tab-pane v-if="!accessUnsupported" label="AI 插件与一键接入" name="ACCESS">
+        <McpPluginAccessPanel v-if="activeTab === 'ACCESS'" />
 
-            <div class="access-section-title">选择 AI 客户端</div>
-            <el-radio-group v-model="accessClient">
-              <el-radio-button v-for="client in ACCESS_CLIENTS" :key="client.key" :label="client.key">
-                {{ client.label }}
-              </el-radio-button>
-            </el-radio-group>
-            <div class="access-client-meta">
-              <span>{{ currentAccessClient.target }}</span>
-              <el-tag :type="ACCESS_VERIFICATION_TAG_TYPES[currentAccessClient.verification]">
-                {{ ACCESS_VERIFICATION_LABELS[currentAccessClient.verification] }}
-              </el-tag>
-              <a
-                v-if="currentAccessClient.sourceUrl"
-                :href="currentAccessClient.sourceUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-              >资料来源：{{ currentAccessClient.source }}</a>
-              <span v-else>资料来源：{{ currentAccessClient.source }}</span>
+        <el-collapse v-model="legacyTokenExpanded" style="margin-top: 16px">
+          <el-collapse-item title="内部共享 Token 兼容接入（仅供管理员与数字员工内部通道使用）" name="legacy">
+            <div v-loading="accessLoading" class="access-panel">
+              <el-alert v-if="accessError" :title="accessError" type="error" :closable="false" show-icon />
+              <template v-else-if="access">
+                <el-descriptions :column="1" border>
+                  <el-descriptions-item label="接入地址">
+                    <span class="access-value">{{ accessEndpoint }}</span>
+                    <el-button link type="primary" @click="copyText(accessEndpoint, '接入地址已复制')">复制</el-button>
+                  </el-descriptions-item>
+                  <el-descriptions-item label="内部共享 Token">
+                    <template v-if="access.token">
+                      <span class="access-value">{{ tokenVisible ? access.token : '••••••••••••••••' }}</span>
+                      <el-button link type="primary" @click="tokenVisible = !tokenVisible">{{ tokenVisible ? '隐藏' : '显示' }}</el-button>
+                      <el-button link type="primary" @click="copyText(access.token, 'Token 已复制')">复制</el-button>
+                    </template>
+                    <span v-else-if="!access.tokenConfigured" class="access-hint">未配置 workhub.mcp.access-token</span>
+                    <span v-else class="access-hint">需要 MCP 资源管理权限才能查看内部共享 Token</span>
+                  </el-descriptions-item>
+                </el-descriptions>
+                <p class="access-hint">内部共享 Token 拥有全量平台工具权限，请勿分发给普通员工；普通员工请使用上方 OAuth 2.1 免密钥一键接入。</p>
+
+                <div class="access-section-title">选择 AI 客户端（静态 Token 兼容片段）</div>
+                <el-radio-group v-model="accessClient">
+                  <el-radio-button v-for="client in ACCESS_CLIENTS" :key="client.key" :label="client.key">
+                    {{ client.label }}
+                  </el-radio-button>
+                </el-radio-group>
+                <div class="access-client-meta">
+                  <span>{{ currentAccessClient.target }}</span>
+                  <el-tag :type="ACCESS_VERIFICATION_TAG_TYPES[currentAccessClient.verification]">
+                    {{ ACCESS_VERIFICATION_LABELS[currentAccessClient.verification] }}
+                  </el-tag>
+                  <a
+                    v-if="currentAccessClient.sourceUrl"
+                    :href="currentAccessClient.sourceUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >资料来源：{{ currentAccessClient.source }}</a>
+                  <span v-else>资料来源：{{ currentAccessClient.source }}</span>
+                </div>
+                <pre class="access-snippet">{{ accessSnippet }}</pre>
+                <el-button type="primary" @click="copyText(accessSnippet, '配置已复制')">复制配置</el-button>
+              </template>
             </div>
-            <pre class="access-snippet">{{ accessSnippet }}</pre>
-            <el-button type="primary" @click="copyText(accessSnippet, '配置已复制')">复制配置</el-button>
-          </template>
-        </div>
+          </el-collapse-item>
+        </el-collapse>
+      </el-tab-pane>
+
+      <el-tab-pane label="开放治理与风控" name="GOVERNANCE">
+        <McpGovernancePanel v-if="activeTab === 'GOVERNANCE'" />
+      </el-tab-pane>
+
+      <el-tab-pane label="二次授权审批" name="APPROVAL">
+        <McpApprovalPanel v-if="activeTab === 'APPROVAL'" />
       </el-tab-pane>
     </el-tabs>
   </div>
