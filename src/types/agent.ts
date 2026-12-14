@@ -47,6 +47,7 @@ export interface AgentEvent {
 export interface AgentRunSpec {
   objective: string
   scopes: AgentScope[]
+  reasoningLevel?: string | null
 }
 /** 轮次详情（过程明细）：运行、配置快照、范围快照、通道绑定与事件。 */
 export interface AgentRunDetail {
@@ -57,8 +58,36 @@ export interface AgentRunDetail {
   events: AgentEvent[]
 }
 export interface AgentOptions {
-  providers: { id: number; code: string; name: string; channelType: string; defaultModel: string | null; enabled: boolean }[]
+  providers: { id: number; code: string; name: string; channelType: string; defaultModel: string | null; defaultReasoningLevel?: string | null; enabled: boolean }[]
   scopes: { businessLineCode: string; businessLineName: string; environments: string[] }[]
+}
+
+/** 对话页可选模型与推理强度（REQ-a94537c5，仅 CLI 接入返回列表）。 */
+export interface AgentModelReasoningOption {
+  value: string
+  label: string
+}
+export interface AgentModelOption {
+  model: string
+  displayName: string
+  isDefault: boolean
+  defaultReasoningEffort: string | null
+  supportedReasoningEfforts: AgentModelReasoningOption[]
+}
+export interface AgentModelOptions {
+  selectable: boolean
+  channelType: string | null
+  cliType: string | null
+  defaultModel: string | null
+  defaultReasoningLevel: string | null
+  models: AgentModelOption[]
+}
+export interface AgentConversationModelUpdate {
+  id: string
+  model: string | null
+  reasoningLevel: string | null
+  updatedAt: string
+  version: number
 }
 
 /** 员工定时（挂在员工上）：周期、时区、错过策略、启停、下次执行时间与定时指令；version 为定时的乐观锁版本。 */
@@ -96,7 +125,7 @@ export interface AgentIssue {
 /** 会话来源：人工对话、定时执行、需求 AI 开发、问题修复；系统发起的会话首条消息由平台写入，之后同样可以追问。 */
 export type AgentConversationSource = 'USER' | 'SCHEDULE' | 'INTAKE_DEV' | 'ISSUE_FIX'
 
-/** 会话的公共字段；version 为乐观锁版本，删除会话时回传。 */
+/** 会话的公共字段；version 为乐观锁版本，删除会话时回传。model/reasoningLevel 为 CLI 接入的会话级覆盖值。 */
 export interface AgentConversationInfo {
   id: string
   agentId: string
@@ -105,6 +134,8 @@ export interface AgentConversationInfo {
   version: number
   createdAt: string
   updatedAt: string
+  model?: string | null
+  reasoningLevel?: string | null
 }
 
 /** 会话列表项：按最近活动倒序，含进行中轮次标记。 */
@@ -135,6 +166,10 @@ export interface AgentConversationMessage {
   errorMessage: string | null
   deliverables: AgentDeliverable[]
   createdAt: string
+  /** 模型思维链文本（来自本轮 CHAT_THINKING 事件，无则为空）。 */
+  thinking?: string | null
+  /** 模型累计思考耗时（毫秒）。 */
+  thinkingDurationMs?: number | null
 }
 
 /** 会话详情：会话字段平铺；messages 按 ordinal 倒序分页（新→旧），向前翻页用 beforeOrdinal。 */

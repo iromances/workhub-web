@@ -2,7 +2,7 @@ import type { AxiosResponse } from 'axios'
 import http from './http'
 import { useAuthStore } from '@/stores/auth'
 import type { ApiResponse, PageResponse } from '@/types/http'
-import type { AgentChatActivity, AgentConfiguration, AgentConversation, AgentConversationDetail, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentIssue, AgentMemoryEntry, AgentMemorySaveRequest, AgentOptions, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView } from '@/types/agent'
+import type { AgentChatActivity, AgentConfiguration, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentIssue, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView } from '@/types/agent'
 
 async function data<T>(call: Promise<AxiosResponse<ApiResponse<T>>>): Promise<T> {
   const response = await call
@@ -11,6 +11,11 @@ async function data<T>(call: Promise<AxiosResponse<ApiResponse<T>>>): Promise<T>
 }
 const segment = encodeURIComponent
 export const fetchAgentOptions = () => data(http.get<ApiResponse<AgentOptions>>('/agents/options'))
+/** 对话页可选模型与推理强度（仅 CLI 接入返回列表）。 */
+export const fetchAgentModelOptions = (agentId: string, forceRefresh = false) =>
+  data(http.get<ApiResponse<AgentModelOptions>>(`/agents/${segment(agentId)}/model-options`, {
+    params: forceRefresh ? { forceRefresh: true } : undefined,
+  }))
 export const fetchAgents = (page: number) => data(http.get<ApiResponse<PageResponse<AgentDefinition>>>('/agents', { params: { page, pageSize: 20 } }))
 export const fetchAgent = (id: string) => data(http.get<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`))
 /** 保存员工配置；预警企微机器人地址缺省（undefined）保持原值，空串表示清除。 */
@@ -51,8 +56,11 @@ export const fetchAgentConversations = (agentId: string, query: AgentConversatio
     params: { keyword: query.keyword?.trim() || undefined, page: query.page ?? 1, pageSize: query.pageSize ?? 20 },
   }))
 /** 新建会话：返回会话详情（消息分页为空）。 */
-export const createAgentConversation = (agentId: string) =>
-  data(http.post<ApiResponse<AgentConversationDetail>>(`/agents/${segment(agentId)}/conversations`))
+export const createAgentConversation = (agentId: string, payload?: { title?: string; model?: string | null; reasoningLevel?: string | null }) =>
+  data(http.post<ApiResponse<AgentConversationDetail>>(`/agents/${segment(agentId)}/conversations`, payload))
+/** 设置当前会话的模型与推理档位覆盖（仅 CLI 接入有效；传 null 表示恢复默认）。 */
+export const updateAgentConversationModel = (agentId: string, conversationId: string, payload: { model: string | null; reasoningLevel: string | null }) =>
+  data(http.put<ApiResponse<AgentConversationModelUpdate>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}/model`, payload))
 /** 消息倒序分页（新→旧）；beforeOrdinal 取上一页最旧一条的 ordinal。 */
 export const fetchAgentConversation = (agentId: string, conversationId: string, query: { beforeOrdinal?: number; size?: number } = {}) =>
   data(http.get<ApiResponse<AgentConversationDetail>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}`, {
@@ -123,8 +131,9 @@ function bearerHeader(): string {
 
 /** ===== 对话流（SSE）：EventSource 不能携带 Authorization 头，用 fetch 读取流自实现。 ===== */
 export type AgentConversationStreamEvent =
-  | { type: 'snapshot'; messageId: string; text: string; status: string; activities: AgentChatActivity[] }
+  | { type: 'snapshot'; messageId: string; text: string; thinking: string; thinkingDurationMs: number; status: string; activities: AgentChatActivity[] }
   | { type: 'delta'; messageId: string; text: string }
+  | { type: 'thinking'; messageId: string; text: string; durationMs: number }
   | { type: 'activity'; messageId: string; activity: AgentChatActivity }
   | { type: 'done'; messageId: string; status: string }
   | { type: 'error'; message: string }
@@ -163,9 +172,19 @@ export function subscribeAgentConversationStream(
         if (finished) return
         const payload = parseFrameData(frame.data)
         if (frame.event === 'snapshot') {
-          listener.onEvent({ type: 'snapshot', messageId: text(payload.messageId), text: text(payload.text), status: text(payload.status), activities: activities(payload.activities) })
+          listener.onEvent({
+            type: 'snapshot',
+            messageId: text(payload.messageId),
+            text: text(payload.text),
+            thinking: text(payload.thinking),
+            thinkingDurationMs: numberOf(payload.thinkingDurationMs),
+            status: text(payload.status),
+            activities: activities(payload.activities),
+          })
         } else if (frame.event === 'delta') {
           listener.onEvent({ type: 'delta', messageId: text(payload.messageId), text: text(payload.text) })
+        } else if (frame.event === 'thinking') {
+          listener.onEvent({ type: 'thinking', messageId: text(payload.messageId), text: text(payload.text), durationMs: numberOf(payload.durationMs) })
         } else if (frame.event === 'activity') {
           listener.onEvent({ type: 'activity', messageId: text(payload.messageId), activity: oneActivity(payload) })
         } else if (frame.event === 'done') {
@@ -225,6 +244,10 @@ function parseFrameData(raw: string): Record<string, unknown> {
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
+}
+
+function numberOf(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
 }
 
 function oneActivity(payload: Record<string, unknown>): AgentChatActivity {

@@ -23,6 +23,7 @@ const message = (ordinal, role, extra = {}) => ({
 const detail = {
   id: 'c-1', agentId: 'a-1', title: '系统预警核对', source: 'SCHEDULE', version: 3,
   nativeSessionId: 'sess-1', cliType: 'ZCODE', createdBy: 'owner',
+  model: 'new-provider/glm-5.4', reasoningLevel: 'high',
   createdAt: '2026-12-08 10:00:00', updatedAt: '2026-12-08 10:05:00',
   messages: {
     items: [
@@ -35,7 +36,7 @@ const detail = {
   },
 }
 
-test('会话详情按后端契约解析：消息由倒序转正序，会话信息保留来源与版本号', () => {
+test('会话详情按后端契约解析：消息由倒序转正序，会话信息保留来源、版本号与模型覆盖', () => {
   const ascending = conversation.ascendingMessages(detail)
   assert.deepEqual(ascending.map(item => item.ordinal), [1, 2, 3, 4])
   assert.equal(detail.messages.items[0].ordinal, 4, '不得改动接口返回的原始数组')
@@ -44,6 +45,7 @@ test('会话详情按后端契约解析：消息由倒序转正序，会话信�
   assert.deepEqual(conversation.conversationOf(detail), {
     id: 'c-1', agentId: 'a-1', title: '系统预警核对', source: 'SCHEDULE', version: 3,
     createdAt: '2026-12-08 10:00:00', updatedAt: '2026-12-08 10:05:00',
+    model: 'new-provider/glm-5.4', reasoningLevel: 'high',
   })
   const item = conversation.conversationListItem(detail)
   assert.equal(item.source, 'SCHEDULE')
@@ -81,6 +83,113 @@ test('已中断只看既非回复中也非正常终态的消息', () => {
   assert.equal(conversation.isInterruptedStatus('COMPLETED'), false)
   assert.equal(conversation.isInterruptedStatus('STOPPED'), false)
   assert.equal(conversation.isInterruptedStatus(''), false)
+})
+
+const conversationItem = (id, source, extra = {}) => ({
+  id, agentId: 'a-1', title: `会话 ${id}`, source, version: 1, createdAt: '2026-12-11 01:00:00', updatedAt: '2026-12-11 01:05:00',
+  lastSummary: null, running: false, runId: null, ...extra,
+})
+
+test('会话列表分组：人工对话在前、系统会话在后，各组保持传入顺序，空组不返回', () => {
+  const mixed = [conversationItem('u2', 'USER'), conversationItem('s1', 'SCHEDULE'), conversationItem('u1', 'USER'), conversationItem('s3', 'ISSUE_FIX'), conversationItem('s2', 'INTAKE_DEV')]
+  const groups = conversation.groupConversations(mixed)
+  assert.deepEqual(groups.map(group => [group.key, group.label, group.items.map(item => item.id)]), [
+    ['USER', '对话', ['u2', 'u1']],
+    ['SYSTEM', '系统会话', ['s1', 's3', 's2']],
+  ])
+  assert.deepEqual(conversation.groupConversations([conversationItem('u1', 'USER')]).map(group => group.key), ['USER'])
+  assert.deepEqual(conversation.groupConversations([conversationItem('s1', 'SCHEDULE')]).map(group => [group.key, group.label]), [['SYSTEM', '系统会话']])
+  assert.deepEqual(conversation.groupConversations([]), [])
+})
+
+test('会话相对时间：按 UTC 解析不带时区的后端时间，边界为 1 分钟、1 小时、24 小时', () => {
+  const now = Date.UTC(2026, 11, 11, 0, 0, 0)
+  const label = utc => conversation.relativeTime(utc, now)
+  assert.equal(label('2026-12-11 00:00:30'), '刚刚')
+  assert.equal(label('2026-12-11 00:00:00'), '刚刚')
+  assert.equal(label('2026-12-10 23:59:00'), '1 分')
+  assert.equal(label('2026-12-10 23:00:01'), '59 分')
+  assert.equal(label('2026-12-10 23:00:00'), '1 小时')
+  assert.equal(label('2026-12-10 01:00:00'), '23 小时')
+  // 带偏移的时间原样解析；比当前还晚的时间（时钟偏差）按刚刚显示
+  assert.equal(conversation.relativeTime('2026-12-11T00:00:20Z', now), '刚刚')
+  assert.equal(conversation.relativeTime('2026-12-11T00:01:00Z', now), '刚刚')
+  assert.equal(conversation.relativeTime('', now), '')
+  assert.equal(conversation.relativeTime(null, now), '')
+  assert.equal(conversation.relativeTime(undefined, now), '')
+  assert.equal(conversation.relativeTime('不是时间', now), '')
+})
+
+test('会话相对时间：满 24 小时后按日历日显示昨天、当年与跨年日期', () => {
+  // 两个时间都取正午（UTC），在东十二区到西十二区里落在同一个日历日，断言不依赖本机时区
+  const now = Date.UTC(2026, 11, 11, 12, 0, 0)
+  assert.match(conversation.relativeTime('2026-12-10 12:00:00', now), /^昨天 \d{2}:\d{2}$/)
+  assert.equal(conversation.relativeTime('2026-12-09 12:00:00', now), '12-09')
+  assert.equal(conversation.relativeTime('2026-06-01 12:00:00', now), '06-01')
+  assert.equal(conversation.relativeTime('2025-12-25 12:00:00', now), '2025-12-25')
+})
+
+test('输入框的模型名与推理强度：会话覆盖优先于员工配置与接入默认，档位切换自动校正', () => {
+  const providers = [
+    { id: 1, code: 'a', name: '接入 A', channelType: 'CLI', defaultModel: 'glm-4.6', defaultReasoningLevel: 'medium', enabled: true },
+    { id: 2, code: 'b', name: '接入 B', channelType: 'CLI', defaultModel: '  ', enabled: true },
+  ]
+  assert.equal(conversation.chatModelLabel({ providerConfigId: 1, model: 'glm-5.4' }, providers, 'new-provider/glm-5.3'), 'new-provider/glm-5.3')
+  assert.equal(conversation.chatModelLabel({ providerConfigId: 1, model: 'glm-5.4' }, providers, '  '), 'glm-5.4')
+  assert.equal(conversation.chatModelLabel({ providerConfigId: 1, model: '  glm-5.4  ' }, providers), 'glm-5.4')
+  assert.equal(conversation.chatModelLabel({ providerConfigId: 1, model: null }, providers), 'glm-4.6')
+  assert.equal(conversation.chatModelLabel({ providerConfigId: 2, model: null }, providers), '默认模型')
+  assert.equal(conversation.chatModelLabel({ providerConfigId: 9, model: null }, providers), '默认模型')
+
+  assert.equal(conversation.shortModelName('new-provider/glm-5.4'), 'glm-5.4')
+  assert.equal(conversation.shortModelName('glm-5.4'), 'glm-5.4')
+  assert.equal(conversation.shortModelName(''), '默认模型')
+
+  assert.equal(conversation.reasoningEffortLabel('low'), '低')
+  assert.equal(conversation.reasoningEffortLabel('medium'), '中')
+  assert.equal(conversation.reasoningEffortLabel('high'), '高')
+  assert.equal(conversation.reasoningEffortLabel('xhigh'), '极高')
+  assert.equal(conversation.reasoningEffortLabel('disabled'), '关闭')
+  assert.equal(conversation.reasoningEffortLabel('custom'), 'custom')
+  assert.equal(conversation.reasoningEffortLabel('  '), '')
+
+  const option = {
+    defaultReasoningEffort: 'medium',
+    supportedReasoningEfforts: [{ value: 'low', label: '低' }, { value: 'medium', label: '中' }],
+  }
+  assert.equal(conversation.reconcileReasoningEffort(option, 'low'), 'low')
+  assert.equal(conversation.reconcileReasoningEffort(option, 'xhigh'), 'medium')
+  assert.equal(conversation.reconcileReasoningEffort({ defaultReasoningEffort: null, supportedReasoningEfforts: [{ value: 'enabled', label: '开启' }] }, 'high'), 'enabled')
+})
+
+test('多轮排队消息识别：首条进行中消息用于流式跟踪，其余进行中消息作为排队列表', () => {
+  const stream = [
+    message(1, 'USER'),
+    message(2, 'ASSISTANT', { status: 'COMPLETED', runId: 'r-1' }),
+    message(3, 'USER'),
+    message(4, 'ASSISTANT', { status: 'REPLYING', runId: 'r-2' }),
+    message(5, 'USER'),
+    message(6, 'ASSISTANT', { status: 'REPLYING', runId: 'r-3' }),
+    message(7, 'USER'),
+    message(8, 'ASSISTANT', { status: 'QUEUED', runId: 'r-4' }),
+  ]
+  const first = conversation.firstReplyingMessage(stream)
+  assert.equal(first?.id, 'm-4')
+  assert.deepEqual(conversation.queuedAssistantMessages(stream, first.id).map(item => item.id), ['m-6', 'm-8'])
+  assert.equal(conversation.firstReplyingMessage(stream.slice(0, 2)), null)
+})
+
+test('思维链折叠标题文案：思考中与已结束按毫秒数格式化，无耗时显示思考过程', () => {
+  assert.equal(conversation.thinkingDurationLabel(0, true), '思考中…')
+  assert.equal(conversation.thinkingDurationLabel(800, true), '思考中…')
+  assert.equal(conversation.thinkingDurationLabel(4200, true), '思考中 · 4 秒')
+  assert.equal(conversation.thinkingDurationLabel(75000, true), '思考中 · 1 分 15 秒')
+  assert.equal(conversation.thinkingDurationLabel(0, false), '思考过程')
+  assert.equal(conversation.thinkingDurationLabel(null, false), '思考过程')
+  assert.equal(conversation.thinkingDurationLabel(300, false), '思考 持续了 1 秒')
+  assert.equal(conversation.thinkingDurationLabel(6400, false), '思考 持续了 6 秒')
+  assert.equal(conversation.thinkingDurationLabel(60000, false), '思考 持续了 1 分')
+  assert.equal(conversation.thinkingDurationLabel(125000, false), '思考 持续了 2 分 5 秒')
 })
 
 test('KeepAlive 缓存键区分同一菜单下的不同页面组件，其余页面与菜单路径一致', () => {

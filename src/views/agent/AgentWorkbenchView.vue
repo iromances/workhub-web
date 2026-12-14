@@ -8,7 +8,7 @@ import type { AgentDefinition, AgentOptions } from '@/types/agent'
 import AgentConfigDialog from './AgentConfigDialog.vue'
 import { errorText } from './agentPresentation'
 
-/** 数字员工列表：行点击或「进入」跳工作台（默认对话子页）；创建入口对 agent:view 开放（归属自己）；工单中心从这里进入。 */
+/** 数字员工列表：行点击或「进入」跳对话页；行内「记忆」「配置」跳对应子页；创建入口对 agent:view 开放（归属自己）；工单中心从这里进入。 */
 const router = useRouter()
 const auth = useAuthStore()
 const canManage = computed(() => auth.hasPermission('agent:manage'))
@@ -28,6 +28,9 @@ let agentEpoch = 0
 function ownedBy(row: AgentDefinition) { return row.ownerName === auth.userName }
 function enterWorkspace(row: AgentDefinition) {
   void router.push({ name: 'agent-conversations', params: { agentId: row.id } })
+}
+function openMemory(row: AgentDefinition) {
+  void router.push({ name: 'agent-memory', params: { agentId: row.id } })
 }
 function openSettings(row: AgentDefinition) {
   void router.push({ name: 'agent-settings', params: { agentId: row.id } })
@@ -91,8 +94,9 @@ onDeactivated(() => { active = false })
         <el-table-column label="模型" min-width="170"><template #default="{ row }"><span>{{ row.configuration.model || '使用接入默认模型' }}</span></template></el-table-column>
         <el-table-column label="授权" width="160"><template #default="{ row }">{{ row.configuration.scopes.length ? row.configuration.scopes.length + ' 个范围' : '不限范围' }}</template></el-table-column>
         <el-table-column label="状态" width="90"><template #default="{ row }"><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '已启用' : '已停用' }}</el-tag></template></el-table-column>
-        <el-table-column label="操作" width="300" fixed="right"><template #default="{ row }">
+        <el-table-column label="操作" width="350" fixed="right"><template #default="{ row }">
           <el-button v-if="canViewTasks" link type="primary" @click.stop="enterWorkspace(row)">进入</el-button>
+          <el-button v-if="canViewTasks" link type="primary" @click.stop="openMemory(row)">记忆</el-button>
           <el-button v-if="canManage || ownedBy(row)" link type="primary" @click.stop="openSettings(row)">配置</el-button>
           <el-button v-if="canManage" link :type="row.enabled ? 'warning' : 'success'" @click.stop="toggle(row)">{{ row.enabled ? '停用' : '启用' }}</el-button>
           <el-button v-if="canManage" link type="danger" @click.stop="removeAgent(row)">删除</el-button>

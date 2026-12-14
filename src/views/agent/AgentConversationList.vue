@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
+import { ChatSquare, Close, Delete, Loading, Plus, Search } from '@element-plus/icons-vue'
 import type { AgentConversation } from '@/types/agent'
-import { conversationSourceLabel } from './agentConversation'
-import { localTime } from './agentPresentation'
+import { conversationSourceLabel, groupConversations, relativeTime } from './agentConversation'
 
-/** 对话页左侧会话列表：最近活动倒序，支持搜索、新建与删除（删除由父级二次确认）。 */
-defineProps<{
+/**
+ * 对话页左侧会话列表的主体：新建会话、搜索、分组与条目、分页（REQ-a94537c5 按参考图复刻）。
+ * 顶部员工信息与底部账号由 AgentChatView 画；删除由父级二次确认。
+ */
+const props = defineProps<{
   conversations: AgentConversation[]
   activeId: string
   loading: boolean
@@ -20,58 +24,100 @@ const emit = defineEmits<{
   remove: [conversation: AgentConversation]
   'page-change': [page: number]
 }>()
-function summaryOf(conversation: AgentConversation): string {
-  const text = (conversation.lastSummary || '').replace(/\s+/g, ' ').trim()
-  return text ? (text.length > 60 ? `${text.slice(0, 60)}…` : text) : '暂无消息'
+const groups = computed(() => groupConversations(props.conversations))
+const searchOpen = ref(false)
+/** 收起搜索时清掉关键字，列表回到未筛选状态。 */
+function toggleSearch() {
+  if (searchOpen.value && props.keyword) emit('search', '')
+  searchOpen.value = !searchOpen.value
+}
+function onSearchInput(event: Event) {
+  emit('search', (event.target as HTMLInputElement).value)
+}
+function onItemKeydown(event: KeyboardEvent, conversation: AgentConversation) {
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  event.preventDefault()
+  emit('select', conversation)
 }
 </script>
 
 <template>
-  <aside class="conversation-list" aria-label="会话列表">
-    <div class="list-toolbar">
-      <el-input :model-value="keyword" size="small" clearable placeholder="搜索会话" @update:model-value="emit('search', $event || '')" @keyup.enter="emit('search', keyword)" />
-      <el-button size="small" type="primary" @click="emit('create')">新建会话</el-button>
-    </div>
-    <div class="list-body" v-loading="loading">
-      <button
-        v-for="conversation in conversations" :key="conversation.id" type="button"
-        class="conversation-item" :class="{ 'is-active': conversation.id === activeId }"
-        :aria-current="conversation.id === activeId ? 'true' : undefined"
-        @click="emit('select', conversation)"
-      >
-        <span class="item-top">
-          <strong class="item-title">{{ conversation.title || '未命名会话' }}</strong>
-          <span v-if="conversation.source && conversation.source !== 'USER'" class="source-badge">{{ conversationSourceLabel(conversation.source) }}</span>
-          <span v-if="conversation.running" class="running-badge">回复中</span>
-        </span>
-        <span class="item-summary">{{ summaryOf(conversation) }}</span>
-        <span class="item-foot">
-          <time>{{ localTime(conversation.updatedAt) }}</time>
-          <el-button link size="small" type="danger" @click.stop="emit('remove', conversation)">删除</el-button>
-        </span>
+  <div class="conversation-list">
+    <div class="new-chat-row">
+      <button type="button" class="new-chat" @click="emit('create')">
+        <el-icon><Plus /></el-icon><span>新建会话</span>
       </button>
-      <el-empty v-if="!loading && !conversations.length" description="暂无会话" :image-size="48" />
+    </div>
+    <div class="list-head">
+      <span class="list-title">会话列表</span>
+      <button type="button" class="chat-icon-btn" :class="{ 'is-on': searchOpen }" title="搜索会话" aria-label="搜索会话" @click="toggleSearch">
+        <el-icon><Search /></el-icon>
+      </button>
+    </div>
+    <div v-if="searchOpen" class="list-search">
+      <input :value="keyword" type="text" placeholder="搜索会话标题" aria-label="搜索会话" @input="onSearchInput">
+      <button v-if="keyword" type="button" class="chat-icon-btn" title="清空" aria-label="清空搜索" @click="emit('search', '')"><el-icon><Close /></el-icon></button>
+    </div>
+    <div class="list-body">
+      <p v-if="loading" class="list-hint">正在读取会话…</p>
+      <template v-for="group in groups" :key="group.key">
+        <div class="group-label">{{ group.label }}</div>
+        <div
+          v-for="conversation in group.items" :key="conversation.id" class="conversation-item"
+          :class="{ 'is-active': conversation.id === activeId }" role="button" tabindex="0"
+          :aria-current="conversation.id === activeId ? 'true' : undefined" :title="conversation.title || '未命名会话'"
+          @click="emit('select', conversation)" @keydown="onItemKeydown($event, conversation)"
+        >
+          <el-icon class="item-icon" :class="{ 'chat-spin': conversation.running }">
+            <Loading v-if="conversation.running" />
+            <ChatSquare v-else />
+          </el-icon>
+          <span class="item-title">{{ conversation.title || '未命名会话' }}</span>
+          <span v-if="conversation.source && conversation.source !== 'USER'" class="chat-source-badge">{{ conversationSourceLabel(conversation.source) }}</span>
+          <span class="item-foot">
+            <time>{{ relativeTime(conversation.updatedAt) }}</time>
+            <button type="button" class="item-remove" title="删除会话" aria-label="删除会话" @click.stop="emit('remove', conversation)">
+              <el-icon><Delete /></el-icon>
+            </button>
+          </span>
+        </div>
+      </template>
+      <p v-if="!loading && !conversations.length" class="list-hint">{{ keyword ? '没有匹配的会话' : '暂无会话' }}</p>
     </div>
     <div v-if="total > (pageSize ?? 20)" class="list-pagination">
       <el-pagination size="small" layout="prev, pager, next" :total="total" :page-size="pageSize ?? 20" :current-page="page" @current-change="emit('page-change', $event)" />
     </div>
-  </aside>
+  </div>
 </template>
 
 <style scoped>
-.conversation-list { display: flex; flex-direction: column; min-width: 0; min-height: 320px; background: #f6f8f9; border: 1px solid #e5ebef; border-radius: 12px; padding: 12px; gap: 10px; }
-.list-toolbar { display: flex; gap: 8px; }
-.list-body { display: grid; gap: 8px; align-content: start; min-height: 120px; }
-.conversation-item { display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; width: 100%; min-width: 0; overflow: hidden; font: inherit; text-align: left; padding: 10px 12px; border: 1px solid #e4eaee; border-radius: 8px; background: #fff; cursor: pointer; color: #344b5a; }
-.conversation-item:hover { border-color: #90bbae; }
-.conversation-item.is-active { background: #edf6f2; border-color: #438c75; box-shadow: inset 3px 0 #438c75; }
-.conversation-item:focus-visible { outline: 2px solid #267c65; outline-offset: 2px; }
-.item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.item-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.running-badge { flex: none; font-size: 11px; color: #2b6b57; background: #dff0e9; border-radius: 8px; padding: 1px 8px; }
-.source-badge { flex: none; font-size: 11px; color: #5b6b8c; background: #e9edf6; border-radius: 8px; padding: 1px 8px; }
-.item-summary { font-size: 12px; color: #637582; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item-foot { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #637582; }
-.item-foot .el-button { margin: 0; padding: 0; height: auto; }
-.list-pagination { display: flex; justify-content: center; }
+.conversation-list { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.new-chat-row { flex: none; padding-bottom: 8px; border-bottom: 1px solid var(--chat-line); }
+.new-chat { display: flex; align-items: center; gap: 10px; margin: 10px 10px 0; padding: 9px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--chat-accent); cursor: pointer; font: inherit; font-size: 14px; text-align: left; }
+.new-chat:hover, .new-chat:focus-visible { background: var(--chat-hover); outline: none; }
+.new-chat .el-icon { font-size: 16px; color: var(--chat-accent); }
+.list-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 10px 4px 20px; }
+.list-title { font-size: 12px; color: var(--chat-text-2); }
+.list-search { display: flex; align-items: center; gap: 2px; margin: 6px 10px; padding: 0 2px 0 10px; border: 1px solid var(--chat-line); border-radius: 8px; background: #fff; }
+.list-search:focus-within { border-color: var(--chat-active-line); }
+.list-search input { flex: 1; min-width: 0; height: 30px; border: 0; outline: 0; background: transparent; color: var(--chat-text); font: inherit; font-size: 13px; }
+.list-search input::placeholder { color: var(--chat-text-3); }
+.list-body { flex: 1; min-height: 0; padding-bottom: 8px; overflow-y: auto; }
+.list-hint { margin: 0; padding: 8px 14px 8px 37px; font-size: 13px; color: var(--chat-text-3); }
+.group-label { padding: 10px 14px 4px 20px; font-size: 12px; color: var(--chat-text-3); }
+.conversation-item { display: flex; align-items: center; gap: 8px; margin: 1px 8px; padding: 7px 8px 7px 10px; border-radius: 8px; cursor: pointer; outline: none; }
+.conversation-item:hover, .conversation-item:focus-visible { background: var(--chat-hover); }
+.conversation-item.is-active { background: var(--chat-active); box-shadow: inset 3px 0 var(--chat-active-line); }
+.item-icon { flex: none; font-size: 15px; color: var(--chat-text-3); }
+.item-icon.chat-spin { color: var(--chat-accent); }
+.item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--chat-text); }
+.conversation-item.is-active .item-title { color: var(--chat-text-strong); }
+.item-foot { position: relative; flex: none; display: flex; align-items: center; justify-content: flex-end; min-width: 34px; font-size: 12px; color: var(--chat-text-3); }
+.item-foot time { transition: opacity 0.12s; }
+/* 悬停或选中时，时间让位给删除（参考图的做法） */
+.conversation-item:hover time, .conversation-item.is-active time, .conversation-item:focus-within time { opacity: 0; }
+.item-remove { position: absolute; right: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--chat-text-2); cursor: pointer; font-size: 14px; opacity: 0; pointer-events: none; }
+.item-remove:hover { background: rgba(196, 86, 86, 0.12); color: var(--chat-danger); }
+.conversation-item:hover .item-remove, .conversation-item.is-active .item-remove, .conversation-item:focus-within .item-remove { opacity: 1; pointer-events: auto; }
+.list-pagination { display: flex; justify-content: center; padding: 8px 8px 4px; border-top: 1px solid var(--chat-line); }
 </style>

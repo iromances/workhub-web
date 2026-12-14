@@ -17,4 +17,4 @@ const statusLabels: Record<string, string> = { PASS: '正常', WARN: '警告', E
     </el-table>
   </section>
 </template>
-<style scoped>.monitor-result{margin-bottom:24px;min-width:0}.monitor-result h3{font-size:16px}.monitor-result p{font-size:13px;color:#637582}</style>
+<style scoped>.monitor-result{margin-bottom:24px;min-width:0}.monitor-result h3{font-size:16px}.monitor-result p{font-size:13px;color:var(--chat-text-2,#637582)}</style>

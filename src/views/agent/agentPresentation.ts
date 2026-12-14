@@ -8,7 +8,7 @@ export const statusLabels: Record<string, string> = {
 export const eventLabels: Record<string, string> = {
   QUEUED: '轮次已排队', RUNNING: '开始执行', MODEL_REQUEST: '调用 AI', MODEL_RESPONSE: 'AI 返回内容', STEP_COMPLETED: '一步行动完成',
   CLI_REQUEST: '启动对话进程', CLI_STARTED: '对话进程已启动', CLI_RESULT: '对话进程结束', CLI_RAW_RESULT: '模型原始输出留痕',
-  CHAT_ACTIVITY: '过程活动', CHAT_USAGE: '模型用量',
+  CHAT_ACTIVITY: '过程活动', CHAT_THINKING: '模型思考', CHAT_USAGE: '模型用量',
   REPORT_SUBMITTED: '提交正式报告', BUSINESS_MONITOR_SUBMITTED: '已提交业务监测场景', BUSINESS_MONITOR_RESULT: '业务监测规则结果',
   DELIVERY_VERIFIED: '代码交付核验', ISSUE_FIX_SETTLED: '问题修复轮次结论',
   CANCEL_REQUESTED: '请求停止', RECOVERY: '失联恢复检查', ...statusLabels,

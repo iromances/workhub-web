@@ -2,6 +2,7 @@
 import { computed, inject, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown, ArrowUp, Check, Close, Expand, Fold, Loading, MoreFilled, Plus, Refresh } from '@element-plus/icons-vue'
 import {
   cancelAgentRun,
   createAgentConversation,
@@ -9,26 +10,43 @@ import {
   downloadAgentDeliverable,
   fetchAgentConversation,
   fetchAgentConversations,
+  fetchAgentModelOptions,
   fetchAgentOptions,
   fetchAgentRun,
   fetchStructuredAgentReport,
   retryAgentConversationMessage,
   sendAgentConversationMessage,
   subscribeAgentConversationStream,
+  updateAgentConversationModel,
   type AgentConversationStreamSession,
 } from '@/api/agent'
 import { useAuthStore } from '@/stores/auth'
-import type { AgentChatActivity, AgentConversation, AgentConversationDetail, AgentConversationInfo, AgentConversationMessage, AgentDefinition, AgentDeliverable, AgentEvent, AgentOptions, AgentRun } from '@/types/agent'
+import type { AgentChatActivity, AgentConversation, AgentConversationDetail, AgentConversationInfo, AgentConversationMessage, AgentDefinition, AgentDeliverable, AgentEvent, AgentModelOptions, AgentOptions, AgentRun } from '@/types/agent'
 import AgentConversationList from './AgentConversationList.vue'
 import AgentChatMessages from './AgentChatMessages.vue'
-import { ascendingMessages, conversationListItem, conversationOf, conversationSourceLabel, isReplyingStatus } from './agentConversation'
+import {
+  ascendingMessages,
+  chatModelLabel,
+  conversationListItem,
+  conversationOf,
+  conversationSourceLabel,
+  firstReplyingMessage,
+  isReplyingStatus,
+  queuedAssistantMessages,
+  reasoningEffortLabel,
+  reconcileReasoningEffort,
+  relativeTime,
+  shortModelName,
+} from './agentConversation'
 import { buildAgentReportDocument } from './agentReportPresentation'
 import type { StructuredReport } from './structuredAgentReport'
 import { errorText, localTime, requestKey } from './agentPresentation'
+import './agentChat.css'
 
 /**
- * 对话子页：会话列表 + 消息流 + 流式回复。进行中轮次经 SSE 订阅；连接失败或跨实例时在该轮结束前每 3 秒降级拉取；无进行中轮次时零周期请求。
- * 定时、需求开发、问题修复的系统会话也在这个列表里（来源标记），同样可以追问。
+ * 对话页：整屏外框 = 左侧会话列表 + 右侧对话区（标题栏、消息流、贴底输入框），排版按参考图（REQ-a94537c5），配色与 WorkHub 其他页面一致。
+ * 进行中轮次经 SSE 订阅；连接失败或跨实例时在该轮结束前每 3 秒降级拉取；无进行中轮次时零周期请求。
+ * 定时、需求开发、问题修复的系统会话也在这个列表里（按来源分组），同样可以追问。
  */
 const route = useRoute()
 const router = useRouter()
@@ -38,6 +56,48 @@ const agentId = computed(() => String(route.params.agentId || ''))
 const conversationId = computed(() => String(route.params.conversationId || ''))
 const canOperate = computed(() => auth.hasPermission('agent:task:operate'))
 const agentName = computed(() => agent.value?.configuration.name || '数字员工')
+const boundProvider = computed(() => providers.value.find(item => item.id === agent.value?.configuration.providerConfigId) ?? null)
+/** 仅 CLI 接入且具备操作权时支持按会话切换模型与推理强度（REQ-a94537c5）。 */
+const isCliAgent = computed(() => boundProvider.value?.channelType === 'CLI' && boundProvider.value?.enabled !== false)
+const canSelectModel = computed(() => canOperate.value && isCliAgent.value)
+const modelOptions = ref<AgentModelOptions | null>(null)
+const modelOptionsLoading = ref(false)
+const modelOptionsError = ref('')
+const savingModel = ref(false)
+const modelPopoverOpen = ref(false)
+/** 当前会话生效的模型与推理强度：会话覆盖 → 员工/接入默认。 */
+const effectiveModel = computed(() => chatModelLabel(
+  agent.value?.configuration ?? { providerConfigId: 0, model: null },
+  providers.value,
+  conversation.value?.model,
+))
+const effectiveReasoning = computed(() => {
+  if (!isCliAgent.value) return ''
+  return conversation.value?.reasoningLevel?.trim()
+    || modelOptions.value?.defaultReasoningLevel?.trim()
+    || boundProvider.value?.defaultReasoningLevel?.trim()
+    || ''
+})
+const selectedModelOption = computed(() => {
+  const list = modelOptions.value?.models || []
+  const target = effectiveModel.value.trim()
+  if (!target) return null
+  return list.find(item => item.model === target)
+    ?? list.find(item => shortModelName(item.model).toLowerCase() === shortModelName(target).toLowerCase())
+    ?? null
+})
+const effectiveModelDisplay = computed(() => selectedModelOption.value?.displayName || shortModelName(effectiveModel.value))
+const effectiveReasoningDisplay = computed(() => {
+  if (!effectiveReasoning.value) return ''
+  const matched = selectedModelOption.value?.supportedReasoningEfforts.find(item => item.value === effectiveReasoning.value)
+  return matched?.label || reasoningEffortLabel(effectiveReasoning.value)
+})
+const hasConversationModelOverride = computed(() => Boolean(conversation.value?.model || conversation.value?.reasoningLevel))
+const modelTriggerTitle = computed(() => {
+  const parts = [effectiveModel.value]
+  if (effectiveReasoningDisplay.value) parts.push(`推理强度：${effectiveReasoningDisplay.value}`)
+  return `${parts.join(' · ')}（${canSelectModel.value ? '点击切换当前会话的模型与推理强度' : '员工所用模型，在配置页修改'}）`
+})
 
 const conversations = ref<AgentConversation[]>([])
 const convKeyword = ref('')
@@ -46,8 +106,13 @@ const convTotal = ref(0)
 const convLoading = ref(false)
 const convError = ref('')
 const convCreateError = ref('')
+/** 会话列表收起状态：留在本标签页里，切去记忆、配置再回来时不丢。 */
+const SIDE_KEY = 'workhub_agent_chat_side_collapsed'
+const sideCollapsed = ref(sessionStorage.getItem(SIDE_KEY) === '1')
+watch(sideCollapsed, value => { if (value) sessionStorage.setItem(SIDE_KEY, '1'); else sessionStorage.removeItem(SIDE_KEY) })
 
 const conversation = ref<AgentConversationInfo | null>(null)
+const pageTitle = computed(() => (conversationId.value ? conversation.value?.title || '会话' : '新会话'))
 const messages = ref<AgentConversationMessage[]>([])
 const hasMore = ref(false)
 const loadingMessages = ref(false)
@@ -55,12 +120,17 @@ const loadingEarlier = ref(false)
 const messageError = ref('')
 
 const draft = ref('')
+const editingHint = ref(false)
 const sending = ref(false)
 const stopping = ref(false)
+const cancellingRunIds = ref<Record<string, boolean>>({})
 const turnError = ref('')
 const activeRun = ref<AgentRun | null>(null)
 const streamingMessageId = ref('')
+const queuedMessages = computed(() => queuedAssistantMessages(messages.value, streamingMessageId.value))
 const streamText = ref('')
+const streamThinking = ref('')
+const streamThinkingDurationMs = ref(0)
 const streamStatus = ref<string | null>(null)
 const activities = ref<AgentChatActivity[]>([])
 const processEvents = ref<Record<string, AgentEvent[]>>({})
@@ -71,8 +141,10 @@ const reportLoading = ref<Record<string, boolean>>({})
 const reportErrors = ref<Record<string, string>>({})
 /** 业务线名称，供报告卡片把业务线编码显示成名称。 */
 const businessLines = ref<AgentOptions['scopes']>([])
+const providers = ref<AgentOptions['providers']>([])
 
 const scrollBox = ref<HTMLElement | null>(null)
+const composerInput = ref<HTMLTextAreaElement | null>(null)
 let streamSession: AgentConversationStreamSession | null = null
 let pollTimer: number | null = null
 let watchdogTimer: number | null = null
@@ -83,6 +155,27 @@ let conversationEpoch = 0
 let active = true
 let initialized = false
 let autoSelected = false
+
+/** 本轮计时：从轮次开始（含恢复前已用的时间）起每秒刷新，轮次结束即停。 */
+const turnSeconds = ref(0)
+let turnStartedAt = 0
+let turnTimer: number | null = null
+const elapsedText = computed(() => {
+  const minutes = Math.floor(turnSeconds.value / 60)
+  return minutes ? `${minutes} 分 ${turnSeconds.value % 60} 秒` : `${turnSeconds.value} 秒`
+})
+function startTurnClock(run: AgentRun) {
+  stopTurnClock()
+  turnStartedAt = Date.now() - Math.max(0, run.elapsedMillis || 0)
+  const tick = () => { turnSeconds.value = Math.max(0, Math.floor((Date.now() - turnStartedAt) / 1000)) }
+  tick()
+  turnTimer = window.setInterval(tick, 1000)
+}
+function stopTurnClock() {
+  if (turnTimer !== null) { window.clearInterval(turnTimer); turnTimer = null }
+}
+/** 输入框上方的「处理中」小胶囊：显示最近一步的名称。 */
+const latestActivity = computed(() => activities.value[activities.value.length - 1]?.label || '')
 
 async function loadConversations(quiet = false) {
   const epoch = ++conversationEpoch
@@ -130,8 +223,77 @@ async function loadReport(runId: string) {
   }
 }
 
-async function loadBusinessLines() {
-  try { businessLines.value = (await fetchAgentOptions()).scopes } catch { /* 取不到名称时报告按编码显示 */ }
+async function loadOptions() {
+  try {
+    const result = await fetchAgentOptions()
+    businessLines.value = result.scopes
+    providers.value = result.providers
+  } catch { /* 取不到名称时报告按编码显示，模型名显示为默认模型 */ }
+}
+
+/** 展开模型选择器时按需拉取当前员工 CLI 接入的可用模型与推理档位；切换员工时清空缓存。 */
+watch(agentId, () => {
+  modelOptions.value = null
+  modelOptionsError.value = ''
+  modelPopoverOpen.value = false
+})
+
+async function loadModelOptions(forceRefresh = false) {
+  if (!agentId.value || !canSelectModel.value || modelOptionsLoading.value) return
+  modelOptionsLoading.value = true
+  modelOptionsError.value = ''
+  const targetAgentId = agentId.value
+  try {
+    const result = await fetchAgentModelOptions(targetAgentId, forceRefresh)
+    if (agentId.value !== targetAgentId || !active) return
+    modelOptions.value = result
+  } catch (cause) {
+    if (agentId.value === targetAgentId) modelOptionsError.value = errorText(cause)
+  } finally {
+    if (agentId.value === targetAgentId) modelOptionsLoading.value = false
+  }
+}
+
+function onModelPopoverShow() {
+  if (!modelOptions.value && !modelOptionsLoading.value) void loadModelOptions(false)
+}
+
+async function saveConversationModel(model: string | null, reasoningLevel: string | null, resetNotice = false) {
+  const cid = conversationId.value
+  if (!cid || !canSelectModel.value || savingModel.value) return
+  savingModel.value = true
+  try {
+    const updated = await updateAgentConversationModel(agentId.value, cid, { model, reasoningLevel })
+    if (conversationId.value !== cid) return
+    if (conversation.value) {
+      conversation.value = {
+        ...conversation.value,
+        model: updated.model,
+        reasoningLevel: updated.reasoningLevel,
+        updatedAt: updated.updatedAt,
+        version: updated.version,
+      }
+    }
+    if (resetNotice) ElMessage.success('已恢复默认模型设置')
+  } catch (cause) {
+    ElMessage.error(errorText(cause))
+  } finally {
+    savingModel.value = false
+  }
+}
+
+function selectConversationModel(model: string) {
+  const option = modelOptions.value?.models.find(item => item.model === model) ?? null
+  const nextReasoning = reconcileReasoningEffort(option, effectiveReasoning.value)
+  void saveConversationModel(model, nextReasoning)
+}
+
+function selectConversationReasoning(reasoning: string) {
+  void saveConversationModel(conversation.value?.model ?? null, reasoning)
+}
+
+function resetConversationModel() {
+  void saveConversationModel(null, null, true)
 }
 
 async function loadConversation(earlier = false) {
@@ -151,8 +313,8 @@ async function loadConversation(earlier = false) {
       messages.value = [...ascendingMessages(result).filter(item => !known.has(item.id)), ...messages.value]
     } else {
       applyDetail(result)
-      const last = messages.value[messages.value.length - 1]
-      if (last && last.role === 'ASSISTANT' && isReplyingStatus(last.status)) await resumeTurn(last)
+      const activeMsg = firstReplyingMessage(messages.value)
+      if (activeMsg) await resumeTurn(activeMsg)
       else cleanupTurn()
     }
     hasMore.value = result.messages.hasMore
@@ -165,6 +327,8 @@ async function loadConversation(earlier = false) {
 
 watch(conversationId, () => {
   cleanupTurn()
+  editingHint.value = false
+  modelPopoverOpen.value = false
   messageEpoch++
   if (!conversationId.value) {
     conversation.value = null
@@ -201,8 +365,11 @@ function startTurn(run: AgentRun, message: Pick<AgentConversationMessage, 'id' |
   activeRun.value = run
   streamingMessageId.value = message.id
   streamText.value = ''
+  streamThinking.value = ''
+  streamThinkingDurationMs.value = 0
   streamStatus.value = run.status || 'RUNNING'
   activities.value = []
+  startTurnClock(run)
   openStream(run.id)
 }
 
@@ -214,12 +381,19 @@ function openStream(runId: string) {
       clearWatchdog()
       if (event.type === 'snapshot' && event.messageId === streamingMessageId.value) {
         streamText.value = event.text
+        streamThinking.value = event.thinking
+        streamThinkingDurationMs.value = event.thinkingDurationMs
         if (event.status) streamStatus.value = event.status
         activities.value = event.activities
         void scrollToEnd(false)
       } else if (event.type === 'delta' && event.messageId === streamingMessageId.value) {
         // delta 为文本快照，整段替换。
         streamText.value = event.text
+        void scrollToEnd(false)
+      } else if (event.type === 'thinking' && event.messageId === streamingMessageId.value) {
+        // thinking 为思维链整段快照与累计思考耗时。
+        streamThinking.value = event.text
+        streamThinkingDurationMs.value = event.durationMs
         void scrollToEnd(false)
       } else if (event.type === 'activity' && event.messageId === streamingMessageId.value) {
         activities.value = [...activities.value, event.activity]
@@ -248,6 +422,9 @@ async function finishTurn() {
     if (epoch !== messageEpoch || conversationId.value !== cid || !active) return
     applyDetail(result)
     void scrollToEnd(false)
+    // 同会话有排队中的后续消息时，本轮结束后自动接续下一轮。
+    const next = firstReplyingMessage(messages.value)
+    if (next) await resumeTurn(next)
   } catch {
     // 详情读取失败时保留已流式收到的回复，真实回复不能从页面上消失。
     keepStreamedReply(streamedId, streamedText, endedStatus)
@@ -277,20 +454,20 @@ async function pollOnce() {
   const epoch = messageEpoch
   try {
     const result = await fetchAgentConversation(agentId.value, cid, { size: 50 })
-      if (epoch !== messageEpoch || conversationId.value !== cid || !active) { stopPolling(); return }
-      applyDetail(result)
-      const last = messages.value[messages.value.length - 1]
-      // 轮次结束即停；SSE 完全不可用时以拉取到的消息内容展示进度。
-      if (!last || last.role !== 'ASSISTANT' || !isReplyingStatus(last.status)) {
-      stopPolling()
-      streamingMessageId.value = ''
-      streamText.value = ''
-      streamStatus.value = null
-      activities.value = []
-      activeRun.value = null
+    if (epoch !== messageEpoch || conversationId.value !== cid || !active) { stopPolling(); return }
+    applyDetail(result)
+    const current = messages.value.find(item => item.id === streamingMessageId.value)
+    // 当前轮次结束即停，若有后续排队消息则自动接续下一轮。
+    if (!current || !isReplyingStatus(current.status)) {
+      const next = firstReplyingMessage(messages.value)
+      if (next) {
+        await resumeTurn(next)
+      } else {
+        cleanupTurn()
+      }
       void loadConversations(true)
-    } else if (last.id === streamingMessageId.value && !streamText.value) {
-      streamStatus.value = last.status
+    } else if (!streamText.value) {
+      streamStatus.value = current.status
     }
   } catch { /* 下个周期重试 */ }
 }
@@ -301,6 +478,7 @@ function clearWatchdog() {
 function cleanupTimers() {
   stopPolling()
   clearWatchdog()
+  stopTurnClock()
 }
 function cleanupTurn() {
   cleanupTimers()
@@ -309,6 +487,8 @@ function cleanupTurn() {
   activeRun.value = null
   streamingMessageId.value = ''
   streamText.value = ''
+  streamThinking.value = ''
+  streamThinkingDurationMs.value = 0
   streamStatus.value = null
   activities.value = []
 }
@@ -320,7 +500,7 @@ function upsertMessage(message: AgentConversationMessage) {
 }
 
 async function send() {
-  if (streamingMessageId.value) return
+  if (!canOperate.value || sending.value) return
   const content = draft.value.trim()
   if (!content) { ElMessage.warning('请输入消息内容'); return }
   if (content.length > 12000) { ElMessage.warning('消息不能超过 12000 字符'); return }
@@ -334,14 +514,28 @@ async function send() {
     sendKey = requestKey()
     if (epoch !== messageEpoch || conversationId.value !== cid) return
     draft.value = ''
+    editingHint.value = false
     if (turn.userMessage) upsertMessage(turn.userMessage)
     upsertMessage(turn.assistantMessage)
     void scrollToEnd(true)
     void loadConversations(true)
-    startTurn(turn.run, turn.assistantMessage)
+    // 空闲时立刻跟踪本轮；若当前已有进行中轮次则保留当前流，新消息进入排队并在当前轮结束后自动接续。
+    if (!streamingMessageId.value) startTurn(turn.run, turn.assistantMessage)
   } catch (cause) { turnError.value = errorText(cause) }
   finally { sending.value = false }
 }
+
+/** 输入框高度随内容增长（1–8 行），超过后在框内滚动。 */
+function resizeComposer() {
+  const input = composerInput.value
+  if (!input) return
+  input.style.height = 'auto'
+  input.style.height = `${Math.min(input.scrollHeight, 192)}px`
+}
+watch(draft, value => {
+  if (!value) editingHint.value = false
+  void nextTick(resizeComposer)
+})
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.shiftKey) return
@@ -350,10 +544,68 @@ function onKeydown(event: KeyboardEvent) {
   void send()
 }
 
+/** 使用者消息编辑后重发：把原消息填回输入框，改完作为新消息发送，不改写原消息。 */
+async function editUserMessage(message: AgentConversationMessage) {
+  if (!canOperate.value || !message.content) return
+  if (draft.value.trim() && draft.value.trim() !== message.content.trim()) {
+    try {
+      await ElMessageBox.confirm('输入框里还有未发送的内容，用这条消息替换吗？', '编辑后重发', {
+        type: 'warning', confirmButtonText: '替换', cancelButtonText: '取消',
+      })
+    } catch { return }
+  }
+  draft.value = message.content
+  editingHint.value = true
+  await nextTick()
+  resizeComposer()
+  const input = composerInput.value
+  if (input) {
+    input.focus()
+    input.setSelectionRange(input.value.length, input.value.length)
+  }
+}
+
+function clearEditDraft() {
+  draft.value = ''
+  editingHint.value = false
+}
+
+/** 取消排队中（尚未开始执行）的一条消息，不影响当前正在回复的轮次。 */
+async function cancelQueuedMessage(message: AgentConversationMessage) {
+  const runId = message.runId
+  if (!runId || !canOperate.value || cancellingRunIds.value[runId]) return
+  cancellingRunIds.value = { ...cancellingRunIds.value, [runId]: true }
+  turnError.value = ''
+  try {
+    await cancelWithLatestVersion({
+      id: runId, agentId: agentId.value, status: 'QUEUED', stepCount: 0, elapsedMillis: 0,
+      cancelRequested: false, resultText: null, errorMessage: null, retryAllowed: false,
+      version: 0, createdAt: message.createdAt, updatedAt: message.createdAt, conversationId: message.conversationId,
+    })
+    ElMessage.success('已取消排队')
+    const cid = conversationId.value
+    if (cid) {
+      const result = await fetchAgentConversation(agentId.value, cid, { size: 50 })
+      if (conversationId.value === cid && active) applyDetail(result)
+    }
+    void loadConversations(true)
+  } catch (cause) {
+    turnError.value = errorText(cause)
+  } finally {
+    const next = { ...cancellingRunIds.value }
+    delete next[runId]
+    cancellingRunIds.value = next
+  }
+}
+
 async function stopTurn() {
   const run = activeRun.value
   if (!run) return
-  try { await ElMessageBox.confirm('停止本轮回复？已发出的工具操作仍会等待结果。', '停止回复', { type: 'warning', confirmButtonText: '请求停止', cancelButtonText: '继续等待' }) }
+  const queued = queuedMessages.value.length
+  const prompt = queued
+    ? `停止当前回复？排队中的 ${queued} 条消息将在本轮停止后依次继续（可在消息旁单独取消）。`
+    : '停止本轮回复？已发出的工具操作仍会等待结果。'
+  try { await ElMessageBox.confirm(prompt, '停止回复', { type: 'warning', confirmButtonText: '请求停止', cancelButtonText: '继续等待' }) }
   catch { return }
   stopping.value = true
   turnError.value = ''
@@ -432,6 +684,15 @@ async function removeConversation(target: AgentConversation) {
   }
 }
 
+/** 标题栏「更多」菜单：导出当前会话，或删除当前会话（删除用列表里的条目，带最新版本号）。 */
+function onMenuCommand(command: string | number | object) {
+  if (command === 'export') exportConversation()
+  else if (command === 'delete' && conversation.value) {
+    const listed = conversations.value.find(item => item.id === conversationId.value)
+    removeConversation(listed ?? { ...conversation.value, lastSummary: null, running: false, runId: null })
+  }
+}
+
 function onSearch(keyword: string) {
   convKeyword.value = keyword
   convPage.value = 1
@@ -503,7 +764,7 @@ async function scrollToEnd(force = false) {
 }
 watch(streamText, () => void scrollToEnd(false))
 
-onMounted(() => { void loadBusinessLines(); void loadConversations().then(() => { initialized = true }) })
+onMounted(() => { void loadOptions(); void loadConversations().then(() => { initialized = true }) })
 onActivated(() => {
   active = true
   if (initialized) {
@@ -516,80 +777,312 @@ onUnmounted(() => { active = false; cleanupTurn() })
 </script>
 
 <template>
-  <div class="agent-chat">
-    <div class="chat-error">
-      <el-alert v-if="convError" :title="`会话列表读取失败：${convError}`" type="error" :closable="false" show-icon class="feedback" />
-      <el-alert v-if="convCreateError" :title="`新建会话失败：${convCreateError}`" type="error" :closable="false" show-icon class="feedback" />
-    </div>
-    <AgentConversationList
-      :conversations="conversations" :active-id="conversationId" :loading="convLoading"
-      :keyword="convKeyword" :page="convPage" :total="convTotal" :page-size="20"
-      @select="selectConversation" @create="createConversation" @remove="removeConversation"
-      @search="onSearch" @page-change="onPageChange"
-    />
-    <main class="chat-pane" aria-label="对话内容区">
+  <div class="agent-chat page-card">
+    <aside class="chat-side" :class="{ 'is-collapsed': sideCollapsed }" aria-label="会话列表">
+      <template v-if="!sideCollapsed">
+        <div class="side-head">
+          <span class="agent-avatar">{{ agentName.slice(0, 1).toUpperCase() }}</span>
+          <span class="side-name" :title="agentName">{{ agentName }}</span>
+          <span class="enable-dot" :class="{ 'is-on': agent?.enabled }" :title="agent?.enabled ? '已启用' : '已停用'"></span>
+        </div>
+        <AgentConversationList
+          :conversations="conversations" :active-id="conversationId" :loading="convLoading"
+          :keyword="convKeyword" :page="convPage" :total="convTotal" :page-size="20"
+          @select="selectConversation" @create="createConversation" @remove="removeConversation"
+          @search="onSearch" @page-change="onPageChange"
+        />
+      </template>
+      <template v-else>
+        <button type="button" class="chat-icon-btn" title="展开会话列表" aria-label="展开会话列表" @click="sideCollapsed = false"><el-icon><Expand /></el-icon></button>
+        <button type="button" class="chat-icon-btn" title="新建会话" aria-label="新建会话" @click="createConversation"><el-icon><Plus /></el-icon></button>
+      </template>
+    </aside>
+
+    <section class="chat-main">
+      <header class="chat-topbar">
+        <span class="topbar-title" :title="pageTitle">{{ pageTitle }}</span>
+        <span v-if="conversation?.source && conversation.source !== 'USER'" class="chat-source-badge">{{ conversationSourceLabel(conversation.source) }}</span>
+        <el-dropdown v-if="conversationId" trigger="click" @command="onMenuCommand">
+          <button type="button" class="chat-icon-btn" title="更多操作" aria-label="更多操作"><el-icon><MoreFilled /></el-icon></button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="export" :disabled="!messages.length">导出会话 HTML</el-dropdown-item>
+              <el-dropdown-item command="delete" divided>删除会话</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <span class="topbar-spacer"></span>
+        <span v-if="conversation" class="topbar-time">最近活动 {{ relativeTime(conversation.updatedAt) }}</span>
+        <button
+          type="button" class="chat-icon-btn"
+          :title="sideCollapsed ? '展开会话列表' : '收起会话列表'" :aria-label="sideCollapsed ? '展开会话列表' : '收起会话列表'"
+          @click="sideCollapsed = !sideCollapsed"
+        >
+          <el-icon><Expand v-if="sideCollapsed" /><Fold v-else /></el-icon>
+        </button>
+      </header>
+      <div v-if="convError || convCreateError" class="chat-notices">
+        <p v-if="convError" class="chat-notice">会话列表读取失败：{{ convError }}</p>
+        <p v-if="convCreateError" class="chat-notice">新建会话失败：{{ convCreateError }}</p>
+      </div>
+
       <template v-if="conversationId">
-        <div class="chat-toolbar">
-          <div class="chat-title">
-            <strong>{{ conversation?.title || '会话' }}</strong>
-            <el-tag v-if="conversation?.source && conversation.source !== 'USER'" size="small" effect="plain">{{ conversationSourceLabel(conversation.source) }}</el-tag>
-            <span v-if="conversation" class="chat-subtitle">最近活动 {{ localTime(conversation.updatedAt) }}</span>
+        <div ref="scrollBox" class="chat-scroll">
+          <div class="chat-thread">
+            <p v-if="messageError" class="chat-notice">{{ messageError }}</p>
+            <p v-if="loadingMessages && !messages.length" class="chat-hint">正在读取消息…</p>
+            <AgentChatMessages
+              :agent-id="agentId" :messages="messages" :agent-name="agentName"
+              :streaming-message-id="streamingMessageId" :stream-text="streamText"
+              :stream-thinking="streamThinking" :stream-thinking-duration-ms="streamThinkingDurationMs"
+              :stream-status="streamStatus"
+              :activities="activities" :events="processEvents" :events-loading="processLoading"
+              :reports="reports" :report-loading="reportLoading" :report-errors="reportErrors" :business-lines="businessLines"
+              :can-operate="canOperate" :cancelling-run-ids="cancellingRunIds"
+              @retry="retryMessage" @edit="editUserMessage" @cancel-queued="cancelQueuedMessage"
+              @export-message="exportMessage" @load-process="loadProcess" @download-deliverable="downloadDeliverable"
+            />
+            <div v-if="hasMore" class="earlier">
+              <button type="button" class="chat-text-btn" :disabled="loadingEarlier" @click="loadConversation(true)">{{ loadingEarlier ? '正在读取…' : '加载更早消息' }}</button>
+            </div>
+            <div v-if="streamingMessageId" class="working-row" role="status">
+              <el-icon class="chat-spin"><Loading /></el-icon>
+              <span>{{ streamStatus === 'CANCELLING' ? '正在停止' : streamText ? '工作中' : '正在组织回复' }}</span>
+              <span class="working-time">{{ elapsedText }}</span>
+            </div>
           </div>
-          <el-button size="small" :disabled="!messages.length" @click="exportConversation">导出会话 HTML</el-button>
         </div>
-        <div ref="scrollBox" class="chat-scroll" v-loading="loadingMessages">
-          <el-alert v-if="messageError" :title="messageError" type="error" :closable="false" show-icon class="feedback" />
-          <AgentChatMessages
-            :agent-id="agentId" :messages="messages" :agent-name="agentName"
-            :streaming-message-id="streamingMessageId" :stream-text="streamText" :stream-status="streamStatus"
-            :activities="activities" :events="processEvents" :events-loading="processLoading"
-            :reports="reports" :report-loading="reportLoading" :report-errors="reportErrors" :business-lines="businessLines"
-            :can-operate="canOperate"
-            @retry="retryMessage" @export-message="exportMessage"
-            @load-process="loadProcess" @download-deliverable="downloadDeliverable"
-          />
-          <div v-if="hasMore" class="earlier">
-            <el-button size="small" :loading="loadingEarlier" @click="loadConversation(true)">加载更早消息</el-button>
+
+        <div class="chat-composer">
+          <p v-if="turnError" class="chat-notice turn-notice">{{ turnError }}</p>
+          <div v-if="streamingMessageId" class="processing-pill">
+            <el-icon class="chat-spin"><Loading /></el-icon>
+            <span>处理中{{ latestActivity ? ` · ${latestActivity}` : '' }}{{ queuedMessages.length ? ` · 另有 ${queuedMessages.length} 条排队中` : '' }}</span>
           </div>
-        </div>
-        <el-alert v-if="turnError" :title="turnError" type="error" :closable="false" show-icon class="feedback" />
-        <div class="chat-input">
-          <el-input
-            v-model="draft" type="textarea" :rows="3" resize="none" maxlength="12000" show-word-limit
-            :disabled="sending || !!streamingMessageId"
-            placeholder="输入消息（1–12000 字符）；Enter 发送，Shift+Enter 换行"
-            @keydown="onKeydown"
-          />
-          <div class="chat-input-actions">
-            <span v-if="streamingMessageId" class="input-hint">本轮回复中，结束后可继续发送</span>
-            <el-button v-if="streamingMessageId" type="warning" :loading="stopping" @click="stopTurn">停止</el-button>
-            <el-button type="primary" :loading="sending" :disabled="!!streamingMessageId" @click="send">发送</el-button>
+          <div class="composer-box">
+            <div v-if="editingHint" class="editing-banner">
+              <span>正在编辑后重发（将作为新消息发送，不修改原消息）</span>
+              <button type="button" class="chat-icon-btn editing-close" title="清空内容" aria-label="清空内容" @click="clearEditDraft"><el-icon><Close /></el-icon></button>
+            </div>
+            <textarea
+              ref="composerInput" v-model="draft" class="composer-input" rows="1" maxlength="12000"
+              :disabled="!canOperate"
+              :placeholder="!canOperate ? '当前账号仅可查看会话' : streamingMessageId ? '回复中，可继续输入并按 Enter 排队发送…' : '输入消息…'"
+              aria-label="消息内容" @input="resizeComposer" @keydown="onKeydown"
+            />
+            <div class="composer-bar">
+              <span class="composer-hint">{{ !canOperate ? '当前账号无发送权限' : streamingMessageId ? '回复中 · Enter 排队发送 · Shift+Enter 换行' : 'Enter 发送 · Shift+Enter 换行' }}</span>
+              <span v-if="draft.length >= 11000" class="composer-count">{{ draft.length }}/12000</span>
+              <el-popover
+                v-if="canSelectModel"
+                v-model:visible="modelPopoverOpen"
+                trigger="click"
+                placement="top-end"
+                :width="320"
+                @show="onModelPopoverShow"
+              >
+                <template #reference>
+                  <button
+                    type="button"
+                    class="model-trigger"
+                    :class="{ 'is-custom': hasConversationModelOverride }"
+                    :title="modelTriggerTitle"
+                    aria-label="选择当前会话模型与推理强度"
+                  >
+                    <span class="model-trigger-name">{{ effectiveModelDisplay }}</span>
+                    <span v-if="effectiveReasoningDisplay" class="model-trigger-effort">{{ effectiveReasoningDisplay }}</span>
+                    <el-icon class="model-trigger-arrow"><ArrowDown /></el-icon>
+                  </button>
+                </template>
+                <div class="model-picker">
+                  <div class="picker-head">
+                    <span class="picker-title">当前会话模型</span>
+                    <div class="picker-head-actions">
+                      <button type="button" class="chat-text-btn" :disabled="modelOptionsLoading" @click="loadModelOptions(true)">
+                        <el-icon :class="{ 'chat-spin': modelOptionsLoading }"><Refresh /></el-icon>
+                        <span>刷新</span>
+                      </button>
+                      <button
+                        v-if="hasConversationModelOverride"
+                        type="button"
+                        class="chat-text-btn is-accent"
+                        :disabled="savingModel"
+                        @click="resetConversationModel"
+                      >恢复默认</button>
+                    </div>
+                  </div>
+                  <p v-if="modelOptionsLoading && !modelOptions" class="picker-state">
+                    <el-icon class="chat-spin"><Loading /></el-icon>
+                    <span>正在读取可用模型…</span>
+                  </p>
+                  <div v-else-if="modelOptionsError && !modelOptions" class="picker-error-box">
+                    <p class="picker-error">{{ modelOptionsError }}</p>
+                    <button type="button" class="chat-text-btn is-accent" @click="loadModelOptions(true)">重试</button>
+                  </div>
+                  <p v-else-if="modelOptions && !modelOptions.selectable" class="picker-state">当前 AI 接入不支持按会话切换模型。</p>
+                  <template v-else-if="modelOptions">
+                    <p v-if="modelOptionsError" class="picker-error">{{ modelOptionsError }}</p>
+                    <div class="picker-models" role="listbox" aria-label="模型列表">
+                      <button
+                        v-for="item in modelOptions.models"
+                        :key="item.model"
+                        type="button"
+                        class="picker-model-item"
+                        :class="{ 'is-selected': selectedModelOption?.model === item.model }"
+                        :disabled="savingModel"
+                        @click="selectConversationModel(item.model)"
+                      >
+                        <span class="picker-model-text">
+                          <span class="picker-model-name">{{ item.displayName }}</span>
+                          <span v-if="item.displayName !== item.model" class="picker-model-id">{{ item.model }}</span>
+                        </span>
+                        <el-icon v-if="selectedModelOption?.model === item.model" class="picker-check"><Check /></el-icon>
+                      </button>
+                    </div>
+                    <div v-if="selectedModelOption?.supportedReasoningEfforts.length" class="picker-efforts">
+                      <span class="picker-section-label">推理强度</span>
+                      <div class="effort-list">
+                        <button
+                          v-for="effort in selectedModelOption.supportedReasoningEfforts"
+                          :key="effort.value"
+                          type="button"
+                          class="effort-chip"
+                          :class="{ 'is-selected': effectiveReasoning === effort.value }"
+                          :disabled="savingModel"
+                          @click="selectConversationReasoning(effort.value)"
+                        >
+                          {{ effort.label || reasoningEffortLabel(effort.value) }}
+                        </button>
+                      </div>
+                    </div>
+                    <p class="picker-foot">仅对当前会话之后发送的消息生效</p>
+                  </template>
+                </div>
+              </el-popover>
+              <span v-else class="model-chip" :title="modelTriggerTitle">
+                {{ effectiveModelDisplay }}<template v-if="effectiveReasoningDisplay"> · {{ effectiveReasoningDisplay }}</template>
+              </span>
+              <button
+                v-if="streamingMessageId && canOperate"
+                type="button" class="send-btn is-stop" :disabled="stopping" title="停止当前回复" aria-label="停止当前回复" @click="stopTurn"
+              >
+                <span class="stop-square"></span>
+              </button>
+              <button
+                type="button" class="send-btn"
+                :disabled="!canOperate || sending || !draft.trim()"
+                :title="streamingMessageId ? '排队发送' : '发送'"
+                :aria-label="streamingMessageId ? '排队发送' : '发送'"
+                @click="send"
+              >
+                <el-icon><ArrowUp /></el-icon>
+              </button>
+            </div>
           </div>
         </div>
       </template>
-      <el-empty v-else description="选择左侧会话，或新建会话开始对话" :image-size="80">
-        <el-button type="primary" @click="createConversation">新建会话</el-button>
-      </el-empty>
-    </main>
+
+      <div v-else class="chat-empty">
+        <span class="empty-avatar">{{ agentName.slice(0, 1).toUpperCase() }}</span>
+        <template v-if="convLoading">
+          <p class="empty-text">正在读取会话…</p>
+        </template>
+        <template v-else>
+          <p class="empty-title">和「{{ agentName }}」开始对话</p>
+          <p class="empty-text">数字员工会在会话里回答问题、调用平台工具并提交报告。</p>
+          <button type="button" class="empty-button" @click="createConversation">新建会话</button>
+        </template>
+      </div>
+    </section>
   </div>
 </template>
 
 <style scoped>
-.agent-chat { display: grid; grid-template-columns: 292px minmax(0, 1fr); gap: 20px; align-items: start; }
-.chat-error { grid-column: 1 / -1; }
-.chat-pane { display: flex; flex-direction: column; min-width: 0; min-height: 480px; gap: 10px; }
-.chat-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.chat-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex-wrap: wrap; }
-.chat-subtitle { color: #93a3ad; font-size: 12px; }
-.chat-scroll { flex: 1; min-height: 320px; max-height: calc(100vh - 380px); overflow-y: auto; border: 1px solid #e5ebef; border-radius: 12px; background: #fcfdfd; padding: 18px; }
-.earlier { display: flex; justify-content: center; margin-top: 12px; }
-.chat-input { display: grid; gap: 8px; }
-.chat-input-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.chat-input-actions .el-button + .el-button { margin-left: 0; }
-.input-hint { margin-right: auto; color: #98a6ae; font-size: 12px; }
-.feedback { margin: 0 0 12px; }
-@media (max-width: 1000px) {
-  .agent-chat { grid-template-columns: minmax(0, 1fr); }
-  .chat-scroll { max-height: 56vh; }
-}
+.chat-side { display: flex; flex-direction: column; flex: none; width: 264px; min-height: 0; border-right: 1px solid var(--chat-line); background: var(--chat-side-bg); }
+.chat-side.is-collapsed { align-items: center; gap: 6px; width: 52px; padding-top: 10px; }
+.side-head { display: flex; flex: none; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 14px; border-bottom: 1px solid var(--chat-line); }
+.agent-avatar { display: grid; flex: none; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: var(--chat-active); color: var(--chat-accent); font-size: 13px; font-weight: 600; }
+.side-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--chat-text-strong); font-size: 14px; font-weight: 500; }
+.enable-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #cbd5e1; }
+.enable-dot.is-on { background: var(--chat-accent-dot); }
+
+.chat-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.chat-topbar { display: flex; flex: none; align-items: center; gap: 8px; height: 48px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--chat-line); }
+.topbar-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--chat-text-strong); font-size: 14px; font-weight: 500; }
+.topbar-spacer { flex: 1; }
+.topbar-time { flex: none; color: var(--chat-text-3); font-size: 12px; }
+.chat-notices { display: grid; flex: none; gap: 8px; padding: 10px 16px 0; }
+
+.chat-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.chat-thread { display: flex; flex-direction: column; gap: 4px; max-width: 880px; min-height: 100%; margin: 0 auto; padding: 28px 24px 12px; }
+.chat-hint { margin: 0; color: var(--chat-text-3); font-size: 13px; }
+.earlier { display: flex; justify-content: center; padding-top: 12px; }
+.earlier .chat-text-btn:disabled { color: var(--chat-text-3); cursor: default; }
+.working-row { display: flex; align-items: center; gap: 8px; padding-top: 12px; color: var(--chat-text-2); font-size: 14px; }
+.working-time { color: var(--chat-accent); }
+
+.chat-composer { flex: none; width: 100%; max-width: 920px; margin: 0 auto; padding: 0 24px 20px; }
+.turn-notice { margin-bottom: 10px; }
+.processing-pill { display: flex; align-items: center; justify-content: center; gap: 6px; width: fit-content; max-width: 100%; margin: 0 auto 12px; padding: 5px 14px; border-radius: 999px; background: var(--chat-chip-bg); color: var(--chat-text-2); font-size: 13px; }
+.processing-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-box { padding: 14px 16px 10px; border: 1px solid var(--chat-input-line); border-radius: 20px; background: var(--chat-input-bg); transition: border-color 0.15s; }
+.composer-box:focus-within { border-color: var(--chat-active-line); }
+.editing-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding: 4px 10px; border-radius: 8px; background: var(--chat-active); color: var(--chat-accent); font-size: 12px; }
+.editing-close { width: 22px; height: 22px; font-size: 13px; color: var(--chat-accent); }
+.composer-input { display: block; width: 100%; min-height: 24px; max-height: 192px; padding: 0; border: 0; outline: 0; resize: none; overflow-y: auto; background: transparent; color: var(--chat-text); font: inherit; font-size: 15px; line-height: 24px; }
+.composer-input::placeholder { color: var(--chat-text-3); }
+.composer-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.composer-hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--chat-text-3); font-size: 12px; }
+.composer-count { flex: none; color: var(--chat-text-3); font-size: 12px; }
+.model-chip { flex: none; padding: 4px 10px; border-radius: 8px; background: var(--chat-chip-bg); color: var(--chat-text-2); font-size: 13px; }
+.model-trigger { display: inline-flex; flex: none; align-items: center; gap: 5px; max-width: 240px; padding: 4px 10px; border: 1px solid transparent; border-radius: 8px; background: var(--chat-chip-bg); color: var(--chat-text); cursor: pointer; font: inherit; font-size: 13px; transition: background 0.12s, border-color 0.12s; }
+.model-trigger:hover { background: var(--chat-hover); border-color: var(--chat-line); }
+.model-trigger.is-custom { background: var(--chat-active); border-color: #cde3da; color: var(--chat-accent); }
+.model-trigger-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-trigger-effort { flex: none; color: var(--chat-text-2); font-size: 12px; }
+.model-trigger.is-custom .model-trigger-effort { color: var(--chat-accent); }
+.model-trigger-arrow { flex: none; font-size: 12px; color: var(--chat-text-3); }
+
+/* 弹出面板挂在 body 下（el-popover），显式用平台浅色色值不依赖 .agent-chat 变量作用域 */
+.model-picker { display: flex; flex-direction: column; gap: 10px; color: #273549; font-size: 13px; }
+.picker-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.picker-title { color: #111827; font-size: 13px; font-weight: 600; }
+.picker-head-actions { display: flex; align-items: center; gap: 10px; }
+.picker-head-actions .chat-text-btn { display: inline-flex; align-items: center; gap: 4px; color: #64748b; }
+.picker-head-actions .chat-text-btn.is-accent { color: #0f766e; }
+.picker-state { display: flex; align-items: center; gap: 6px; margin: 6px 0; color: #64748b; font-size: 13px; }
+.picker-error-box { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.picker-error { margin: 0; color: #c45656; font-size: 12px; line-height: 1.5; }
+.picker-models { display: flex; flex-direction: column; gap: 2px; max-height: 210px; overflow-y: auto; }
+.picker-model-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: #273549; cursor: pointer; font: inherit; text-align: left; }
+.picker-model-item:hover { background: #f2f7f4; }
+.picker-model-item.is-selected { background: #edf6f2; color: #0f766e; }
+.picker-model-item:disabled { opacity: 0.6; cursor: default; }
+.picker-model-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.picker-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.picker-model-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #94a3b8; font-size: 11px; }
+.picker-check { flex: none; color: #0f766e; font-size: 14px; }
+.picker-efforts { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid #e5ebef; }
+.picker-section-label { color: #64748b; font-size: 12px; }
+.effort-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.effort-chip { padding: 4px 10px; border: 1px solid #dbe3e8; border-radius: 999px; background: #fff; color: #273549; cursor: pointer; font: inherit; font-size: 12px; }
+.effort-chip:hover { border-color: #438c75; color: #0f766e; }
+.effort-chip.is-selected { border-color: #0f766e; background: #edf6f2; color: #0f766e; font-weight: 500; }
+.effort-chip:disabled { opacity: 0.6; cursor: default; }
+.picker-foot { margin: 0; padding-top: 4px; color: #94a3b8; font-size: 11px; }
+.send-btn { display: grid; flex: none; width: 32px; height: 32px; padding: 0; place-items: center; border: 0; border-radius: 50%; background: var(--chat-send-bg); color: var(--chat-send-fg); cursor: pointer; font-size: 16px; }
+.send-btn:hover { background: var(--chat-send-bg-hover); }
+.send-btn:disabled { background: var(--chat-send-disabled); color: var(--chat-text-3); cursor: default; }
+/* 回复中是停止键：白底描边，和发送键区分 */
+.send-btn.is-stop { border: 1px solid var(--chat-active-line); background: #fff; color: var(--chat-accent); }
+.send-btn.is-stop:hover { background: var(--chat-hover); }
+.send-btn.is-stop:disabled { border-color: var(--chat-line); background: var(--chat-send-disabled); color: var(--chat-text-3); cursor: progress; }
+.stop-square { width: 11px; height: 11px; border-radius: 2px; background: currentColor; }
+
+.chat-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; }
+.empty-avatar { display: grid; width: 44px; height: 44px; margin-bottom: 6px; place-items: center; border-radius: 50%; background: var(--chat-active); color: var(--chat-accent); font-size: 20px; font-weight: 600; }
+.empty-title { margin: 0; color: var(--chat-text-strong); font-size: 16px; }
+.empty-text { margin: 0; max-width: 420px; color: var(--chat-text-2); font-size: 13px; line-height: 1.6; }
+.empty-button { margin-top: 12px; padding: 8px 16px; border: 0; border-radius: 999px; background: var(--chat-send-bg); color: var(--chat-send-fg); cursor: pointer; font: inherit; font-size: 14px; }
+.empty-button:hover { background: var(--chat-send-bg-hover); }
 </style>
