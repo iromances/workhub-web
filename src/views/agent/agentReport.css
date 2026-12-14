@@ -1,32 +1,184 @@
-.agent-report{font-size:14px;line-height:1.8;color:#273549;overflow-wrap:anywhere}
-.agent-report h1{font-size:24px;line-height:1.5;margin:0 0 20px;color:#172b3a}
-.agent-report h2{font-size:19px;margin:32px 0 14px;padding-bottom:10px;border-bottom:1px solid #e5ebef;color:#172b3a}
-.agent-report h3{font-size:16px;margin:24px 0 10px;color:#172b3a}
-.agent-report h4,.agent-report h5,.agent-report h6{font-size:14px;margin:20px 0 8px}
-.agent-report p{margin:12px 0}.agent-report ul,.agent-report ol{padding-left:24px;margin:12px 0}.agent-report li{margin:6px 0}
-.agent-report strong{font-weight:650;color:#172b3a}.agent-report a{color:#096b61;text-decoration:underline;text-underline-offset:3px}
-.agent-report blockquote{margin:16px 0;padding:10px 18px;border-left:3px solid #8bb9ae;background:#f4f8f7;color:#425867}
-.agent-report code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.9em;background:#edf2f5;padding:2px 5px;border-radius:4px}
-.agent-report pre{max-height:none;overflow:auto;padding:18px;background:#f3f6f8;border:1px solid #e4eaee;border-radius:8px;white-space:pre;line-height:1.7}
-.agent-report pre code{background:none;padding:0}.agent-report hr{border:0;border-top:1px solid #e5ebef;margin:26px 0}
-.agent-report .report-table{overflow-x:auto;margin:16px 0}.agent-report table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}
-.agent-report th{background:#f2f6f5;font-weight:600}.agent-report th,.agent-report td{border:1px solid #e1e8eb;padding:10px 14px;min-width:90px;vertical-align:top}
-.agent-report tbody tr:nth-child(even){background:#fafcfc}
-.report-overview{background:#f1f7f5;border:1px solid #dbeae4;border-radius:12px;padding:22px 26px;margin:0 0 20px}
-.report-overview .agent-report p:first-child{margin-top:0}.report-overview .agent-report p:last-child{margin-bottom:0}
-.report-note{font-size:12px;color:#637582;line-height:1.7;margin-top:8px}
-@media print{.report-overview{break-inside:avoid}.agent-report .report-table,.agent-report pre{overflow:visible}.agent-report h2{break-after:avoid}}
-.agent-report .report-status{display:inline-block;padding:2px 9px;border-radius:5px;font-size:12px;font-weight:600;white-space:nowrap;border:1px solid transparent}
+.agent-report{font-size:14px;line-height:1.75;color:#273549;overflow-wrap:anywhere}
+.agent-report h1{font-size:22px;line-height:1.4;margin:0 0 12px;color:#0f172a;font-weight:700}
+.agent-report h2{display:flex;align-items:center;gap:8px;font-size:16.5px;font-weight:700;margin:26px 0 12px;padding-bottom:8px;border-bottom:1px solid #e5ebef;color:#0f172a}
+.agent-report h3{font-size:15px;font-weight:650;margin:0;color:#0f172a;line-height:1.45}
+.agent-report h4,.agent-report h5,.agent-report h6{font-size:14px;font-weight:650;margin:0;color:#0f172a;line-height:1.45}
+.agent-report p{margin:8px 0}.agent-report ul,.agent-report ol{padding-left:22px;margin:8px 0}.agent-report li{margin:5px 0}
+.agent-report strong{font-weight:650;color:#0f172a}.agent-report a{color:#0f766e;text-decoration:none}
+.agent-report a:hover{text-decoration:underline;text-underline-offset:3px}
+.agent-report blockquote{margin:14px 0;padding:10px 16px;border-left:3px solid #8bb9ae;background:#f4f8f7;color:#425867;border-radius:0 8px 8px 0}
+.agent-report code{font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;font-size:.88em;background:#edf2f5;color:#1e293b;padding:1px 5px;border-radius:4px}
+.agent-report pre{max-height:none;overflow:auto;padding:14px 16px;background:#f4f7f9;border:1px solid #e2e8ec;border-radius:8px;white-space:pre-wrap;word-break:break-word;line-height:1.65;font-size:12.5px}
+.agent-report pre code{background:none;padding:0;font-size:inherit}
+.agent-report hr{border:0;border-top:1px solid #e5ebef;margin:22px 0}
+
+/* 表格（统一用于正式报告索引表与对话回复中的 Markdown 表格） */
+.agent-report .report-table{overflow-x:auto;margin:12px 0;border:1px solid #e2e8ec;border-radius:10px;background:#fff}
+.agent-report table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}
+.agent-report th{background:#f5f8f9;color:#475569;font-weight:600;padding:9px 12px;border-bottom:1px solid #e2e8ec}
+.agent-report td{border-top:1px solid #eef2f5;padding:9px 12px;vertical-align:top;background:#fff}
+.agent-report tbody tr:first-child td{border-top:0}
+.agent-report tbody tr:hover td{background:#fafcfd}
+.agent-report td p:first-child,.agent-report td ul:first-child{margin-top:0}
+.agent-report td p:last-child,.agent-report td ul:last-child{margin-bottom:0}
+
+/* 顶部报告头、KPI 指标卡与目录 */
+.agent-report .report-hero{padding-bottom:16px;border-bottom:1px solid #e5ebef;margin-bottom:6px}
+.agent-report .report-hero-top{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.agent-report .report-type-pill{display:inline-flex;align-items:center;padding:2px 9px;border-radius:6px;background:#e6f4ef;color:#0f766e;font-size:12px;font-weight:600}
+.agent-report .report-meta-strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;color:#475569;margin-bottom:14px}
+.agent-report .report-meta-strip strong{color:#64748b;font-weight:600;margin-right:4px}
+.agent-report .report-meta-dot{color:#cbd5e1}
+
+.agent-report .report-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0 14px}
+.agent-report .report-kpi{padding:11px 13px;border:1px solid #e2e8ec;border-radius:10px;background:#f9fbfc}
+.agent-report .report-kpi--danger{background:#fff8f7;border-color:#f3d2cf}
+.agent-report .report-kpi--warning{background:#fffdf6;border-color:#efe1b8}
+.agent-report .report-kpi--success{background:#f4fbf7;border-color:#cdebd9}
+.agent-report .report-kpi-label{font-size:12px;color:#64748b;font-weight:600}
+.agent-report .report-kpi-val{display:flex;align-items:baseline;gap:4px;margin:3px 0 5px}
+.agent-report .report-kpi-val strong{font-size:22px;line-height:1.15;color:#0f172a;font-weight:750}
+.agent-report .report-kpi-val span{font-size:12px;color:#64748b}
+.agent-report .report-kpi-sub{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:12px;color:#64748b;align-items:center}
+.agent-report .report-kpi-ok{color:#166534;font-weight:600}
+.agent-report .report-kpi-alert{color:#a32222;font-weight:600}
+.agent-report .report-kpi-muted{color:#64748b}
+.agent-report .report-stat-chip{display:inline-flex;align-items:center;gap:3px}
+.agent-report .report-stat-num{font-size:12px;font-weight:600;color:#334155}
+
+.agent-report .report-toc{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.agent-report .report-toc a{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;background:#f1f5f7;color:#334155;font-size:12.5px;font-weight:500;text-decoration:none;transition:background .12s,color .12s}
+.agent-report .report-toc a:hover{background:#e6f4ef;color:#0f766e;text-decoration:none}
+
+/* 章节与计数徽章 */
+.agent-report .report-section{scroll-margin-top:16px}
+.agent-report .report-section:first-of-type h2{margin-top:20px}
+.agent-report .report-count{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#eef3f6;color:#475569;font-size:12px;font-weight:650}
+.agent-report .report-sec-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:26px 0 12px;padding-bottom:8px;border-bottom:1px solid #e5ebef}
+.agent-report .report-sec-head h2{margin:0;padding:0;border:0}
+.agent-report .report-sec-stats{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+
+/* 总体结论卡 */
+.agent-report .report-overview{background:#f4f9f7;border:1px solid #d9eae3;border-left:4px solid #0f766e;border-radius:10px;padding:16px 20px;margin:0 0 8px}
+.agent-report .report-overview--danger{background:#fff8f7;border-color:#f3d2cf;border-left-color:#c43b3b}
+.agent-report .report-overview--warning{background:#fffdf5;border-color:#efe1b8;border-left-color:#c27803}
+.agent-report .report-overview--muted{background:#f8fafc;border-color:#dfe6ee;border-left-color:#64748b}
+.agent-report .report-overview > :first-child{margin-top:0}.agent-report .report-overview > :last-child{margin-bottom:0}
+
+/* 正文断句与列表 */
+.agent-report .report-lead{margin:0 0 8px;font-weight:600;color:#0f172a}
+.agent-report .report-points{padding-left:20px;margin:6px 0}.agent-report .report-points li{margin:6px 0}
+.agent-report .report-points--numbered{list-style:none;padding-left:0}
+.agent-report .report-points--numbered li{padding:5px 0 5px 12px;border-left:2px solid #d6e4e0;margin:7px 0}
+.agent-report .report-items{padding-left:18px;margin:4px 0}.agent-report .report-items li{margin:4px 0}
+.agent-report .report-empty{color:#64748b;font-size:13px;margin:8px 0}
+.agent-report .report-note{font-size:12px;color:#64748b;line-height:1.65;margin:8px 0}
+
+/* 状态徽章与轻量标签 */
+.agent-report .report-status{display:inline-flex;align-items:center;padding:1px 8px;border-radius:5px;font-size:12px;font-weight:600;line-height:1.5;white-space:nowrap;border:1px solid transparent}
+.agent-report .report-severity{font-weight:700;letter-spacing:.02em}
 .agent-report .report-status--success{color:#166534;background:#ecfdf3;border-color:#bbebce}
 .agent-report .report-status--danger{color:#a32222;background:#fff1f0;border-color:#f5c5c2}
 .agent-report .report-status--warning{color:#854d0e;background:#fff8e6;border-color:#ebd8a2}
 .agent-report .report-status--muted{color:#475569;background:#f1f5f9;border-color:#d9e1eb}
 .agent-report .report-status--neutral{color:#52606d;background:#f7f8fa;border-color:#e1e5eb}
-.agent-report .report-check-counts{display:flex;flex-wrap:wrap;gap:10px 20px;margin:12px 0}
-.agent-report td p:first-child,.agent-report td ul:first-child{margin-top:0}
-.agent-report td p:last-child,.agent-report td ul:last-child{margin-bottom:0}
-.agent-report .report-points{padding-left:20px}.agent-report .report-points li{margin:8px 0}
-.agent-report td:has(.report-points){min-width:260px}
-@media(max-width:600px){.agent-report h1{font-size:20px}.agent-report .report-overview{padding:14px}.agent-report th,.agent-report td{padding:8px}.agent-report td:has(.report-points){min-width:220px}}
+.agent-report .report-key{display:inline-flex;align-items:center;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;font-weight:600;color:#475569;background:#f1f5f9;padding:1px 6px;border-radius:4px;white-space:nowrap}
+.agent-report .report-tag{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;background:#eef4f6;color:#3b5266;font-size:12px;font-weight:500;white-space:nowrap}
 
-.agent-report .report-item + .report-item{border-top:1px solid #edf1f3;margin-top:10px;padding-top:10px}
+/* 问题索引表 */
+.agent-report .report-index-table .col-narrow{width:64px;white-space:nowrap}
+.agent-report .report-index-table .col-cat{width:110px;white-space:nowrap}
+.agent-report .report-index-table .col-state{width:140px;white-space:nowrap}
+.agent-report .report-state-pair{display:inline-flex;gap:5px;flex-wrap:wrap}
+.agent-report .report-index-link{display:inline-flex;align-items:baseline;gap:7px;color:#0f172a;font-weight:550;text-decoration:none}
+.agent-report .report-index-link:hover{color:#0f766e;text-decoration:underline}
+
+/* 问题详情卡片 */
+.agent-report .report-finding{margin:12px 0;padding:14px 16px;border:1px solid #e2e8ec;border-left:4px solid #94a3b8;border-radius:10px;background:#fff;scroll-margin-top:16px}
+.agent-report .report-finding--P0,.agent-report .report-finding--P1{border-left-color:#c43b3b}
+.agent-report .report-finding--P2{border-left-color:#d97706}
+.agent-report .report-finding--RESOLVED{border-left-color:#16a34a;background:#fcfefd}
+.agent-report .report-finding-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 12px;padding-bottom:10px;border-bottom:1px solid #eef2f5}
+.agent-report .report-finding-title{display:flex;align-items:baseline;gap:8px;flex:1;min-width:220px}
+.agent-report .report-finding-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none}
+
+/* 键值对网格 */
+.agent-report .report-facts{margin:10px 0 0;display:grid;gap:8px}
+.agent-report .report-facts > div{display:grid;grid-template-columns:84px minmax(0,1fr);gap:8px 14px;align-items:baseline;padding:4px 0}
+.agent-report .report-facts > div.is-advice{background:#f3faf7;border:1px solid #d8ece4;border-radius:8px;padding:9px 12px;margin-top:2px}
+.agent-report .report-facts dt{font-size:12.5px;font-weight:650;color:#64748b;margin:0}
+.agent-report .report-facts > div.is-advice dt{color:#0f766e}
+.agent-report .report-facts dd{margin:0;min-width:0}
+.agent-report .report-facts dd > :first-child{margin-top:0}.agent-report .report-facts dd > :last-child{margin-bottom:0}
+
+/* 关联芯片条 */
+.agent-report .report-links{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-top:10px;padding-top:9px;border-top:1px dashed #e5ebef;font-size:12.5px}
+.agent-report .report-links-group{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
+.agent-report .report-links-name{color:#64748b;font-weight:600}
+.agent-report .report-links-empty{color:#94a3b8}
+.agent-report .report-link{display:inline-flex;align-items:center;padding:1px 8px;border-radius:5px;border:1px solid #cce3dc;background:#f2faf7;color:#0f766e;font-size:12px;font-weight:600;text-decoration:none}
+.agent-report .report-link:hover{background:#e2f4ee;text-decoration:none}
+
+/* 后续行动卡片 */
+.agent-report .report-action-list{display:grid;gap:10px}
+.agent-report .report-action{padding:13px 16px;border:1px solid #e2e8ec;border-left:3px solid #94a3b8;border-radius:10px;background:#fff;scroll-margin-top:16px}
+.agent-report .report-action--P0,.agent-report .report-action--P1{border-left-color:#c43b3b}
+.agent-report .report-action--P2{border-left-color:#d97706}
+.agent-report .report-action-head{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:6px}
+.agent-report .report-action-desc{font-weight:550;color:#0f172a}
+.agent-report .report-action-desc > :first-child{margin-top:0}.agent-report .report-action-desc > :last-child{margin-bottom:0}
+.agent-report .report-action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.agent-report .report-action-grid.is-single{grid-template-columns:1fr}
+.agent-report .report-action-box{padding:9px 12px;border-radius:8px;background:#f8fafb;border:1px solid #e8eef2;font-size:13px}
+.agent-report .report-action-box > :last-child{margin-bottom:0}
+.agent-report .report-box-label{display:block;font-size:11.5px;font-weight:650;color:#64748b;margin-bottom:4px}
+
+/* 检查项卡片 */
+.agent-report .report-check-counts{display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 0 12px;font-size:13px;color:#475569}
+.agent-report .report-check-list{display:grid;gap:10px}
+.agent-report .report-check{padding:12px 15px;border:1px solid #e2e8ec;border-left:3px solid #cbd5e1;border-radius:10px;background:#fff;scroll-margin-top:16px}
+.agent-report .report-check--danger{border-left-color:#c43b3b}
+.agent-report .report-check--warning{border-left-color:#d97706}
+.agent-report .report-check--success{border-left-color:#16a34a}
+.agent-report .report-check-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.agent-report .report-check-title{display:flex;flex-wrap:wrap;align-items:center;gap:7px;flex:1;min-width:180px}
+.agent-report .report-check-body > :first-child{margin-top:0}.agent-report .report-check-body > :last-child{margin-bottom:0}
+
+/* 适用边界提醒框 */
+.agent-report .report-callout{padding:13px 18px;border:1px solid #efe1b8;border-left:4px solid #d97706;border-radius:10px;background:#fffdf6}
+.agent-report .report-limitations{margin:0;padding-left:20px}
+.agent-report .report-limitations li{margin:6px 0}
+.agent-report .report-limitations li p{margin:0}
+
+/* 折叠附录与证据索引 */
+.agent-report .report-fold{border:1px solid #e2e8ec;border-radius:10px;background:#f9fbfc;margin-top:20px}
+.agent-report .report-fold > summary{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 16px;cursor:pointer;list-style:none;user-select:none}
+.agent-report .report-fold > summary::-webkit-details-marker{display:none}
+.agent-report .report-fold-title{font-size:15px;font-weight:700;color:#0f172a}
+.agent-report .report-fold-meta{font-size:12.5px;color:#64748b;flex:1}
+.agent-report .report-fold-cue{font-size:12px;color:#0f766e;font-weight:600}
+.agent-report .report-fold[open] .report-fold-cue{display:none}
+.agent-report .report-fold-body{padding:0 16px 14px;border-top:1px solid #e5ebef;background:#fff;border-radius:0 0 10px 10px}
+
+.agent-report .report-evidence-list{display:grid;gap:7px}
+.agent-report .report-evidence{border:1px solid #e2e8ec;border-radius:9px;background:#fff;scroll-margin-top:16px}
+.agent-report .report-evidence > summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 9px;padding:9px 13px;cursor:pointer;list-style:none;font-size:13px}
+.agent-report .report-evidence > summary::-webkit-details-marker{display:none}
+.agent-report .report-evidence > summary:hover{background:#f8fbfb;border-radius:9px}
+.agent-report .report-evidence[open] > summary{background:#f5f9f8;border-bottom:1px solid #e5ebef;border-radius:9px 9px 0 0}
+.agent-report .report-evidence-source{font-weight:600;color:#0f172a;flex:1;min-width:160px}
+.agent-report .report-evidence-meta{font-size:12px;color:#64748b}
+.agent-report .report-evidence-body{padding:10px 14px 12px}
+.agent-report .report-locator{margin:0;padding:9px 12px;font-size:12px;background:#f4f7f9}
+
+@media(max-width:760px){
+  .agent-report .report-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .agent-report .report-action-grid{grid-template-columns:1fr}
+  .agent-report .report-facts > div{grid-template-columns:1fr;gap:2px}
+}
+@media print{
+  .agent-report .report-toc,.agent-report .report-fold-cue{display:none}
+  .agent-report .report-finding,.agent-report .report-action,.agent-report .report-check,.agent-report .report-overview,.agent-report .report-callout{break-inside:avoid}
+  .agent-report .report-table,.agent-report pre{overflow:visible}
+  .agent-report h2{break-after:avoid}
+}
