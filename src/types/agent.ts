@@ -105,25 +105,10 @@ export interface AgentScheduleView {
 /** 页面只用于暂停与恢复；周期与指令在对话里让数字员工设置。 */
 export interface AgentScheduleUpdateRequest { expectedVersion: number; enabled: boolean }
 
-export type AgentIssueDomain = 'SYSTEM_ALERT' | 'BUSINESS_MONITOR' | 'ACCOUNTING' | 'CHAT'
-export interface AgentIssue {
-  id: string; agentId: string; businessLineCode: string; environmentCode: string
-  domain: AgentIssueDomain; signature: string; title: string; severity: 'P0' | 'P1' | 'P2'; status: string
-  analysis: { codeLocation: string; repro: string; rootCause: string; impactVerification: string; fixDirection: string; repos: { system: string; repository: string; path: string }[] } | null
-  evidence: { summary: string; references: string[]; window: string } | null
-  /** 修复分支、涉及仓库与修复会话；全部仓库核验通过且带 MR 后转待审核。 */
-  fix: { branch: string; repos: { system: string; repository: string; path: string }[]; commit: string | null; mrUrl: string | null; diffSummary: string | null; fixRunId: string | null; conversationId: string | null } | null
-  review: { reviewer: string; decision: string; note: string; reviewedAt: string } | null
-  deploy: { testStatus: string; testReceipt: string; testedAt: string; prodStatus: string; prodReceipt: string; prodAt: string } | null
-  firstRunId: string | null; lastRunId: string | null; firstSeenAt: string; lastSeenAt: string
-  occurrenceCount: number; unseenRounds: number; reopenCount: number; version: number
-  createdAt: string; updatedAt: string
-}
-
 /** ===== 对话式交互与记忆管理（REQ-5e0a9e11，design §3）===== */
 
-/** 会话来源：人工对话、定时执行、需求 AI 开发、问题修复；系统发起的会话首条消息由平台写入，之后同样可以追问。 */
-export type AgentConversationSource = 'USER' | 'SCHEDULE' | 'INTAKE_DEV' | 'ISSUE_FIX'
+/** 会话来源：人工对话、定时执行、需求 AI 开发、迭代工单开发/验收/复查；系统发起的会话首条消息由平台写入，之后同样可以追问。 */
+export type AgentConversationSource = 'USER' | 'SCHEDULE' | 'INTAKE_DEV' | 'ISSUE_FIX' | 'TICKET_DEV' | 'TICKET_ACCEPT' | 'TICKET_VERIFY'
 
 /** 会话的公共字段；version 为乐观锁版本，删除会话时回传。model/reasoningLevel 为 CLI 接入的会话级覆盖值。 */
 export interface AgentConversationInfo {

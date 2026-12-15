@@ -2,7 +2,7 @@ import type { AxiosResponse } from 'axios'
 import http from './http'
 import { useAuthStore } from '@/stores/auth'
 import type { ApiResponse, PageResponse } from '@/types/http'
-import type { AgentChatActivity, AgentConfiguration, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentIssue, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView } from '@/types/agent'
+import type { AgentChatActivity, AgentConfiguration, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView } from '@/types/agent'
 
 async function data<T>(call: Promise<AxiosResponse<ApiResponse<T>>>): Promise<T> {
   const response = await call
@@ -34,16 +34,6 @@ export const setAgentScheduleEnabled = (agentId: string, request: AgentScheduleU
 /** 轮次详情（过程明细）与停止：轮次属于某个员工，路径带员工标识。 */
 export const fetchAgentRun = (agentId: string, runId: string) => data(http.get<ApiResponse<AgentRunDetail>>(`/agents/${segment(agentId)}/runs/${segment(runId)}`))
 export const cancelAgentRun = (agentId: string, run: AgentRun) => data(http.post<ApiResponse<AgentRun>>(`/agents/${segment(agentId)}/runs/${segment(run.id)}/cancel`, { expectedVersion: run.version }))
-
-export const fetchAgentIssues = (params: { runId?: string; status?: string; domain?: string; agentId?: string; limit?: number }) =>
-  data(http.get<ApiResponse<AgentIssue[]>>('/agent-issues', { params }))
-/** 发起问题修复：为所选工单（须属于同一数字员工）新开修复会话并排队一轮，修复在会话里完成。 */
-export const fixAgentIssues = (issueIds: string[]) =>
-  data(http.post<ApiResponse<AgentIssue[]>>('/agent-issues/fix', { issueIds }))
-export const reviewAgentIssue = (issue: AgentIssue, decision: 'APPROVE' | 'REJECT', note: string) =>
-  data(http.put<ApiResponse<AgentIssue>>(`/agent-issues/${segment(issue.id)}`, { expectedVersion: issue.version, decision, note }))
-export const deployAgentIssue = (issue: AgentIssue, outcome: 'PASS' | 'FAIL') =>
-  data(http.post<ApiResponse<AgentIssue>>(`/agent-issues/${segment(issue.id)}/deploy`, { outcome }))
 
 /** 本轮提交的正式报告（对话内 submit_report）；没有报告时 available=false。 */
 export const fetchStructuredAgentReport = (agentId: string, runId: string) => data(http.get<ApiResponse<{ available: boolean; report?: import('@/types/agentReport').StructuredReport }>>(`/agents/${segment(agentId)}/runs/${segment(runId)}/report`))

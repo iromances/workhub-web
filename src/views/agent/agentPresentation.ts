@@ -10,7 +10,7 @@ export const eventLabels: Record<string, string> = {
   CLI_REQUEST: '启动对话进程', CLI_STARTED: '对话进程已启动', CLI_RESULT: '对话进程结束', CLI_RAW_RESULT: '模型原始输出留痕',
   CHAT_ACTIVITY: '过程活动', CHAT_THINKING: '模型思考', CHAT_USAGE: '模型用量',
   REPORT_SUBMITTED: '提交正式报告', BUSINESS_MONITOR_SUBMITTED: '已提交业务监测场景', BUSINESS_MONITOR_RESULT: '业务监测规则结果',
-  DELIVERY_VERIFIED: '代码交付核验', ISSUE_FIX_SETTLED: '问题修复轮次结论',
+  DELIVERY_VERIFIED: '代码交付核验', TICKET_DEV_SETTLED: '迭代工单开发交付结论',
   CANCEL_REQUESTED: '请求停止', RECOVERY: '失联恢复检查', ...statusLabels,
 }
 /** 后端时间为 UTC 且不带时区标记（LocalDateTime）；带偏移的原样解析。 */
@@ -43,5 +43,3 @@ export function eventSummary(value: string): string {
   return ''
 }
 
-export const issueDomainLabels: Record<string, string> = { SYSTEM_ALERT: '系统预警', BUSINESS_MONITOR: '服务监测', ACCOUNTING: '业务监测', CHAT: '对话建单' }
-export const issueStatusLabels: Record<string, string> = { OPEN: '开放', ANALYZED: '已分析', FIXING: '修复中', PENDING_REVIEW: '待审核', TESTING: '测试中', FIXED: '已修复', REJECTED: '已拒绝', CLOSED: '已关闭' }

@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import ts from 'typescript'
+
+async function loadModule(relativePath) {
+  const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8')
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext },
+  }).outputText
+  return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+}
+
+const ticketMod = await loadModule('../src/views/intake/iterationTicket.ts')
+
+const sampleTicket = {
+  devOwner: 'dev1',
+  testOwner: 'qa1',
+  acceptanceOwner: 'pm1',
+  releaseOwner: 'ops1',
+  repoName: 'workhub-server',
+  branchName: 'fix/tk-1',
+  commitSha: '',
+  mrUrl: '',
+  devSummary: '',
+  testEnvCode: 'TEST',
+  testSummary: '',
+  acceptanceSummary: '',
+  releaseVersion: '',
+  releaseSummary: '',
+  sourceAgentId: 'agent-1',
+  devAgentId: null,
+  acceptanceAgentId: null,
+  releaseCheckAgentId: null,
+}
+
+test('all stage automation toggles default to false (manual first)', () => {
+  for (const action of ['START_DEV', 'SUBMIT_TEST', 'TEST_PASS', 'RELEASE_DONE']) {
+    const draft = ticketMod.createDefaultTransitionDraft(sampleTicket, action)
+    assert.equal(draft.autoAiDev, false)
+    assert.equal(draft.autoAiReview, false)
+    assert.equal(draft.autoCreateZentao, false)
+    assert.equal(draft.autoTriggerJenkins, false)
+    assert.equal(draft.autoAiAcceptance, false)
+    assert.equal(draft.autoPostReleaseCheck, false)
+  }
+})
+
+test('validateTransitionDraft enforces required reasons and optional automation preconditions', () => {
+  const rejectDraft = ticketMod.createDefaultTransitionDraft(sampleTicket, 'TEST_REJECT')
+  assert.match(ticketMod.validateTransitionDraft(rejectDraft), /打回必须填写原因/)
+  rejectDraft.note = '仍有空指针'
+  assert.equal(ticketMod.validateTransitionDraft(rejectDraft), null)
+
+  const rollbackDraft = ticketMod.createDefaultTransitionDraft(sampleTicket, 'ROLLBACK_STAGE')
+  assert.match(ticketMod.validateTransitionDraft(rollbackDraft), /回退原因/)
+
+  const submitManual = ticketMod.createDefaultTransitionDraft(sampleTicket, 'SUBMIT_TEST')
+  assert.equal(ticketMod.validateTransitionDraft(submitManual), null)
+
+  const submitJenkins = { ...submitManual, autoTriggerJenkins: true, jenkinsBindingId: 'jk-1', commitSha: 'short' }
+  assert.match(ticketMod.validateTransitionDraft(submitJenkins), /40 位/)
+  submitJenkins.commitSha = '0123456789abcdef0123456789abcdef01234567'
+  assert.equal(ticketMod.validateTransitionDraft(submitJenkins), null)
+})
+
+test('stageStepIndex maps lifecycle statuses to four-stage progress accurately', () => {
+  assert.equal(ticketMod.stageStepIndex('PENDING_DEV'), 0)
+  assert.equal(ticketMod.stageStepIndex('DEVELOPING'), 0)
+  assert.equal(ticketMod.stageStepIndex('DEVELOPMENT_COMPLETED'), 0)
+  assert.equal(ticketMod.stageStepIndex('TESTING'), 1)
+  assert.equal(ticketMod.stageStepIndex('PENDING_ACCEPTANCE'), 2)
+  assert.equal(ticketMod.stageStepIndex('PENDING_RELEASE'), 3)
+  assert.equal(ticketMod.stageStepIndex('RELEASED'), 4)
+  assert.equal(ticketMod.stageStepIndex('CLOSED'), -1)
+})
+
+test('buildTransitionPayload sends automation flags only for their matching stage', () => {
+  const draft = ticketMod.createDefaultTransitionDraft(sampleTicket, 'START_DEV')
+  draft.autoAiDev = true
+  const payload = ticketMod.buildTransitionPayload(3, draft)
+  assert.equal(payload.expectedVersion, 3)
+  assert.equal(payload.autoAiDev, true)
+  assert.equal(payload.devAgentId, 'agent-1')
+  assert.equal(payload.autoCreateZentao, undefined)
+})
+
+const sampleSystems = [
+  { systemName: 'xxt-pay', systemScope: 'MIDDLE_PLATFORM', businessLineCode: '', businessLineName: '' },
+  { systemName: 'scf-order', systemScope: 'BUSINESS_LINE', businessLineCode: 'BL000001', businessLineName: '保费分期' },
+  { systemName: 'assets-saps', systemScope: 'BUSINESS_LINE', businessLineCode: 'BL000002', businessLineName: '资产A' },
+  { systemName: 'assets-saps', systemScope: 'BUSINESS_LINE', businessLineCode: 'BL000009', businessLineName: '资产B' },
+  { systemName: 'workhub-server', systemScope: 'BUSINESS_LINE', businessLineCode: 'BL000000', businessLineName: '工作台' },
+]
+
+test('selectableSystems returns business-line systems before middle-platform systems and empty without line', () => {
+  assert.deepEqual(ticketMod.selectableSystems(sampleSystems, ''), [])
+  assert.deepEqual(
+    ticketMod.selectableSystems(sampleSystems, 'BL000001').map(s => s.systemName),
+    ['scf-order', 'xxt-pay'],
+  )
+})
+
+test('systemFilterOptions deduplicates shared systems without business line and narrows when line selected', () => {
+  const allOptions = ticketMod.systemFilterOptions(sampleSystems, '')
+  assert.deepEqual(
+    allOptions.map(o => o.value),
+    ['assets-saps', 'scf-order', 'workhub-server', 'xxt-pay'],
+  )
+  assert.equal(allOptions[0].label, 'assets-saps（资产A 等 2 条业务线）')
+  assert.equal(allOptions[1].label, 'scf-order（保费分期）')
+  assert.equal(allOptions[3].label, 'xxt-pay（中台）')
+
+  const bl1Options = ticketMod.systemFilterOptions(sampleSystems, 'BL000001')
+  assert.deepEqual(bl1Options, [
+    { value: 'scf-order', label: 'scf-order' },
+    { value: 'xxt-pay', label: 'xxt-pay（中台）' },
+  ])
+})
+
+test('reconcileSystemName clears mismatched systems on line switch but preserves middle-platform and valid systems', () => {
+  assert.equal(ticketMod.reconcileSystemName(sampleSystems, 'BL000000', 'scf-order'), '')
+  assert.equal(ticketMod.reconcileSystemName(sampleSystems, 'BL000000', 'xxt-pay'), 'xxt-pay')
+  assert.equal(ticketMod.reconcileSystemName(sampleSystems, 'BL000009', 'assets-saps'), 'assets-saps')
+  assert.equal(ticketMod.reconcileSystemName(sampleSystems, '', 'scf-order'), 'scf-order')
+})
+
+test('developer filter maps the dropdown value to exact owner or unassigned query params', () => {
+  const options = ticketMod.developerFilterOptions([
+    { userName: 'cairui', displayName: '蔡锐' },
+    { userName: 'sh', displayName: '' },
+  ])
+  assert.deepEqual(options, [
+    { value: '__UNASSIGNED__', label: '未指派' },
+    { value: 'cairui', label: '蔡锐 (cairui)' },
+    { value: 'sh', label: 'sh' },
+  ])
+  assert.deepEqual(ticketMod.developerFilterOptions(undefined), [{ value: '__UNASSIGNED__', label: '未指派' }])
+  assert.deepEqual(ticketMod.developerFilterParams(''), {})
+  assert.deepEqual(ticketMod.developerFilterParams('  '), {})
+  assert.deepEqual(ticketMod.developerFilterParams(ticketMod.UNASSIGNED_DEVELOPER_VALUE), { devUnassigned: true })
+  assert.deepEqual(ticketMod.developerFilterParams('cairui'), { devOwner: 'cairui' })
+})
+
+test('source labels cover patrol tickets and occurrence text only shows repeated patrol findings', () => {
+  assert.deepEqual(ticketMod.TICKET_SOURCE_LABELS, {
+    AGENT_CHAT: '数字员工会话',
+    AGENT_PATROL: '巡检自动',
+    MANUAL: '手工新建',
+  })
+  assert.equal(ticketMod.occurrenceText({ sourceType: 'AGENT_PATROL', occurrenceCount: 3 }), '巡检发现 3 次')
+  assert.equal(ticketMod.occurrenceText({ sourceType: 'AGENT_PATROL', occurrenceCount: 1 }), null)
+  assert.equal(ticketMod.occurrenceText({ sourceType: 'MANUAL', occurrenceCount: 5 }), null)
+})
+
+test('developer owner text shows the suspected introducer only when unassigned with a clue', () => {
+  const clue = { authorName: 'lvliuhao', authorEmail: '' }
+  assert.equal(ticketMod.developerOwnerText({ devOwner: 'cairui', introducer: clue }), 'cairui')
+  assert.equal(ticketMod.developerOwnerText({ devOwner: null, introducer: clue }), '未指派（疑似 lvliuhao）')
+  assert.equal(
+    ticketMod.developerOwnerText({ devOwner: null, introducer: { authorName: null, authorEmail: 'sh@xxt.com' } }),
+    '未指派（疑似 sh@xxt.com）',
+  )
+  assert.equal(ticketMod.developerOwnerText({ devOwner: null, introducer: { authorName: null, authorEmail: null } }), '—')
+  assert.equal(ticketMod.developerOwnerText({ devOwner: null, introducer: null }), '—')
+})
+
+test('attribution status meta distinguishes verified, reported and none', () => {
+  assert.equal(ticketMod.ATTRIBUTION_STATUS_META.VERIFIED.label, '已核实')
+  assert.equal(ticketMod.ATTRIBUTION_STATUS_META.REPORTED.label, '待确认')
+  assert.equal(ticketMod.ATTRIBUTION_STATUS_META.NONE.label, '没有线索')
+})

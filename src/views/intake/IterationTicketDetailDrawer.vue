@@ -1,0 +1,482 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { triggerIterationTicketAiStage, updateIterationTicket } from '@/api/iteration-ticket'
+import type {
+  IterationTicket,
+  IterationTicketAction,
+  IterationTicketOptions,
+} from '@/types/iteration-ticket'
+import { localTime } from '@/views/agent/agentPresentation'
+import {
+  ATTRIBUTION_STATUS_META,
+  developerOwnerText,
+  selectableSystems,
+  severityTagType,
+  stageStepIndex,
+  statusTagType,
+  TICKET_ACTION_LABELS,
+  TICKET_LOG_LABELS,
+  TICKET_SOURCE_LABELS,
+} from './iterationTicket'
+
+const props = defineProps<{
+  modelValue: boolean
+  ticket: IterationTicket | null
+  options: IterationTicketOptions
+  canOperate: boolean
+}>()
+
+const emit = defineEmits<{
+  'update:modelValue': [value: boolean]
+  action: [action: IterationTicketAction]
+  updated: [ticket: IterationTicket]
+}>()
+
+const router = useRouter()
+const editing = ref(false)
+const saving = ref(false)
+const aiTriggering = ref(false)
+
+const editForm = ref({
+  title: '',
+  severity: 'P1' as 'P0' | 'P1' | 'P2',
+  environmentCode: 'PROD',
+  systemName: '',
+  problemSummary: '',
+  evidenceSummary: '',
+  rootCause: '',
+  fixSuggestion: '',
+  devOwner: '',
+  testOwner: '',
+  acceptanceOwner: '',
+  releaseOwner: '',
+  repoName: '',
+  branchName: '',
+  commitSha: '',
+  mrUrl: '',
+  devSummary: '',
+})
+
+watch(
+  () => props.ticket,
+  (t) => {
+    editing.value = false
+    if (!t) return
+    editForm.value = {
+      title: t.title,
+      severity: t.severity,
+      environmentCode: t.environmentCode,
+      systemName: t.systemName || '',
+      problemSummary: t.problemSummary || '',
+      evidenceSummary: t.evidenceSummary || '',
+      rootCause: t.rootCause || '',
+      fixSuggestion: t.fixSuggestion || '',
+      devOwner: t.devOwner || '',
+      testOwner: t.testOwner || '',
+      acceptanceOwner: t.acceptanceOwner || '',
+      releaseOwner: t.releaseOwner || '',
+      repoName: t.repoName || '',
+      branchName: t.branchName || '',
+      commitSha: t.commitSha || '',
+      mrUrl: t.mrUrl || '',
+      devSummary: t.devSummary || '',
+    }
+  },
+  { immediate: true },
+)
+
+const activeStep = computed(() => (props.ticket ? stageStepIndex(props.ticket.status) : 0))
+
+const editSystemChoices = computed(() => {
+  if (!props.ticket) return []
+  const list = selectableSystems(props.options.systems, props.ticket.businessLineCode).map(sys => ({
+    value: sys.systemName,
+    label: sys.systemScope === 'MIDDLE_PLATFORM' ? `${sys.systemName}（中台）` : sys.systemName,
+  }))
+  const current = props.ticket.systemName?.trim()
+  if (current && !list.some(item => item.value === current)) {
+    list.unshift({ value: current, label: `${current}（当前值）` })
+  }
+  return list
+})
+
+const primaryActions = computed(() =>
+  (props.ticket?.allowedActions || []).filter(a => !['ROLLBACK_STAGE', 'CLOSE', 'TEST_REJECT', 'ACCEPT_REJECT'].includes(a)),
+)
+const secondaryActions = computed(() =>
+  (props.ticket?.allowedActions || []).filter(a => ['TEST_REJECT', 'ACCEPT_REJECT', 'ROLLBACK_STAGE', 'CLOSE'].includes(a)),
+)
+
+/** 来源文案：数字员工来源带员工名，手工单不带。 */
+const sourceText = computed(() => {
+  const ticket = props.ticket
+  if (!ticket) return ''
+  const label = TICKET_SOURCE_LABELS[ticket.sourceType] || ticket.sourceType
+  return ticket.sourceType === 'MANUAL'
+    ? label
+    : `${label}（${ticket.sourceAgentName || ticket.sourceAgentId || '数字员工'}）`
+})
+
+/** 「巡检与责任人」区块：巡检自动建单的工单，或带有问题引入人线索的工单才显示。 */
+const showPatrolSection = computed(() =>
+  !!props.ticket && (props.ticket.sourceType === 'AGENT_PATROL' || !!props.ticket.introducer),
+)
+const attributionMeta = computed(() => {
+  const introducer = props.ticket?.introducer
+  return introducer ? (ATTRIBUTION_STATUS_META[introducer.attributionStatus] || null) : null
+})
+/** 疑似引入位置：仓库 + 文件:行号，缺哪项省哪项。 */
+const introducerLocation = computed(() => {
+  const introducer = props.ticket?.introducer
+  if (!introducer) return ''
+  const file = introducer.file ? `${introducer.file}${introducer.line ? `:${introducer.line}` : ''}` : ''
+  return [introducer.repository, file].filter(Boolean).join(' / ')
+})
+
+function openConversation(agentId: string | null, conversationId: string | null) {
+  if (!agentId || !conversationId) return
+  emit('update:modelValue', false)
+  void router.push({ name: 'agent-conversations', params: { agentId, conversationId } })
+}
+
+async function saveEdit() {
+  if (!props.ticket) return
+  saving.value = true
+  try {
+    const updated = await updateIterationTicket(props.ticket.id, {
+      expectedVersion: props.ticket.version,
+      ...editForm.value,
+    })
+    editing.value = false
+    emit('updated', updated)
+    ElMessage.success('工单信息已保存')
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', label: string) {
+  if (!props.ticket) return
+  try {
+    await ElMessageBox.confirm(`确认手动启动数字员工执行「${label}」？将自动创建或续用对应的数字员工会话。`, label, { type: 'info' })
+  } catch { return }
+  aiTriggering.value = true
+  try {
+    const updated = await triggerIterationTicketAiStage(props.ticket.id, {
+      expectedVersion: props.ticket.version,
+      stage,
+    })
+    emit('updated', updated)
+    ElMessage.success(`已启动「${label}」，可点击会话链接查看进度`)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '启动失败')
+  } finally {
+    aiTriggering.value = false
+  }
+}
+</script>
+
+<template>
+  <el-drawer
+    :model-value="modelValue"
+    size="760px"
+    destroy-on-close
+    @update:model-value="emit('update:modelValue', $event)"
+  >
+    <template #header>
+      <div v-if="ticket" class="drawer-title">
+        <el-tag :type="severityTagType(ticket.severity)" size="small">{{ ticket.severity }}</el-tag>
+        <span class="ticket-no">{{ ticket.ticketNo }}</span>
+        <el-tag :type="statusTagType(ticket.status)" size="small" effect="plain">{{ ticket.statusLabel }}</el-tag>
+        <span class="title-text">{{ ticket.title }}</span>
+      </div>
+    </template>
+
+    <div v-if="ticket" class="drawer-body">
+      <!-- 四阶段进度条 -->
+      <div class="progress-bar" v-if="ticket.status !== 'CLOSED'">
+        <el-steps :active="activeStep" finish-status="success" simple>
+          <el-step title="开发" />
+          <el-step title="测试" />
+          <el-step title="验收" />
+          <el-step title="上线" />
+        </el-steps>
+      </div>
+      <el-alert v-else type="info" :closable="false" show-icon :title="`该工单已关闭：${ticket.closedReason || '未填原因'}`" />
+
+      <!-- 阶段操作栏 -->
+      <div v-if="canOperate" class="action-bar">
+        <div class="action-group">
+          <el-button v-for="act in primaryActions" :key="act" type="primary" size="small" @click="emit('action', act)">
+            {{ TICKET_ACTION_LABELS[act] }}
+          </el-button>
+          <el-button
+            v-for="act in secondaryActions"
+            :key="act"
+            size="small"
+            :type="act === 'CLOSE' || act.endsWith('REJECT') ? 'danger' : 'default'"
+            plain
+            @click="emit('action', act)"
+          >
+            {{ TICKET_ACTION_LABELS[act] }}
+          </el-button>
+        </div>
+        <div class="action-group">
+          <el-button v-if="ticket.status !== 'RELEASED' && !editing" size="small" @click="editing = true">编辑信息</el-button>
+          <template v-else-if="editing">
+            <el-button size="small" @click="editing = false">取消</el-button>
+            <el-button size="small" type="primary" :loading="saving" @click="saveEdit">保存</el-button>
+          </template>
+        </div>
+      </div>
+
+      <!-- 来源与基础元信息 -->
+      <section class="card-section">
+        <div class="section-head">
+          <h4>来源与归属</h4>
+          <el-button
+            v-if="ticket.sourceAgentId && ticket.sourceConversationId"
+            size="small"
+            type="primary"
+            link
+            @click="openConversation(ticket.sourceAgentId, ticket.sourceConversationId)"
+          >
+            查看来源巡检对话 →
+          </el-button>
+        </div>
+        <div class="meta-grid">
+          <div><span class="k">业务线/环境：</span>{{ ticket.businessLineName }}（{{ ticket.businessLineCode }}） / {{ ticket.environmentCode }}</div>
+          <div><span class="k">所属系统：</span>{{ ticket.systemName || '—' }}</div>
+          <div><span class="k">来源：</span>{{ sourceText }}</div>
+          <div><span class="k">创建人：</span>{{ ticket.createdBy }} · {{ localTime(ticket.createdAt) }}</div>
+          <div><span class="k">四阶段负责人：</span>研 {{ ticket.devOwner || '—' }} / 测 {{ ticket.testOwner || '—' }} / 验 {{ ticket.acceptanceOwner || '—' }} / 线 {{ ticket.releaseOwner || '—' }}</div>
+        </div>
+      </section>
+
+      <!-- 巡检与责任人（v2.2）：发现次数、疑似引入人、提交时间、关联需求与核实状态 -->
+      <section v-if="showPatrolSection" class="card-section">
+        <h4>巡检与责任人</h4>
+        <div class="meta-grid">
+          <div><span class="k">巡检发现：</span>{{ ticket.occurrenceCount }} 次<template v-if="ticket.lastSeenAt"> · 最近 {{ localTime(ticket.lastSeenAt) }}</template></div>
+          <div>
+            <span class="k">研发负责人：</span>
+            <span :class="{ suspect: !ticket.devOwner && ticket.introducer }">{{ developerOwnerText(ticket) }}</span>
+            <span v-if="!ticket.devOwner && ticket.introducer" class="muted">（可在「编辑信息」里指派）</span>
+          </div>
+          <template v-if="ticket.introducer">
+            <div><span class="k">疑似引入人：</span>{{ ticket.introducer.authorName || '—' }}<template v-if="ticket.introducer.authorEmail">（{{ ticket.introducer.authorEmail }}）</template></div>
+            <div><span class="k">提交时间：</span>{{ localTime(ticket.introducer.committedAt) }}</div>
+            <div>
+              <span class="k">提交 / 位置：</span>
+              <span v-if="ticket.introducer.commit" class="mono" :title="ticket.introducer.commit">{{ ticket.introducer.commit.slice(0, 12) }}</span>
+              <span v-else>—</span>
+              <template v-if="introducerLocation"> · {{ introducerLocation }}</template>
+            </div>
+            <div><span class="k">关联需求：</span>{{ ticket.introducer.relatedRequirement || '—' }}</div>
+            <div>
+              <span class="k">核实状态：</span>
+              <el-tag v-if="attributionMeta" size="small" :type="attributionMeta.tagType" effect="plain">{{ attributionMeta.label }}</el-tag>
+            </div>
+            <div class="span-2"><span class="k">判定依据：</span>{{ ticket.introducer.basis || '—' }}</div>
+          </template>
+        </div>
+      </section>
+
+      <!-- 问题现象 / 证据 / 根因 / 修复建议（支持编辑） -->
+      <section class="card-section">
+        <h4>问题与分析</h4>
+        <el-form v-if="editing" label-width="90px" size="small">
+          <el-form-item label="工单标题"><el-input v-model="editForm.title" /></el-form-item>
+          <el-form-item label="级别/环境">
+            <div style="display: flex; gap: 8px; width: 100%">
+              <el-select v-model="editForm.severity" style="width: 100px">
+                <el-option value="P0" label="P0" /><el-option value="P1" label="P1" /><el-option value="P2" label="P2" />
+              </el-select>
+              <el-input v-model="editForm.environmentCode" placeholder="PROD / TEST" />
+            </div>
+          </el-form-item>
+          <el-form-item label="所属系统">
+            <el-select v-model="editForm.systemName" clearable filterable placeholder="选择所属系统（联动业务线）" style="width: 100%">
+              <el-option v-for="sys in editSystemChoices" :key="sys.value" :value="sys.value" :label="sys.label" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="负责人">
+            <div class="owner-edit-grid">
+              <el-select v-model="editForm.devOwner" filterable clearable placeholder="研发"><el-option v-for="u in options.users" :key="u.userName" :value="u.userName" :label="u.displayName" /></el-select>
+              <el-select v-model="editForm.testOwner" filterable clearable placeholder="测试"><el-option v-for="u in options.users" :key="u.userName" :value="u.userName" :label="u.displayName" /></el-select>
+              <el-select v-model="editForm.acceptanceOwner" filterable clearable placeholder="验收"><el-option v-for="u in options.users" :key="u.userName" :value="u.userName" :label="u.displayName" /></el-select>
+              <el-select v-model="editForm.releaseOwner" filterable clearable placeholder="上线"><el-option v-for="u in options.users" :key="u.userName" :value="u.userName" :label="u.displayName" /></el-select>
+            </div>
+          </el-form-item>
+          <el-form-item label="问题现象"><el-input v-model="editForm.problemSummary" type="textarea" :rows="3" /></el-form-item>
+          <el-form-item label="关键证据"><el-input v-model="editForm.evidenceSummary" type="textarea" :rows="3" /></el-form-item>
+          <el-form-item label="根因分析"><el-input v-model="editForm.rootCause" type="textarea" :rows="2" /></el-form-item>
+          <el-form-item label="修复建议"><el-input v-model="editForm.fixSuggestion" type="textarea" :rows="2" /></el-form-item>
+          <el-form-item label="仓库/分支">
+            <div style="display: flex; gap: 8px; width: 100%">
+              <el-input v-model="editForm.repoName" placeholder="仓库名" />
+              <el-input v-model="editForm.branchName" placeholder="研发分支" />
+            </div>
+          </el-form-item>
+          <el-form-item label="SHA / MR">
+            <div style="display: flex; gap: 8px; width: 100%">
+              <el-input v-model="editForm.commitSha" placeholder="40位 Commit SHA" />
+              <el-input v-model="editForm.mrUrl" placeholder="MR 链接" />
+            </div>
+          </el-form-item>
+        </el-form>
+        <div v-else class="text-blocks">
+          <div><span class="k">问题现象：</span><p class="pre">{{ ticket.problemSummary || '—' }}</p></div>
+          <div v-if="ticket.evidenceSummary"><span class="k">关键证据：</span><p class="pre mono">{{ ticket.evidenceSummary }}</p></div>
+          <div v-if="ticket.rootCause"><span class="k">根因分析：</span><p class="pre">{{ ticket.rootCause }}</p></div>
+          <div v-if="ticket.fixSuggestion"><span class="k">修复建议：</span><p class="pre">{{ ticket.fixSuggestion }}</p></div>
+        </div>
+      </section>
+
+      <!-- 四阶段详情（手工记录 + 自动回执） -->
+      <section class="card-section">
+        <h4>开发 · 测试 · 验收 · 上线明细</h4>
+        <div class="stage-grid">
+          <div class="stage-card">
+            <div class="stage-card-head">
+              <strong>① 开发</strong>
+              <el-tag size="small" effect="plain">{{ ticket.autoDevEnabled ? '已启用 AI 开发' : '手工模式' }}</el-tag>
+            </div>
+            <div class="kv">仓库 / 分支：{{ ticket.repoName || '—' }} / {{ ticket.branchName || '—' }}</div>
+            <div class="kv">Commit：{{ ticket.commitSha ? ticket.commitSha.slice(0, 12) : '—' }}
+              <a v-if="ticket.mrUrl" :href="ticket.mrUrl" target="_blank" class="ext-link">查看 MR</a>
+            </div>
+            <div class="kv">开发说明：{{ ticket.devSummary || '—' }}</div>
+            <div class="kv" v-if="ticket.devConversationId">
+              AI 开发状态：{{ ticket.devAiStatus || '已发起' }}
+              <el-button link type="primary" size="small" @click="openConversation(ticket.devAgentId, ticket.devConversationId)">查看开发对话</el-button>
+            </div>
+            <el-button
+              v-if="canOperate && ['PENDING_DEV','DEVELOPING'].includes(ticket.status)"
+              size="small"
+              plain
+              :loading="aiTriggering"
+              style="margin-top: 6px"
+              @click="triggerAi('DEV', 'AI 协助开发')"
+            >
+              {{ ticket.devConversationId ? '继续让数字员工开发' : '启动 AI 协助开发' }}
+            </el-button>
+          </div>
+
+          <div class="stage-card">
+            <div class="stage-card-head">
+              <strong>② 测试</strong>
+              <el-tag size="small" effect="plain">{{ (ticket.autoTestReviewEnabled || ticket.autoZentaoEnabled || ticket.autoJenkinsEnabled) ? '含自动联动' : '手工模式' }}</el-tag>
+            </div>
+            <div class="kv">环境 / 负责人：{{ ticket.testEnvCode || '—' }} / {{ ticket.testOwner || '—' }}</div>
+            <div class="kv" v-if="ticket.aiReviewStatus">AI 提测审核：{{ ticket.aiReviewStatus }}（{{ ticket.aiReviewSummary || '' }}）</div>
+            <div class="kv" v-if="ticket.zentaoTestTaskNo">
+              禅道测试单：<a v-if="ticket.zentaoTestTaskUrl" :href="ticket.zentaoTestTaskUrl" target="_blank" class="ext-link">{{ ticket.zentaoTestTaskNo }}</a><span v-else>{{ ticket.zentaoTestTaskNo }}</span>
+            </div>
+            <div class="kv" v-if="ticket.jenkinsJobName">
+              Jenkins：{{ ticket.jenkinsJobName }}（{{ ticket.jenkinsBuildStatus || '—' }}）
+              <a v-if="ticket.jenkinsBuildUrl" :href="ticket.jenkinsBuildUrl" target="_blank" class="ext-link">查看队列</a>
+            </div>
+            <div class="kv">测试结论：{{ ticket.testResult || '—' }} · {{ ticket.testSummary || '—' }}</div>
+          </div>
+
+          <div class="stage-card">
+            <div class="stage-card-head">
+              <strong>③ 验收</strong>
+              <el-tag size="small" effect="plain">{{ ticket.autoAcceptanceEnabled ? '已启用 AI 核查' : '手工模式' }}</el-tag>
+            </div>
+            <div class="kv">负责人 / 结论：{{ ticket.acceptanceOwner || '—' }} / {{ ticket.acceptanceResult || '—' }}</div>
+            <div class="kv">验收说明：{{ ticket.acceptanceSummary || '—' }}</div>
+            <div class="kv" v-if="ticket.acceptanceConversationId">
+              <el-button link type="primary" size="small" @click="openConversation(ticket.acceptanceAgentId, ticket.acceptanceConversationId)">查看 AI 验收核查对话</el-button>
+            </div>
+            <el-button
+              v-if="canOperate && ticket.status === 'PENDING_ACCEPTANCE'"
+              size="small"
+              plain
+              :loading="aiTriggering"
+              style="margin-top: 6px"
+              @click="triggerAi('ACCEPTANCE', 'AI 验收核查')"
+            >
+              启动 AI 验收核查
+            </el-button>
+          </div>
+
+          <div class="stage-card">
+            <div class="stage-card-head">
+              <strong>④ 上线</strong>
+              <el-tag size="small" effect="plain">{{ ticket.autoReleaseCheckEnabled ? '已启用 AI 复查' : '手工模式' }}</el-tag>
+            </div>
+            <div class="kv">负责人 / 版本：{{ ticket.releaseOwner || '—' }} / {{ ticket.releaseVersion || '—' }}</div>
+            <div class="kv">上线时间：{{ localTime(ticket.releasedAt) }}</div>
+            <div class="kv">上线说明：{{ ticket.releaseSummary || '—' }}</div>
+            <div class="kv" v-if="ticket.releaseCheckConversationId">
+              <el-button link type="primary" size="small" @click="openConversation(ticket.releaseCheckAgentId, ticket.releaseCheckConversationId)">查看上线后 AI 复查对话</el-button>
+            </div>
+            <el-button
+              v-if="canOperate && ticket.status === 'RELEASED'"
+              size="small"
+              plain
+              :loading="aiTriggering"
+              style="margin-top: 6px"
+              @click="triggerAi('POST_RELEASE_CHECK', '上线后 AI 生产复查')"
+            >
+              发起上线后 AI 复查
+            </el-button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 流转时间线 -->
+      <section class="card-section">
+        <h4>流转记录（{{ ticket.logs.length }}）</h4>
+        <el-timeline v-if="ticket.logs.length">
+          <el-timeline-item v-for="log in ticket.logs" :key="log.id" :timestamp="localTime(log.createdAt)" placement="top">
+            <div class="log-line">
+              <strong>{{ TICKET_LOG_LABELS[log.actionType] || log.actionType }}</strong>
+              <span class="muted">· {{ log.operatorUserName }}</span>
+              <span v-if="log.fromStatus || log.toStatus" class="muted">（{{ log.fromStatus || '无' }} → {{ log.toStatus || '无' }}）</span>
+            </div>
+            <div v-if="log.note" class="log-note">{{ log.note }}</div>
+          </el-timeline-item>
+        </el-timeline>
+        <el-empty v-else description="暂无流转记录" :image-size="48" />
+      </section>
+    </div>
+  </el-drawer>
+</template>
+
+<style scoped>
+.drawer-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ticket-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; color: #0f766e; }
+.title-text { font-weight: 600; color: #0f172a; }
+.drawer-body { display: grid; gap: 14px; }
+.action-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; background: #f8fafc; border-radius: 8px; }
+.action-group { display: flex; gap: 6px; flex-wrap: wrap; }
+.action-group .el-button + .el-button { margin-left: 0; }
+.card-section { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px; background: #fff; }
+.card-section h4 { margin: 0 0 10px; font-size: 14px; color: #0f172a; }
+.section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.section-head h4 { margin: 0; }
+.meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; font-size: 13px; color: #334155; }
+.meta-grid .span-2 { grid-column: 1 / -1; }
+.suspect { color: #b45309; }
+.owner-edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.k { color: #64748b; font-weight: 500; }
+.text-blocks { display: grid; gap: 10px; font-size: 13px; }
+.pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; color: #1e293b; background: #f8fafc; padding: 8px 10px; border-radius: 6px; line-height: 1.55; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.stage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.stage-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; background: #f8fafc; font-size: 12px; color: #334155; }
+.stage-card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.kv { margin-top: 4px; line-height: 1.5; word-break: break-word; }
+.ext-link { color: #0f766e; margin-left: 6px; text-decoration: none; }
+.ext-link:hover { text-decoration: underline; }
+.log-line { font-size: 13px; color: #0f172a; }
+.log-note { margin-top: 3px; font-size: 12px; color: #475569; white-space: pre-wrap; }
+.muted { color: #64748b; font-size: 12px; margin-left: 4px; }
+</style>

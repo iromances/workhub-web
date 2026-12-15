@@ -10,6 +10,7 @@ export const menuItems: MenuItem[] = [
     children: [
       { key: 'demands-list', label: '需求清单', path: '/demands/list', permission: 'intake:record:view' },
       { key: 'demands-board', label: '需求看板', path: '/demands/board', permission: 'intake:record:view' },
+      { key: 'demands-tickets', label: '工单中心', path: '/demands/tickets', permission: 'demand:ticket:view' },
     ],
   },
   {

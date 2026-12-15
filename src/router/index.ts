@@ -68,9 +68,7 @@ const router = createRouter({
         },
         {
           path: 'agent-issues',
-          name: 'agent-issue-center',
-          component: () => import('@/views/agent/AgentIssueCenterView.vue'),
-          meta: { title: '工单中心', activeMenu: '/agent-issues', permission: 'agent:view' },
+          redirect: '/demands/tickets',
         },
         {
           path: 'projects',
@@ -214,6 +212,12 @@ const router = createRouter({
           name: 'demands-board',
           component: () => import('@/views/intake/IntakeBoardView.vue'),
           meta: { title: '需求看板', activeMenu: '/demands/board', permission: 'intake:record:view' },
+        },
+        {
+          path: 'demands/tickets',
+          name: 'demands-tickets',
+          component: () => import('@/views/intake/IterationTicketListView.vue'),
+          meta: { title: '工单中心', activeMenu: '/demands/tickets', permission: 'demand:ticket:view' },
         },
         {
           path: 'work-items',

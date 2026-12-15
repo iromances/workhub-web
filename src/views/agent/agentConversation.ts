@@ -20,7 +20,10 @@ export function conversationOf(detail: AgentConversationDetail): AgentConversati
   }
 }
 
-const sourceLabels: Record<AgentConversationSource, string> = { USER: '对话', SCHEDULE: '定时', INTAKE_DEV: '需求开发', ISSUE_FIX: '问题修复' }
+const sourceLabels: Record<AgentConversationSource, string> = {
+  USER: '对话', SCHEDULE: '定时', INTAKE_DEV: '需求开发', ISSUE_FIX: '问题修复',
+  TICKET_DEV: '工单开发', TICKET_ACCEPT: '工单验收', TICKET_VERIFY: '上线复查',
+}
 
 /** 会话来源文案；系统发起的会话（定时、需求开发、问题修复）在列表与标题上标出来源。 */
 export function conversationSourceLabel(source: AgentConversationSource | null | undefined): string {

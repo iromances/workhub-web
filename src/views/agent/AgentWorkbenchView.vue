@@ -87,7 +87,7 @@ onDeactivated(() => { active = false })
 <template>
   <div class="agent-workbench">
     <section class="page-card agent-card">
-      <div class="page-header"><div><h2>数字员工</h2></div><div class="header-actions"><el-button @click="router.push('/agent-issues')">工单中心</el-button><el-button @click="initialize">刷新</el-button><el-button type="primary" @click="configure(null)">创建 Agent</el-button></div></div>
+      <div class="page-header"><div><h2>数字员工</h2></div><div class="header-actions"><el-button @click="initialize">刷新</el-button><el-button type="primary" @click="configure(null)">创建 Agent</el-button></div></div>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="feedback" />
       <el-table v-loading="loading" :data="agents" row-key="id" @row-click="enterWorkspace">
         <el-table-column label="Agent" min-width="190"><template #default="{ row }"><strong>{{ row.configuration.name }}</strong><div class="muted line-clamp">{{ row.configuration.description }}</div></template></el-table-column>
