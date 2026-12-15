@@ -24,6 +24,16 @@ import type { McpCapabilityGroupSummary, McpRolePolicySaveRequest } from '@/type
 import type { SysPermission, SysRole, SysRoleSaveRequest } from '@/types/system'
 import type { ProjectGroup } from '@/types/work-item'
 
+import {
+  buildRolePolicyToolSelection,
+  getGroupSelectionState,
+  resolveInitialSelectedTools,
+  selectAllReadOnlyTools,
+  toggleGroupTools,
+  toggleSingleTool,
+  visibleExternalTools,
+} from './mcpRolePolicyTools'
+
 const authStore = useAuthStore()
 const loading = ref(false)
 const submitting = ref(false)
@@ -41,6 +51,7 @@ const permissionEditingRole = ref<SysRole | null>(null)
 const mcpPolicyEditingRole = ref<SysRole | null>(null)
 const permissionTreeRef = ref<InstanceType<typeof ElTree>>()
 const checkedPermissionCodes = ref<string[]>([])
+const selectedMcpTools = ref<string[]>([])
 const mcpPolicyForm = reactive<McpRolePolicySaveRequest>({
   enabled: false,
   capabilityGroups: [],
@@ -78,6 +89,36 @@ const canAssignMcpPolicy = computed(() =>
   authStore.hasAnyPermission(['system:role:assign-permission', 'system:role:manage', 'ops:mcp-governance:manage', 'ops:mcp-resource:manage']),
 )
 const externalCapabilityGroups = computed(() => mcpCapabilities.value.filter((g) => !g.internalAgentOnly))
+const selectedMcpToolSet = computed(() => new Set(selectedMcpTools.value))
+const totalExternalToolCount = computed(() =>
+  externalCapabilityGroups.value.reduce((sum, group) => sum + visibleExternalTools(group).length, 0),
+)
+
+function handleToggleCapabilityGroup(groupCode: string, checked: string | number | boolean) {
+  selectedMcpTools.value = toggleGroupTools(
+    externalCapabilityGroups.value,
+    groupCode,
+    selectedMcpTools.value,
+    Boolean(checked),
+  )
+}
+
+function handleToggleSingleMcpTool(toolName: string, checked: string | number | boolean) {
+  selectedMcpTools.value = toggleSingleTool(
+    externalCapabilityGroups.value,
+    selectedMcpTools.value,
+    toolName,
+    Boolean(checked),
+  )
+}
+
+function handleSelectAllReadOnlyMcpTools() {
+  selectedMcpTools.value = selectAllReadOnlyTools(externalCapabilityGroups.value)
+}
+
+function handleClearAllMcpTools() {
+  selectedMcpTools.value = []
+}
 
 async function loadRoles() {
   loading.value = true
@@ -211,6 +252,7 @@ async function openMcpPolicy(row: SysRole) {
     mcpPolicyForm.capabilityGroups = [...(policy.capabilityGroups || [])]
     mcpPolicyForm.allowedToolsOverride = [...(policy.allowedToolsOverride || [])]
     mcpPolicyForm.deniedTools = [...(policy.deniedTools || [])]
+    selectedMcpTools.value = resolveInitialSelectedTools(caps, policy)
     mcpPolicyForm.businessLineScope = policy.businessLineScope || 'MEMBER_ONLY'
     mcpPolicyForm.businessLineCodes = [...(policy.businessLineCodes || [])]
     mcpPolicyForm.allowProdEnv = policy.allowProdEnv
@@ -233,17 +275,18 @@ async function submitMcpPolicy() {
     ElMessage.warning('业务线范围为「指定业务线」时，请至少选择一条业务线')
     return
   }
+  const serializedTools = buildRolePolicyToolSelection(externalCapabilityGroups.value, selectedMcpTools.value)
   mcpPolicySubmitting.value = true
   try {
     await saveMcpRolePolicy(mcpPolicyEditingRole.value.id, {
       enabled: mcpPolicyForm.enabled,
-      capabilityGroups: [...mcpPolicyForm.capabilityGroups],
-      allowedToolsOverride: [...(mcpPolicyForm.allowedToolsOverride || [])],
-      deniedTools: [...(mcpPolicyForm.deniedTools || [])],
+      capabilityGroups: serializedTools.capabilityGroups,
+      allowedToolsOverride: serializedTools.allowedToolsOverride,
+      deniedTools: serializedTools.deniedTools,
       businessLineScope: mcpPolicyForm.businessLineScope,
       businessLineCodes: [...mcpPolicyForm.businessLineCodes],
       allowProdEnv: mcpPolicyForm.allowProdEnv,
-      allowWriteTools: mcpPolicyForm.allowWriteTools,
+      allowWriteTools: serializedTools.allowWriteTools,
       clientTiers: [...mcpPolicyForm.clientTiers],
       remark: mcpPolicyForm.remark?.trim() || undefined,
     })
@@ -380,7 +423,9 @@ onMounted(async () => {
   <el-dialog
     v-model="mcpPolicyDialogVisible"
     :title="`角色 MCP 开放能力授权 · ${mcpPolicyEditingRole?.roleName || ''}`"
-    width="680px"
+    width="860px"
+    top="5vh"
+    class="mcp-policy-dialog"
   >
     <el-form v-loading="mcpPolicyLoading" label-position="top">
       <el-alert
@@ -394,20 +439,77 @@ onMounted(async () => {
         <el-switch v-model="mcpPolicyForm.enabled" active-text="已开通" inactive-text="未开通" />
       </el-form-item>
 
-      <el-form-item label="可用能力分组">
-        <el-checkbox-group v-model="mcpPolicyForm.capabilityGroups" class="mcp-group-grid">
-          <el-checkbox
+      <el-form-item label="可用能力分组与具体 MCP 工具" class="mcp-tools-form-item">
+        <div class="mcp-tools-toolbar">
+          <span class="mcp-tools-summary">
+            已选 <strong>{{ selectedMcpTools.length }}</strong> / {{ totalExternalToolCount }} 个工具
+          </span>
+          <div class="mcp-tools-actions">
+            <el-button link type="primary" size="small" @click="handleSelectAllReadOnlyMcpTools">全选只读工具</el-button>
+            <el-button link type="info" size="small" @click="handleClearAllMcpTools">清空</el-button>
+          </div>
+        </div>
+
+        <div class="mcp-group-list">
+          <div
             v-for="group in externalCapabilityGroups"
             :key="group.code"
-            :label="group.code"
-            :value="group.code"
-            border
-            style="margin-bottom: 8px"
+            class="mcp-group-card"
+            :class="{ 'is-write-group': group.writeGroup }"
           >
-            <span>{{ group.displayName }}</span>
-            <el-tag v-if="group.writeGroup" size="small" type="danger" style="margin-left: 6px">写（全局关闭）</el-tag>
-          </el-checkbox>
-        </el-checkbox-group>
+            <div class="mcp-group-card-head">
+              <div class="mcp-group-card-title">
+                <el-checkbox
+                  :model-value="getGroupSelectionState(group, selectedMcpTools).checked"
+                  :indeterminate="getGroupSelectionState(group, selectedMcpTools).indeterminate"
+                  @change="handleToggleCapabilityGroup(group.code, $event)"
+                >
+                  <span class="mcp-group-name">{{ group.displayName }}</span>
+                </el-checkbox>
+                <el-tag v-if="group.writeGroup" size="small" type="danger" effect="light">写（全局关闭）</el-tag>
+                <span class="mcp-group-desc">{{ group.description }}</span>
+              </div>
+              <span
+                class="mcp-group-count"
+                :class="{ 'is-active': getGroupSelectionState(group, selectedMcpTools).selectedCount > 0 }"
+              >
+                {{ getGroupSelectionState(group, selectedMcpTools).selectedCount }} / {{ getGroupSelectionState(group, selectedMcpTools).totalCount }}
+              </span>
+            </div>
+
+            <div class="mcp-tool-grid">
+              <div
+                v-for="tool in visibleExternalTools(group)"
+                :key="tool.toolName"
+                class="mcp-tool-item"
+                :class="{ 'is-checked': selectedMcpToolSet.has(tool.toolName) }"
+              >
+                <el-checkbox
+                  :model-value="selectedMcpToolSet.has(tool.toolName)"
+                  class="mcp-tool-checkbox"
+                  @change="handleToggleSingleMcpTool(tool.toolName, $event)"
+                >
+                  <div class="mcp-tool-meta">
+                    <div class="mcp-tool-title-row">
+                      <span class="mcp-tool-label">{{ tool.displayName }}</span>
+                      <el-tag
+                        v-if="tool.toolName === 'get_mcp_approval_result'"
+                        size="small"
+                        type="info"
+                        effect="plain"
+                      >
+                        有授权时自动附带
+                      </el-tag>
+                      <el-tag v-else-if="tool.writeOperation" size="small" type="danger" effect="plain">写</el-tag>
+                      <el-tag v-else-if="tool.defaultRiskLevel === 'MEDIUM'" size="small" type="warning" effect="plain">中风险</el-tag>
+                    </div>
+                    <div class="mcp-tool-code">{{ tool.toolName }}</div>
+                  </div>
+                </el-checkbox>
+              </div>
+            </div>
+          </div>
+        </div>
       </el-form-item>
 
       <el-form-item label="业务线数据范围">
@@ -478,5 +580,168 @@ onMounted(async () => {
 .permission-node-code {
   color: #909399;
   font-size: 12px;
+}
+
+.mcp-tools-form-item :deep(.el-form-item__content) {
+  display: block;
+}
+
+.mcp-tools-toolbar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.mcp-tools-summary {
+  font-size: 13px;
+  color: #475569;
+}
+
+.mcp-tools-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mcp-group-list {
+  width: 100%;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+  box-sizing: border-box;
+}
+
+.mcp-group-card {
+  display: block;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.mcp-group-card + .mcp-group-card {
+  margin-top: 10px;
+}
+
+.mcp-group-card.is-write-group {
+  border-color: #fecaca;
+}
+
+.mcp-group-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.mcp-group-card.is-write-group .mcp-group-card-head {
+  background: #fef2f2;
+  border-bottom-color: #fee2e2;
+}
+
+.mcp-group-card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mcp-group-name {
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.mcp-group-desc {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.mcp-group-count {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.mcp-group-count.is-active {
+  color: #2563eb;
+  font-weight: 600;
+}
+
+.mcp-tool-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.mcp-tool-item {
+  border: 1px solid #eef2f7;
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: #ffffff;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.mcp-tool-item.is-checked {
+  border-color: #bfdbfe;
+  background: #f0f7ff;
+}
+
+.mcp-tool-checkbox {
+  width: 100%;
+  height: auto;
+  align-items: flex-start;
+  margin-right: 0;
+}
+
+.mcp-tool-checkbox :deep(.el-checkbox__input) {
+  margin-top: 3px;
+}
+
+.mcp-tool-checkbox :deep(.el-checkbox__label) {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.mcp-tool-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mcp-tool-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mcp-tool-label {
+  font-size: 13px;
+  color: #1e293b;
+  font-weight: 500;
+}
+
+.mcp-tool-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #64748b;
+  word-break: break-all;
+}
+
+@media (max-width: 720px) {
+  .mcp-tool-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
