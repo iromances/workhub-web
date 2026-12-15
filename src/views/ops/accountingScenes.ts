@@ -1,4 +1,4 @@
-import type { AccountingResult } from '@/types/accounting'
+import type { AccountingResult, AccountingRun } from '@/types/accounting'
 
 /** REQ-7f26a063 v1.1：核对批次详情两级展示的归组纯函数（无界面依赖，便于 node:test 覆盖）。 */
 
@@ -10,6 +10,17 @@ export interface AccountingScene {
   checkCount: number
   abnormal: AccountingResult[]
   results: AccountingResult[]
+}
+
+const TRIGGER_NAMES: Record<AccountingRun['triggerType'], string> = {
+  MANUAL: '手动',
+  SCHEDULED: '自动',
+  RETRY: '重试',
+  AGENT: '数字员工',
+}
+
+export function triggerName(trigger: AccountingRun['triggerType']): string {
+  return TRIGGER_NAMES[trigger] ?? trigger
 }
 
 const INTEGRITY = '单据支付一致性'

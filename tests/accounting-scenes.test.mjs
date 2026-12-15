@@ -6,13 +6,20 @@ import ts from 'typescript'
 // accountingScenes.ts 只依赖类型，转译后可直接导入（沿用 agent-report 测试的做法）。
 const sourceUrl = new URL('../src/views/ops/accountingScenes.ts', import.meta.url)
 const source = readFileSync(sourceUrl, 'utf8')
-  .replace("import type { AccountingResult } from '@/types/accounting'", '')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ScriptKind.ESNext ? ts.ModuleKind.ESNext : ts.ModuleKind.ESNext },
 }).outputText
-const { groupScenes, splitRuleCode, splitRuleName, sqlKindName, sqlKindDesc } = await import(
+const { groupScenes, splitRuleCode, splitRuleName, sqlKindName, sqlKindDesc, triggerName } = await import(
   `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
 )
+
+test('批次来源区分数字员工、手动、自动和重试，未知来源保留原值', () => {
+  assert.equal(triggerName('AGENT'), '数字员工')
+  assert.equal(triggerName('MANUAL'), '手动')
+  assert.equal(triggerName('SCHEDULED'), '自动')
+  assert.equal(triggerName('RETRY'), '重试')
+  assert.equal(triggerName('OTHER'), 'OTHER')
+})
 
 const integrity = (familyCode, checkId, familyName, checkName, status, anomalyCount) => ({
   id: Math.random(), runId: 4,

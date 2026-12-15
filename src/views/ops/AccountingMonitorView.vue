@@ -10,6 +10,7 @@ import {
   splitRuleName,
   sqlKindDesc,
   sqlKindName,
+  triggerName,
   type AccountingScene,
 } from './accountingScenes'
 
@@ -809,10 +810,6 @@ function statusName(status?: string) {
     PARTIAL: '部分完成',
     FAILED: '执行失败',
   }[status || ''] || '未执行'
-}
-
-function triggerName(trigger: string) {
-  return { MANUAL: '手动', SCHEDULED: '自动', RETRY: '重试' }[trigger] || trigger
 }
 
 function resultStatusName(status: string) {

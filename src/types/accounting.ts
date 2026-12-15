@@ -40,7 +40,7 @@ export interface AccountingRun {
   businessLineName: string | null
   systemName: string
   displayName: string
-  triggerType: 'MANUAL' | 'SCHEDULED' | 'RETRY'
+  triggerType: 'MANUAL' | 'SCHEDULED' | 'RETRY' | 'AGENT'
   startTime: string | null
   endTime: string | null
   ruleCodes: string | null
