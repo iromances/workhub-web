@@ -1,5 +1,6 @@
 import type { TestDeploymentRequest } from '@/types/test-deployment'
 import type { ApiResponse, PageResponse } from '@/types/http'
+import type { WecomApprovalImport, WecomApprovalPage, WecomApprovalPreview, WecomApprovalQuery } from '@/types/wecom-approval'
 import type { DemandTypeFilter, DevelopmentAnalysisResponse, IntakeAiDevelopment, IntakeBoard, IntakeBoardGroupBy, IntakeBusinessLineUpdateRequest, IntakeClarificationAnalysisResponse, IntakeDashboard, IntakeDetail, IntakeRequirementFolder, IntakeStageActionRequest, IntakeSubmitTestReview, IntakeSummary, IntakeTodo, IntakeTodoCreateRequest, IntakeTodoStatusRequest, IntakeTodoUpdateRequest } from '@/types/work-item'
 
 import http from './http'
@@ -80,6 +81,26 @@ export async function syncIntakeTodoScreenshots(
 
 export async function deleteIntakeTodo(id: number, todoId: number): Promise<void> {
   await http.delete<ApiResponse<void>>(buildIntakeTodoPath(id, todoId))
+}
+
+async function postWecomApproval<T>(operation: 'search' | 'preview' | 'import', body: object) {
+  const { data } = await http.post<ApiResponse<T>>(`/intake/wecom-approvals/${operation}`, body)
+  if (data.code !== 0 || !data.data) {
+    throw new Error(data.message || '企微审批请求未完成，请稍后重试')
+  }
+  return data.data
+}
+
+export function searchWecomApprovals(query: WecomApprovalQuery) {
+  return postWecomApproval<WecomApprovalPage>('search', query)
+}
+
+export function previewWecomApproval(approvalCode: string) {
+  return postWecomApproval<WecomApprovalPreview>('preview', { approvalCode })
+}
+
+export function importWecomApproval(request: WecomApprovalImport) {
+  return postWecomApproval<IntakeDetail>('import', request)
 }
 
 export async function createUploadIntake(formData: FormData): Promise<IntakeDetail> {

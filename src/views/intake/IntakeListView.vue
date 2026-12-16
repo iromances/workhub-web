@@ -4,7 +4,7 @@ import type { TestDeploymentRequest } from '@/types/test-deployment'
 
 import { ArrowLeft, ArrowRight, CircleCheckFilled, CircleCloseFilled, Clock, Close, DocumentCopy, EditPen, Loading, Picture, Plus, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { fetchAgents } from '@/api/agent'
@@ -16,6 +16,7 @@ import {
   confirmSubmitTest,
   createIntakeTodo,
   createUploadIntake,
+  importWecomApproval,
   deleteIntakeAttachment,
   deleteIntake,
   deleteIntakeTodo,
@@ -78,6 +79,8 @@ import {
 } from './intakeTodoForms'
 
 import IntakeProcessInfoDialog from './IntakeProcessInfoDialog.vue'
+import WecomApprovalPicker from './WecomApprovalPicker.vue'
+import { buildWecomImport } from './wecomApproval'
 
 const processInfoDialog = ref<InstanceType<typeof IntakeProcessInfoDialog> | null>(null)
 
@@ -106,6 +109,9 @@ const total = ref(0)
 const detailVisible = ref(false)
 const detailActiveTab = ref('basic')
 const createDialogVisible = ref(false)
+const createSource = ref<'manual' | 'wecom'>('manual')
+const wecomPicker = ref<InstanceType<typeof WecomApprovalPicker> | null>(null)
+const fromWecom = computed(() => createSource.value === 'wecom')
 const selectedDetail = ref<IntakeDetail | null>(null)
 const screenshotFiles = ref<File[]>([])
 const attachmentFiles = ref<File[]>([])
@@ -349,6 +355,12 @@ const isDevelopmentTaskEvaluationDialog = computed(() =>
   stageActionForm.action === 'COMPLETE_EVALUATION' && stageActionRow.value?.requirementType === '研发需求',
 )
 const canCreateRecord = computed(() => authStore.hasPermission('intake:record:create'))
+watch([canCreateRecord, () => authStore.userName], () => {
+  createDialogVisible.value = false
+})
+onDeactivated(() => {
+  if (fromWecom.value) createDialogVisible.value = false
+})
 const canViewDetail = computed(() => authStore.hasPermission('intake:record:detail'))
 const canCopyCollaboration = computed(() => authStore.hasPermission('intake:collaboration:copy'))
 const canOpenZentao = computed(() => authStore.hasPermission('intake:zentao:open'))
@@ -1210,6 +1222,8 @@ function formatDeveloperOption(developer: UserOption) {
 }
 
 function openCreateDialog() {
+  if (submitting.value) return
+  createSource.value = 'manual'
   createForm.senderName = authStore.userName || ''
   createForm.developmentOwnerUserName = ''
   createForm.developmentStandard = 'SDD'
@@ -1382,6 +1396,7 @@ function handleDroppedAttachments(event: DragEvent) {
 }
 
 function handlePastedScreenshots(event: ClipboardEvent) {
+  if (fromWecom.value || submitting.value) return
   const imageFiles = Array.from(event.clipboardData?.items ?? [])
     .filter((item) => item.type.startsWith('image/'))
     .map((item) => item.getAsFile())
@@ -1397,6 +1412,7 @@ function handlePastedScreenshots(event: ClipboardEvent) {
 }
 
 function handleCreateDialogKeydown(event: KeyboardEvent) {
+  if (fromWecom.value || (event.target as HTMLElement)?.closest('.create-source')) return
   if (event.key !== 'Enter' || event.shiftKey) {
     return
   }
@@ -1412,50 +1428,49 @@ function handleCreateDialogKeydown(event: KeyboardEvent) {
 }
 
 async function submitCreate() {
+  if (submitting.value || !canCreateRecord.value || !createDialogVisible.value) return
+  if (!createForm.projectGroup?.trim()) {
+    ElMessage.warning('请选择业务线')
+    return
+  }
+  if (!createForm.developmentOwnerUserName?.trim()) {
+    ElMessage.warning('请选择研发负责人')
+    return
+  }
+  if (!fromWecom.value && !createForm.rawContent.trim() && screenshotFiles.value.length === 0) {
+    ElMessage.warning('请填写需求录入内容或上传需求截图')
+    return
+  }
   submitting.value = true
   try {
-    if (!createForm.projectGroup.trim()) {
-      ElMessage.warning('请选择业务线')
-      return
+    if (fromWecom.value) {
+      await importWecomApproval(buildWecomImport(wecomPicker.value?.preview ?? null, createForm))
+    } else {
+      await createUploadIntake(buildUploadForm())
     }
-    if (!createForm.developmentOwnerUserName.trim()) {
-      ElMessage.warning('请填写研发负责人')
-      return
-    }
-    if (!createForm.rawContent.trim() && screenshotFiles.value.length === 0) {
-      ElMessage.warning('请填写需求录入内容或上传需求截图')
-      return
-    }
-    const formData = new FormData()
-    formData.append('senderName', createForm.senderName)
-    formData.append('developmentOwnerUserName', createForm.developmentOwnerUserName.trim())
-    if (createForm.developmentStandard) {
-      formData.append('developmentStandard', createForm.developmentStandard)
-    }
-    if (createForm.aiAgentId) {
-      formData.append('aiAgentId', createForm.aiAgentId)
-    }
-    formData.append('sourceChannel', createForm.sourceChannel)
-    if (createForm.rawContent) {
-      formData.append('rawContent', createForm.rawContent)
-    }
-    formData.append('projectGroup', createForm.projectGroup.trim())
-    if (screenshotFiles.value.length > 0) {
-      screenshotFiles.value.forEach((file) => formData.append('screenshots', file))
-    }
-    attachmentFiles.value.forEach((file) => formData.append('attachments', file))
-    await createUploadIntake(formData)
     createDialogVisible.value = false
-    ElMessage.success('需求已保存，AI 将在后台识别；识别失败后可重新识别')
+    ElMessage.success(fromWecom.value ? '审批单已导入，AI 将在后台整理' : '需求已保存，AI 将在后台识别；识别失败后可重新识别')
     await loadIntakeRecords()
   } catch (error) {
-    ElMessage.error(resolveErrorMessage(error, '提交待整理记录失败'))
-    console.error(error)
+    ElMessage.error(resolveErrorMessage(error, fromWecom.value ? '企微审批导入失败，请重新预览后重试' : '提交待整理记录失败'))
   } finally {
     submitting.value = false
   }
 }
 
+function buildUploadForm() {
+  const formData = new FormData()
+  formData.append('senderName', createForm.senderName)
+  formData.append('developmentOwnerUserName', createForm.developmentOwnerUserName.trim())
+  if (createForm.developmentStandard) formData.append('developmentStandard', createForm.developmentStandard)
+  if (createForm.aiAgentId) formData.append('aiAgentId', createForm.aiAgentId)
+  formData.append('sourceChannel', createForm.sourceChannel)
+  if (createForm.rawContent) formData.append('rawContent', createForm.rawContent)
+  formData.append('projectGroup', createForm.projectGroup.trim())
+  screenshotFiles.value.forEach((file) => formData.append('screenshots', file))
+  attachmentFiles.value.forEach((file) => formData.append('attachments', file))
+  return formData
+}
 
 async function loadAiDevelopmentFor(id: number) {
   try {
@@ -4122,10 +4137,26 @@ onMounted(loadBaseData)
   <el-dialog
     v-model="createDialogVisible"
     title="需求录入"
-    width="920px"
+    width="min(920px, 96vw)"
+    top="5vh"
+    :show-close="!submitting"
+    :close-on-click-modal="!submitting"
+    :close-on-press-escape="!submitting"
   >
     <div @paste="handlePastedScreenshots" @keydown.enter="handleCreateDialogKeydown">
-      <el-form label-position="top">
+      <div class="create-source">
+        <el-radio-group v-model="createSource" aria-label="需求来源" :disabled="submitting">
+          <el-radio-button value="manual">手工录入</el-radio-button>
+          <el-radio-button value="wecom">企微审批</el-radio-button>
+        </el-radio-group>
+        <span v-if="fromWecom">导入原文与附件，企微审批单保持不变</span>
+      </div>
+      <WecomApprovalPicker
+        v-if="fromWecom && createDialogVisible && canCreateRecord"
+        ref="wecomPicker"
+        :disabled="submitting"
+      />
+      <el-form label-position="top" :disabled="submitting" :class="{ 'wecom-assignment': fromWecom }">
       <el-form-item label="研发负责人" required>
         <el-select
           v-model="createForm.developmentOwnerUserName"
@@ -4159,6 +4190,7 @@ onMounted(loadBaseData)
             :key="item.id"
             :label="formatProjectGroupOption(item)"
             :value="item.businessLineCode"
+            :disabled="fromWecom && item.enabled === false"
           >
             <div class="project-group-option">
               <span class="project-group-option-name">{{ item.groupName }}</span>
@@ -4178,7 +4210,7 @@ onMounted(loadBaseData)
           <el-option v-for="agent in createAgentOptions" :key="agent.id" :label="agent.name" :value="agent.id" />
         </el-select>
       </el-form-item>
-      <el-form-item label="需求录入">
+      <el-form-item v-if="!fromWecom" label="需求录入">
         <el-input
           v-model="createForm.rawContent"
           type="textarea"
@@ -4186,7 +4218,7 @@ onMounted(loadBaseData)
           placeholder="可直接输入需求内容；也可只上传或粘贴需求截图"
         />
       </el-form-item>
-      <el-row :gutter="16" class="upload-panel-row">
+      <el-row v-if="!fromWecom" :gutter="16" class="upload-panel-row">
         <el-col :span="12">
           <el-form-item label="需求截图（可多选）" class="upload-field">
             <label class="upload-dropzone" tabindex="0" @dragover.prevent @drop.prevent="handleDroppedScreenshots" @paste="handlePastedScreenshots">
@@ -4222,8 +4254,13 @@ onMounted(loadBaseData)
     </div>
 
     <template #footer>
-      <el-button @click="createDialogVisible = false">取消</el-button>
-      <el-button type="primary" :loading="submitting" @click="submitCreate">提交</el-button>
+      <el-button :disabled="submitting" @click="createDialogVisible = false">取消</el-button>
+      <el-button
+        type="primary"
+        :loading="submitting"
+        :disabled="fromWecom && (!wecomPicker || !!wecomPicker.blocked)"
+        @click="submitCreate"
+      >{{ fromWecom ? '确认导入' : '提交' }}</el-button>
     </template>
   </el-dialog>
 
@@ -6062,6 +6099,23 @@ onMounted(loadBaseData)
 </template>
 
 <style scoped>
+.create-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+  color: var(--el-text-color-secondary);
+}
+
+@media (min-width: 680px) {
+  .wecom-assignment {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+}
+
 .table-card {
   padding: 24px;
 }
