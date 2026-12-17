@@ -80,7 +80,6 @@ import {
 
 import IntakeProcessInfoDialog from './IntakeProcessInfoDialog.vue'
 import WecomApprovalPicker from './WecomApprovalPicker.vue'
-import { buildWecomImport } from './wecomApproval'
 
 const processInfoDialog = ref<InstanceType<typeof IntakeProcessInfoDialog> | null>(null)
 
@@ -112,6 +111,17 @@ const createDialogVisible = ref(false)
 const createSource = ref<'manual' | 'wecom'>('manual')
 const wecomPicker = ref<InstanceType<typeof WecomApprovalPicker> | null>(null)
 const fromWecom = computed(() => createSource.value === 'wecom')
+const individualWecom = computed(() => fromWecom.value && !!wecomPicker.value?.individual)
+const wecomOwners = computed(() => developmentDeveloperSelectOptions()
+  .map(item => ({ value: item.userName, label: formatDeveloperOption(item) })))
+const wecomGroups = computed(() => projectGroups.value
+  .filter(item => item.enabled !== false && item.businessLineCode)
+  .map(item => ({ value: item.businessLineCode, label: formatProjectGroupOption(item) })))
+const submitCreateLabel = computed(() => {
+  if (!fromWecom.value) return '提交'
+  const picker = wecomPicker.value
+  return picker?.progress || (picker?.count ? `收录（${picker.count}）` : '收录')
+})
 const selectedDetail = ref<IntakeDetail | null>(null)
 const screenshotFiles = ref<File[]>([])
 const attachmentFiles = ref<File[]>([])
@@ -228,6 +238,13 @@ const createForm = reactive({
   rawContent: '',
   projectGroup: '',
   aiAgentId: '',
+})
+
+// 手工草稿可能选过停用业务线，切到企微时不能把它作为批次默认值。
+const createProjectGroup = computed({
+  get: () => fromWecom.value && !wecomGroups.value.some(item => item.value === createForm.projectGroup)
+    ? '' : createForm.projectGroup,
+  set: (value: string) => { createForm.projectGroup = value || '' },
 })
 
 const createAgentOptions = ref<Array<{ id: string; name: string }>>([])
@@ -1429,11 +1446,11 @@ function handleCreateDialogKeydown(event: KeyboardEvent) {
 
 async function submitCreate() {
   if (submitting.value || !canCreateRecord.value || !createDialogVisible.value) return
-  if (!createForm.projectGroup?.trim()) {
+  if (!fromWecom.value && !createForm.projectGroup?.trim()) {
     ElMessage.warning('请选择业务线')
     return
   }
-  if (!createForm.developmentOwnerUserName?.trim()) {
+  if (!fromWecom.value && !createForm.developmentOwnerUserName?.trim()) {
     ElMessage.warning('请选择研发负责人')
     return
   }
@@ -1444,15 +1461,30 @@ async function submitCreate() {
   submitting.value = true
   try {
     if (fromWecom.value) {
-      await importWecomApproval(buildWecomImport(wecomPicker.value?.preview ?? null, createForm))
-    } else {
-      await createUploadIntake(buildUploadForm())
+      const picker = wecomPicker.value
+      if (!picker || picker.blocked) return
+      const actor = authStore.userName
+      const active = () => canCreateRecord.value && authStore.userName === actor &&
+        createDialogVisible.value && fromWecom.value && wecomPicker.value === picker
+      const { success, total } = await picker.collect(
+        { ...createForm, projectGroup: createProjectGroup.value }, importWecomApproval, active,
+      )
+      if (!active()) return
+      if (success === total) {
+        createDialogVisible.value = false
+        ElMessage.success(`已收录 ${success} 张审批单，AI 将在后台整理`)
+      } else {
+        ElMessage.warning(`已收录 ${success}/${total} 张，剩余单据已保留，请核对后重试`)
+      }
+      if (success) await loadIntakeRecords()
+      return
     }
+    await createUploadIntake(buildUploadForm())
     createDialogVisible.value = false
-    ElMessage.success(fromWecom.value ? '审批单已导入，AI 将在后台整理' : '需求已保存，AI 将在后台识别；识别失败后可重新识别')
+    ElMessage.success('需求已保存，AI 将在后台识别；识别失败后可重新识别')
     await loadIntakeRecords()
   } catch (error) {
-    ElMessage.error(resolveErrorMessage(error, fromWecom.value ? '企微审批导入失败，请重新预览后重试' : '提交待整理记录失败'))
+    ElMessage.error(resolveErrorMessage(error, fromWecom.value ? '企微审批收录失败，请重新核对后重试' : '提交待整理记录失败'))
   } finally {
     submitting.value = false
   }
@@ -4137,7 +4169,8 @@ onMounted(loadBaseData)
   <el-dialog
     v-model="createDialogVisible"
     title="需求录入"
-    width="min(920px, 96vw)"
+    :width="fromWecom ? 'min(1000px, 96vw)' : 'min(920px, 96vw)'"
+    :body-class="fromWecom ? 'wecom-create-body' : ''"
     top="5vh"
     :show-close="!submitting"
     :close-on-click-modal="!submitting"
@@ -4149,20 +4182,24 @@ onMounted(loadBaseData)
           <el-radio-button value="manual">手工录入</el-radio-button>
           <el-radio-button value="wecom">企微审批</el-radio-button>
         </el-radio-group>
-        <span v-if="fromWecom">导入原文与附件，企微审批单保持不变</span>
+        <span v-if="fromWecom">收录原文和附件，企微审批单保持不变</span>
       </div>
       <WecomApprovalPicker
         v-if="fromWecom && createDialogVisible && canCreateRecord"
         ref="wecomPicker"
         :disabled="submitting"
+        :owners="wecomOwners"
+        :groups="wecomGroups"
+        :default-owner="createForm.developmentOwnerUserName"
+        :default-group="createProjectGroup"
       />
       <el-form label-position="top" :disabled="submitting" :class="{ 'wecom-assignment': fromWecom }">
-      <el-form-item label="研发负责人" required>
+      <el-form-item :label="individualWecom ? '默认研发负责人' : '研发负责人'" :required="!individualWecom">
         <el-select
           v-model="createForm.developmentOwnerUserName"
           filterable
           clearable
-          placeholder="选择研发负责人（仅限账号管理中的活跃账号）"
+          :placeholder="fromWecom ? '选择研发负责人' : '选择研发负责人（仅限账号管理中的活跃账号）'"
           style="width: 100%"
         >
           <el-option
@@ -4178,12 +4215,13 @@ onMounted(loadBaseData)
           </el-option>
         </el-select>
       </el-form-item>
-      <el-form-item label="业务线" required>
+      <el-form-item :label="individualWecom ? '默认业务线' : '业务线'" :required="!individualWecom">
         <el-select
-          v-model="createForm.projectGroup"
+          v-model="createProjectGroup"
+          :clearable="fromWecom"
           filterable
           style="width: 100%"
-          placeholder="请选择业务线，AI 研发任务会优先使用该业务线匹配项目和 GitLab 仓库"
+          :placeholder="fromWecom ? '选择业务线' : '请选择业务线，AI 研发任务会优先使用该业务线匹配项目和 GitLab 仓库'"
         >
           <el-option
             v-for="item in projectGroups"
@@ -4206,7 +4244,8 @@ onMounted(loadBaseData)
         </el-select>
       </el-form-item>
       <el-form-item label="开发数字员工">
-        <el-select v-model="createForm.aiAgentId" clearable filterable placeholder="设计完成后由该数字员工执行 AI 开发；不选则用系统默认" style="width: 100%">
+        <el-select v-model="createForm.aiAgentId" clearable filterable
+                   :placeholder="fromWecom ? '使用系统默认' : '设计完成后由该数字员工执行 AI 开发；不选则用系统默认'" style="width: 100%">
           <el-option v-for="agent in createAgentOptions" :key="agent.id" :label="agent.name" :value="agent.id" />
         </el-select>
       </el-form-item>
@@ -4258,9 +4297,9 @@ onMounted(loadBaseData)
       <el-button
         type="primary"
         :loading="submitting"
-        :disabled="fromWecom && (!wecomPicker || !!wecomPicker.blocked)"
+        :disabled="submitting || (fromWecom && (!wecomPicker || wecomPicker.blocked))"
         @click="submitCreate"
-      >{{ fromWecom ? '确认导入' : '提交' }}</el-button>
+      >{{ submitCreateLabel }}</el-button>
     </template>
   </el-dialog>
 
@@ -6099,6 +6138,11 @@ onMounted(loadBaseData)
 </template>
 
 <style scoped>
+:global(.wecom-create-body) {
+  max-height: calc(90vh - 126px);
+  overflow-y: auto;
+}
+
 .create-source {
   display: flex;
   align-items: center;
@@ -6113,6 +6157,15 @@ onMounted(loadBaseData)
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 16px;
+  }
+}
+
+@media (min-width: 950px) {
+  .wecom-assignment {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .wecom-assignment :deep(.el-form-item) {
+    margin-bottom: 4px;
   }
 }
 

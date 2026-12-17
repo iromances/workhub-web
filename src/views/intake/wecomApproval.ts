@@ -1,4 +1,4 @@
-import { ref, shallowRef } from 'vue'
+import { reactive, ref, shallowRef } from 'vue'
 import type {
   WecomApprovalImport, WecomApprovalPage, WecomApprovalPreview,
   WecomApprovalQuery, WecomApprovalSummary, WecomTemplateType,
@@ -22,6 +22,18 @@ function errorMessage(error: unknown) {
   return failure?.response?.data?.message || failure?.message || '暂时无法获取企微审批单，请重试或切换到手工录入'
 }
 
+export type CollectionFilter = 'pending' | 'collected' | 'all'
+
+export interface ApprovalChoice {
+  summary: WecomApprovalSummary
+  projectGroup: string
+  developmentOwnerUserName: string
+  version: number
+  loading: boolean
+  error: string
+  detail: WecomApprovalPreview | null
+}
+
 interface ApprovalReader {
   search: (query: WecomApprovalQuery) => Promise<WecomApprovalPage>
   preview: (code: string) => Promise<WecomApprovalPreview>
@@ -35,7 +47,11 @@ export function useWecomApprovals(reader: ApprovalReader) {
   const pendingCode = ref('')
   const listError = ref('')
   const previewError = ref('')
+  const choices = reactive(new Map<string, ApprovalChoice>())
+  const progress = ref('')
   const seenCursors = new Set<string>()
+  // 同一次查询中，迟到的预览或翻页响应不能让已收录的单据再次可选。
+  const collectedCodes = new Set<string>()
   let query: WecomApprovalQuery | undefined
   let listVersion = 0
   let previewVersion = 0
@@ -49,19 +65,23 @@ export function useWecomApprovals(reader: ApprovalReader) {
 
   function reset() {
     clearPreview()
+    choices.clear()
+    progress.value = ''
     listVersion++
     listLoading.value = false
     listError.value = ''
     items.value = []
     nextCursor.value = ''
     seenCursors.clear()
+    collectedCodes.clear()
     query = undefined
   }
 
-  async function search(template: WecomTemplateType | '', dates: Date[] | null) {
+  async function search(template: WecomTemplateType | '', dates: Date[] | null, filter: CollectionFilter = 'pending') {
     reset()
     try {
       query = approvalQuery(template, dates)
+      if (filter !== 'all') query.alreadyImported = filter === 'collected'
     } catch (error) {
       listError.value = errorMessage(error)
       return
@@ -70,20 +90,33 @@ export function useWecomApprovals(reader: ApprovalReader) {
   }
 
   async function loadPage() {
-    if (!query || listLoading.value) return
+    if (!query || listLoading.value || progress.value) return
     const current = ++listVersion
     listLoading.value = true
     listError.value = ''
     try {
-      // 翻页始终复用首屏起止时间，避免时间窗滚动后游标失效。
-      const page = await reader.search({ ...query, cursor: nextCursor.value || undefined })
-      if (current !== listVersion) return
-      const rows = new Map(items.value.map(row => [row.approvalCode, row]))
-      for (const row of page.items) rows.set(row.approvalCode, row)
-      items.value = Array.from(rows.values())
-      const cursor = page.nextCursor
-      nextCursor.value = cursor && !seenCursors.has(cursor) ? cursor : ''
-      if (cursor) seenCursors.add(cursor)
+      // 固定查询时间窗。过滤后可能连续遇到空页，单次续取有上限，剩余页交给「加载更多」。
+      const target = items.value.length + 10
+      for (let pageIndex = 0; pageIndex < 4; pageIndex++) {
+        const page = await reader.search({ ...query, cursor: nextCursor.value || undefined })
+        if (current !== listVersion) return
+        const rows = new Map(items.value.map(row => [row.approvalCode, row]))
+        for (const item of page.items) {
+          if (item.alreadyImported) markCollected(item.approvalCode, false)
+          const row = collectedCodes.has(item.approvalCode) ? { ...item, alreadyImported: true } : item
+          if (query.alreadyImported == null || query.alreadyImported === row.alreadyImported) {
+            rows.set(row.approvalCode, row)
+          } else {
+            rows.delete(row.approvalCode)
+          }
+        }
+        items.value = Array.from(rows.values()).sort((a, b) => b.applyTime - a.applyTime)
+        const cursor = page.nextCursor
+        nextCursor.value = cursor && !seenCursors.has(cursor) ? cursor : ''
+        if (!nextCursor.value) break
+        seenCursors.add(nextCursor.value)
+        if (rows.size >= target) break
+      }
     } catch (error) {
       if (current === listVersion) listError.value = errorMessage(error)
     } finally {
@@ -91,44 +124,137 @@ export function useWecomApprovals(reader: ApprovalReader) {
     }
   }
 
-  async function select(code: string) {
+  function markCollected(code: string, updateList = true) {
+    collectedCodes.add(code)
+    choices.delete(code)
+    if (updateList) {
+      items.value = query?.alreadyImported === false
+        ? items.value.filter(row => row.approvalCode !== code)
+        : items.value.map(row => row.approvalCode === code ? { ...row, alreadyImported: true } : row)
+    }
+    if (preview.value?.summary.approvalCode === code) {
+      preview.value = { ...preview.value, summary: { ...preview.value.summary, alreadyImported: true } }
+    }
+  }
+
+  async function select(code: string, reload = false) {
     clearPreview()
     const approvalCode = code.trim()
     if (!/^\d{1,64}$/.test(approvalCode)) {
       previewError.value = '请输入 1 至 64 位数字审批编号'
       return
     }
+    const choice = choices.get(approvalCode)
+    if (choice?.detail && !reload) {
+      preview.value = choice.detail
+      return
+    }
     const current = previewVersion
     pendingCode.value = approvalCode
+    const version = choice ? ++choice.version : 0
+    const sameChoice = () => choice && choices.get(approvalCode) === choice && choice.version === version
+    if (choice) {
+      choice.detail = null
+      choice.loading = true
+      choice.error = ''
+    }
     try {
       const result = await reader.preview(approvalCode)
-      if (current !== previewVersion) return
       if (result.summary.approvalCode !== approvalCode) {
         throw new Error('返回的审批编号与所选单据不一致，请重新预览')
       }
-      preview.value = result
+      if (current === previewVersion) preview.value = result
+      if (current !== previewVersion && !sameChoice()) return
+      if (result.summary.alreadyImported || collectedCodes.has(approvalCode)) {
+        markCollected(approvalCode)
+      } else if (choice && sameChoice()) {
+        choice.summary = result.summary
+        choice.error = approvalBlockReason(result)
+        if (!choice.error) choice.detail = result
+      }
     } catch (error) {
       if (current === previewVersion) previewError.value = errorMessage(error)
+      if (choice && sameChoice()) choice.error = errorMessage(error)
     } finally {
       if (current === previewVersion) pendingCode.value = ''
+      if (choice && sameChoice()) choice.loading = false
     }
+  }
+
+  function toggle(row: WecomApprovalSummary) {
+    const code = row.approvalCode
+    if (choices.delete(code) || row.alreadyImported || collectedCodes.has(code) || ![1, 2].includes(row.status)) return
+    const shown = preview.value?.summary.approvalCode === code ? preview.value : null
+    if (shown && approvalBlockReason(shown)) return
+    choices.set(code, {
+      summary: shown?.summary ?? row, projectGroup: '', developmentOwnerUserName: '',
+      version: 0, loading: false, error: '', detail: shown,
+    })
+    if (!shown) return select(code)
+  }
+
+  // 按单固定预览和最终归属。整批在首次写入前校验，避免后面的单据缺项时已写入前几张。
+  async function collect(form: Assignment, save: (request: WecomApprovalImport) => Promise<unknown>,
+                         active: () => boolean) {
+    if (listLoading.value) throw new Error('请等待审批单加载完成')
+    if (progress.value || !choices.size) throw new Error('请勾选未收录的审批单')
+    const batch = Array.from(choices.values(), choice => {
+      const code = choice.summary.approvalCode
+      if (!choice.detail || choice.loading) throw new Error(`请先核对审批单 ${code}`)
+      try {
+        return buildWecomImport(choice.detail, {
+          ...form, projectGroup: choice.projectGroup || form.projectGroup,
+          developmentOwnerUserName: choice.developmentOwnerUserName || form.developmentOwnerUserName,
+        })
+      } catch (error) {
+        throw new Error(`${code} · ${errorMessage(error)}`)
+      }
+    })
+    let success = 0
+    const generation = listVersion
+    const valid = () => generation === listVersion && active()
+    try {
+      for (const [index, request] of batch.entries()) {
+        if (!valid()) break
+        progress.value = `收录中 ${index + 1}/${batch.length}`
+        try {
+          await save(request)
+          success++
+          if (valid()) markCollected(request.approvalCode)
+        } catch (error) {
+          if (!valid()) break
+          const choice = choices.get(request.approvalCode)!
+          choice.detail = null
+          const failure = error as { code?: string; response?: { status?: number } }
+          choice.error = ['ECONNABORTED', 'ETIMEDOUT', 'ERR_NETWORK'].includes(failure?.code || '')
+            ? '暂时无法确认收录结果，请重新核对后再试'
+            : errorMessage(error)
+          if (preview.value?.summary.approvalCode === request.approvalCode) clearPreview()
+          const status = failure?.response?.status
+          if (status === 401 || status === 403) break
+        }
+      }
+    } finally {
+      if (generation === listVersion) progress.value = ''
+    }
+    return { success, total: batch.length }
   }
 
   return {
     items, preview, nextCursor, listLoading, pendingCode, listError, previewError,
-    reset, clearPreview, search, loadPage, select,
+    reset, clearPreview, search, loadPage, select, choices, toggle, collect, progress,
   }
 }
 
 export function approvalBlockReason(preview: WecomApprovalPreview | null) {
   if (!preview) return '请先选择一张企微审批单'
-  if (preview.summary.alreadyImported) return '该审批单已录入，请勿重复导入'
-  if (![1, 2].includes(preview.summary.status)) return '仅可导入审批中或已通过的单据'
+  if (preview.summary.alreadyImported) return '该审批单已收录，请勿重复收录'
+  if (![1, 2].includes(preview.summary.status)) return '仅可收录审批中或已通过的单据'
   if (!preview.fingerprint?.trim()) return '审批单版本缺失，请重新预览'
   return ''
 }
 
-interface Assignment {
+export interface Assignment {
   projectGroup: string
   developmentOwnerUserName: string
   developmentStandard: string

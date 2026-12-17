@@ -2,6 +2,7 @@ export type WecomTemplateType = 'DEVELOPMENT' | 'OPERATIONS'
 
 export interface WecomApprovalQuery {
   templateType?: WecomTemplateType
+  alreadyImported?: boolean
   startTime: number
   endTime: number
   cursor?: string
