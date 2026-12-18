@@ -29,6 +29,7 @@ export async function fetchIntegrationSystem(id: number): Promise<IntegrationSys
 
 export async function fetchIntegrationSystemConfig(id: number): Promise<IntegrationSystemConfig> {
   const response = await http.get<ApiResponse<IntegrationSystemConfig>>(`/system/integrations/${id}/config`)
+  if (response.data.code !== 0) throw new Error(response.data.message || '加载连接配置失败')
   return response.data.data
 }
 
@@ -37,6 +38,7 @@ export async function saveIntegrationSystemConfig(
   request: IntegrationSystemConfigSaveRequest,
 ): Promise<IntegrationSystemConfig> {
   const response = await http.put<ApiResponse<IntegrationSystemConfig>>(`/system/integrations/${id}/config`, request)
+  if (response.data.code !== 0) throw new Error(response.data.message || '保存连接配置失败')
   return response.data.data
 }
 
