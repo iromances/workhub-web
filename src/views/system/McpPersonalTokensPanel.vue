@@ -6,7 +6,7 @@ import { createMyMcpPersonalToken, fetchMyMcpPersonalTokens, revokeMyMcpPersonal
 import { useAuthStore } from '@/stores/auth'
 import type { McpPersonalToken, McpPersonalTokenContext, McpPersonalTokenCreateResponse } from '@/types/mcp'
 
-import { creationBlockedReason, preferredClientTier, zcodePersonalTokenTemplate } from './mcpPersonalToken'
+import { creationBlockedReason, preferredClientTier } from './mcpPersonalToken'
 
 const props = defineProps<{ context: McpPersonalTokenContext }>()
 const emit = defineEmits<{ refresh: [] }>()
@@ -18,7 +18,6 @@ const clientTier = ref(preferredClientTier(props.context.clientTiers))
 const tokens = ref<McpPersonalToken[]>([])
 const created = ref<McpPersonalTokenCreateResponse | null>(null)
 const tokenText = ref<HTMLElement>()
-const templateText = ref<HTMLElement>()
 const pendingRevoke = ref<McpPersonalToken | null>(null)
 const loading = ref(false)
 const creating = ref(false)
@@ -26,7 +25,6 @@ const revoking = ref(false)
 const listError = ref(false)
 const busy = computed(() => loading.value || creating.value || revoking.value)
 const blockedReason = computed(() => creationBlockedReason(props.context))
-const template = computed(() => zcodePersonalTokenTemplate(props.context.mcpEndpoint))
 
 watch(() => props.context.clientTiers, (tiers) => {
   if (!tiers.includes(clientTier.value)) clientTier.value = preferredClientTier(tiers)
@@ -230,15 +228,6 @@ async function copy(element: HTMLElement | undefined, success: string) {
       </el-table-column>
     </el-table>
 
-    <div class="line">
-      <strong>ZCode 配置模板</strong>
-      <el-button link type="primary" @click="copy(templateText, '配置模板已复制')">复制模板</el-button>
-    </div>
-    <p>在 ZCode 的「设置 → MCP 服务器 → 新建 → JSON」中选择用户作用域，粘贴模板，将 <code>&lt;个人令牌&gt;</code> 替换为自己的令牌后保存。请勿提交到项目仓库。</p>
-    <el-alert v-if="context.mcpEndpoint.startsWith('http://')" type="warning" :closable="false" show-icon
-      title="当前地址使用 HTTP，传输中的令牌未加密。建议联系管理员配置 HTTPS。" />
-    <pre ref="templateText">{{ template }}</pre>
-
     <el-dialog
       v-if="pendingRevoke"
       :model-value="true"
@@ -299,22 +288,5 @@ async function copy(element: HTMLElement | undefined, success: string) {
 code {
   overflow-wrap: anywhere;
   user-select: all;
-}
-
-p, pre {
-  margin: 0;
-  line-height: 1.55;
-}
-
-p {
-  color: var(--el-text-color-regular);
-}
-
-pre {
-  padding: 12px 16px;
-  overflow: auto;
-  border-radius: 6px;
-  font-size: 13px;
-  background: var(--el-fill-color-light);
 }
 </style>

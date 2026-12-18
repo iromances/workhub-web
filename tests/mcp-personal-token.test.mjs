@@ -3,9 +3,7 @@ import test from 'node:test'
 import { ref } from 'vue'
 
 import { useMcpSession } from '../src/stores/mcpSession.ts'
-import {
-  creationBlockedReason, preferredClientTier, zcodePersonalTokenTemplate,
-} from '../src/views/system/mcpPersonalToken.ts'
+import { creationBlockedReason, preferredClientTier } from '../src/views/system/mcpPersonalToken.ts'
 
 const context = {
   externalMcpEnabled: true,
@@ -27,19 +25,6 @@ test('创建需要双开关和至少一个有效等级，已有记录不改变�
   assert.match(creationBlockedReason({ ...context, externalMcpEnabled: false }), /外部 MCP/)
   assert.match(creationBlockedReason({ ...context, patEnabled: false }), /已关闭/)
   assert.match(creationBlockedReason({ ...context, clientTiers: [] }), /授权/)
-})
-
-test('桌面端 ZCode 模板只包含实际地址和令牌占位符', () => {
-  const template = JSON.parse(zcodePersonalTokenTemplate(context.mcpEndpoint))
-  assert.deepEqual(template, {
-    mcpServers: {
-      workhub: {
-        type: 'http',
-        url: context.mcpEndpoint,
-        headers: { Authorization: 'Bearer <个人令牌>' },
-      },
-    },
-  })
 })
 
 test('仅自助账号无需资源查看权限，关闭功能后仍能管理本人历史记录', async () => {
