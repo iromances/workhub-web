@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ElTree } from 'element-plus'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onDeactivated, onMounted, reactive, ref } from 'vue'
 
 import {
   fetchMcpCapabilities,
@@ -33,6 +33,7 @@ import {
   toggleSingleTool,
   visibleExternalTools,
 } from './mcpRolePolicyTools'
+import { canDisplayRolePermissions, changeRolePermission, sameRolePermissions } from './rolePermissions'
 
 const authStore = useAuthStore()
 const loading = ref(false)
@@ -50,7 +51,11 @@ const editingRole = ref<SysRole | null>(null)
 const permissionEditingRole = ref<SysRole | null>(null)
 const mcpPolicyEditingRole = ref<SysRole | null>(null)
 const permissionTreeRef = ref<InstanceType<typeof ElTree>>()
+const originalPermissionCodes = ref<string[]>([])
 const checkedPermissionCodes = ref<string[]>([])
+const permissionLoading = ref(false)
+const permissionSaving = ref(false)
+let permissionRequest = 0
 const selectedMcpTools = ref<string[]>([])
 const mcpPolicyForm = reactive<McpRolePolicySaveRequest>({
   enabled: false,
@@ -79,7 +84,6 @@ const treeProps = {
   children: 'children',
 }
 
-const permissionData = computed(() => permissions.value)
 const canCreate = computed(() => authStore.hasAnyPermission(['system:role:create', 'system:role:manage']))
 const canUpdate = computed(() => authStore.hasAnyPermission(['system:role:update', 'system:role:manage']))
 const canUpdateStatus = computed(() => authStore.hasAnyPermission(['system:role:status', 'system:role:manage']))
@@ -130,10 +134,6 @@ async function loadRoles() {
   } finally {
     loading.value = false
   }
-}
-
-async function loadPermissions() {
-  permissions.value = await fetchSystemPermissions()
 }
 
 function resetForm() {
@@ -208,31 +208,80 @@ async function removeRole(row: SysRole) {
 }
 
 async function openPermissions(row: SysRole) {
+  if (permissionDialogVisible.value || permissionSaving.value) return
+  const request = ++permissionRequest
   permissionEditingRole.value = row
-  await loadPermissions()
-  checkedPermissionCodes.value = await fetchSystemRolePermissions(row.id)
+  permissionLoading.value = true
   permissionDialogVisible.value = true
-  requestAnimationFrame(() => {
-    permissionTreeRef.value?.setCheckedKeys(checkedPermissionCodes.value)
-  })
+  try {
+    const [tree, codes] = await Promise.all([fetchSystemPermissions(), fetchSystemRolePermissions(row.id)])
+    if (request !== permissionRequest) return
+    if (!canDisplayRolePermissions(tree, codes)) {
+      closePermissions()
+      ElMessage.error('权限树与角色授权不匹配，请刷新后重新打开')
+      return
+    }
+    permissions.value = tree
+    originalPermissionCodes.value = codes
+    checkedPermissionCodes.value = [...codes]
+  } catch {
+    if (request !== permissionRequest) return
+    closePermissions()
+    ElMessage.error('加载角色权限失败，请重新打开')
+  } finally {
+    if (request === permissionRequest) permissionLoading.value = false
+  }
+}
+
+function closePermissions() {
+  if (!permissionEditingRole.value) return
+  permissionRequest++
+  permissionDialogVisible.value = false
+  permissionEditingRole.value = null
+  permissionLoading.value = false
+  permissions.value = []
+  originalPermissionCodes.value = []
+  checkedPermissionCodes.value = []
+}
+
+onDeactivated(closePermissions)
+
+function handlePermissionCheck(node: SysPermission, state: { checkedKeys: Array<string | number> }) {
+  const code = node.permissionCode
+  checkedPermissionCodes.value = changeRolePermission(
+    permissions.value, checkedPermissionCodes.value, code, state.checkedKeys.includes(code),
+  )
+  permissionTreeRef.value?.setCheckedKeys(checkedPermissionCodes.value)
 }
 
 async function submitPermissions() {
-  if (!permissionEditingRole.value) {
-    return
-  }
-  submitting.value = true
+  const role = permissionEditingRole.value
+  if (!role || permissionLoading.value || permissionSaving.value || !permissionTreeRef.value) return
+  const request = permissionRequest
+  const selected = [...checkedPermissionCodes.value]
+  permissionSaving.value = true
   try {
-    const checked = permissionTreeRef.value?.getCheckedKeys(false).map(String) || []
-    const halfChecked = permissionTreeRef.value?.getHalfCheckedKeys().map(String) || []
-    await updateSystemRolePermissions(permissionEditingRole.value.id, [...new Set([...checked, ...halfChecked])])
+    // 后端按角色全量替换。提交前复核编辑期间是否已有其他人修改。
+    const latest = await fetchSystemRolePermissions(role.id)
+    if (request !== permissionRequest) return
+    if (!Array.isArray(latest) || !sameRolePermissions(originalPermissionCodes.value, latest)) {
+      ElMessage.warning('该角色的权限已变更，请重新打开后核对')
+      closePermissions()
+      return
+    }
+    const saved = await updateSystemRolePermissions(role.id, selected)
+    if (!Array.isArray(saved) || !sameRolePermissions(selected, saved)) {
+      ElMessage.warning('返回的权限与所选项不一致，请重新打开核对')
+      closePermissions()
+      return
+    }
     ElMessage.success('角色权限已保存')
-    permissionDialogVisible.value = false
-  } catch (error) {
-    ElMessage.error('保存角色权限失败')
-    console.error(error)
+    closePermissions()
+  } catch {
+    ElMessage.error('未能确认保存结果，请重新打开核对角色权限')
+    closePermissions()
   } finally {
-    submitting.value = false
+    permissionSaving.value = false
   }
 }
 
@@ -329,9 +378,7 @@ function permissionTypeTag(type: string) {
   return 'info'
 }
 
-onMounted(async () => {
-  await Promise.all([loadRoles(), loadPermissions()])
-})
+onMounted(loadRoles)
 </script>
 
 <template>
@@ -395,28 +442,49 @@ onMounted(async () => {
     </template>
   </el-dialog>
 
-  <el-dialog v-model="permissionDialogVisible" title="配置权限" width="640px">
-    <el-tree
-      ref="permissionTreeRef"
-      :data="permissionData"
-      :props="treeProps"
-      node-key="permissionCode"
-      show-checkbox
-      default-expand-all
-    >
-      <template #default="{ data }">
-        <span class="permission-node">
-          <span class="permission-node-name">{{ data.permissionName }}</span>
-          <el-tag class="permission-node-type" size="small" :type="permissionTypeTag(data.permissionType)" effect="plain">
-            {{ permissionTypeLabel(data.permissionType) }}
-          </el-tag>
-          <span class="permission-node-code">{{ data.permissionCode }}</span>
-        </span>
-      </template>
-    </el-tree>
+  <el-dialog
+    v-model="permissionDialogVisible"
+    :title="`配置权限 · ${permissionEditingRole?.roleName || ''}`"
+    width="680px"
+    :show-close="!permissionSaving"
+    :close-on-click-modal="false"
+    :close-on-press-escape="!permissionSaving"
+    @close="closePermissions"
+  >
+    <el-skeleton v-if="permissionLoading" animated :rows="5" />
+    <template v-else-if="permissionEditingRole">
+      <el-alert
+        type="info" show-icon :closable="false"
+        title="勾选菜单不会授予下级操作。勾选操作会补选上级菜单，取消菜单会清除其下全部权限。"
+      />
+      <el-tree
+        ref="permissionTreeRef"
+        class="permission-tree"
+        :data="permissions"
+        :props="treeProps"
+        node-key="permissionCode"
+        :default-checked-keys="originalPermissionCodes"
+        check-strictly
+        show-checkbox
+        default-expand-all
+        :inert="permissionSaving"
+        @check="handlePermissionCheck"
+      >
+        <template #default="{ data }">
+          <span class="permission-node">
+            <span class="permission-node-name">{{ data.permissionName }}</span>
+            <el-tag class="permission-node-type" size="small" :type="permissionTypeTag(data.permissionType)" effect="plain">
+              {{ permissionTypeLabel(data.permissionType) }}
+            </el-tag>
+            <span class="permission-node-code">{{ data.permissionCode }}</span>
+          </span>
+        </template>
+      </el-tree>
+    </template>
     <template #footer>
-      <el-button @click="permissionDialogVisible = false">取消</el-button>
-      <el-button type="primary" :loading="submitting" @click="submitPermissions">保存</el-button>
+      <span v-if="!permissionLoading" class="permission-count">已选 {{ checkedPermissionCodes.length }} 项权限</span>
+      <el-button :disabled="permissionSaving" @click="closePermissions">取消</el-button>
+      <el-button type="primary" :disabled="permissionLoading" :loading="permissionSaving" @click="submitPermissions">保存</el-button>
     </template>
   </el-dialog>
 
@@ -565,6 +633,18 @@ onMounted(async () => {
 
 .filter-form {
   margin-top: 16px;
+}
+
+.permission-tree {
+  max-height: 52vh;
+  margin-top: 12px;
+  overflow: auto;
+}
+
+.permission-count {
+  margin-right: 16px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
 }
 
 .permission-node {
