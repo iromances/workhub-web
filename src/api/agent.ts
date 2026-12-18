@@ -2,7 +2,7 @@ import type { AxiosResponse } from 'axios'
 import http from './http'
 import { useAuthStore } from '@/stores/auth'
 import type { ApiResponse, PageResponse } from '@/types/http'
-import type { AgentChatActivity, AgentConfiguration, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView } from '@/types/agent'
+import type { AgentChatActivity, AgentConfiguration, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentOrganization, AgentRelationView, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView, AgentSubordinateRequest } from '@/types/agent'
 
 async function data<T>(call: Promise<AxiosResponse<ApiResponse<T>>>): Promise<T> {
   const response = await call
@@ -16,7 +16,8 @@ export const fetchAgentModelOptions = (agentId: string, forceRefresh = false) =>
   data(http.get<ApiResponse<AgentModelOptions>>(`/agents/${segment(agentId)}/model-options`, {
     params: forceRefresh ? { forceRefresh: true } : undefined,
   }))
-export const fetchAgents = (page: number) => data(http.get<ApiResponse<PageResponse<AgentDefinition>>>('/agents', { params: { page, pageSize: 20 } }))
+/** 员工列表：默认每页 20 条；选人场景可放大到最多 100 条（服务端上限）。 */
+export const fetchAgents = (page: number, pageSize = 20) => data(http.get<ApiResponse<PageResponse<AgentDefinition>>>('/agents', { params: { page, pageSize } }))
 export const fetchAgent = (id: string) => data(http.get<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`))
 /** 保存员工配置；预警企微机器人地址缺省（undefined）保持原值，空串表示清除。 */
 export const saveAgent = (id: string | null, expectedVersion: number | null, configuration: AgentConfiguration, alertWebhook?: string) => id
@@ -30,6 +31,16 @@ export const deleteAgent = (agent: AgentDefinition) =>
 export const fetchAgentSchedule = (agentId: string) => data(http.get<ApiResponse<AgentScheduleView>>(`/agents/${segment(agentId)}/schedule`))
 export const setAgentScheduleEnabled = (agentId: string, request: AgentScheduleUpdateRequest) =>
   data(http.put<ApiResponse<AgentScheduleView>>(`/agents/${segment(agentId)}/schedule`, request))
+
+/** ===== 组织关系（REQ-2f35ccc2）===== */
+/** 员工的上级、下属与近期组织任务；可见性为归属人或 agent:manage（服务端校验）。 */
+export const fetchAgentOrganization = (agentId: string) => data(http.get<ApiResponse<AgentOrganization>>(`/agents/${segment(agentId)}/organization`))
+/** 给员工添加下属：路径员工为上级。 */
+export const addAgentSubordinate = (agentId: string, request: AgentSubordinateRequest) =>
+  data(http.post<ApiResponse<AgentRelationView>>(`/agents/${segment(agentId)}/subordinates`, request))
+/** 解除关系：从上级或下属任一侧都可以发起。 */
+export const removeAgentRelation = (agentId: string, relationId: string) =>
+  data(http.delete<ApiResponse<null>>(`/agents/${segment(agentId)}/organization/${segment(relationId)}`))
 
 /** 轮次详情（过程明细）与停止：轮次属于某个员工，路径带员工标识。 */
 export const fetchAgentRun = (agentId: string, runId: string) => data(http.get<ApiResponse<AgentRunDetail>>(`/agents/${segment(agentId)}/runs/${segment(runId)}`))

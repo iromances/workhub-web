@@ -107,8 +107,11 @@ export interface AgentScheduleUpdateRequest { expectedVersion: number; enabled: 
 
 /** ===== 对话式交互与记忆管理（REQ-5e0a9e11，design §3）===== */
 
-/** 会话来源：人工对话、定时执行、需求 AI 开发、迭代工单开发/验收/复查；系统发起的会话首条消息由平台写入，之后同样可以追问。 */
-export type AgentConversationSource = 'USER' | 'SCHEDULE' | 'COLLAB' | 'INTAKE_DEV' | 'ISSUE_FIX' | 'TICKET_DEV' | 'TICKET_ACCEPT' | 'TICKET_VERIFY'
+/**
+ * 会话来源：人工对话、定时执行、需求 AI 开发、迭代工单开发/验收/复查、上级派发、下属汇报；
+ * 系统发起的会话首条消息由平台写入，之后同样可以追问。
+ */
+export type AgentConversationSource = 'USER' | 'SCHEDULE' | 'COLLAB' | 'INTAKE_DEV' | 'ISSUE_FIX' | 'TICKET_DEV' | 'TICKET_ACCEPT' | 'TICKET_VERIFY' | 'ORG_TASK' | 'ORG_REPORT'
 
 /** 会话的公共字段；version 为乐观锁版本，删除会话时回传。model/reasoningLevel 为 CLI 接入的会话级覆盖值。 */
 export interface AgentConversationInfo {
@@ -208,4 +211,59 @@ export interface AgentChatActivity {
   kind: string
   label: string
   detail: string | null
+}
+
+/** ===== 组织关系（REQ-2f35ccc2）===== */
+
+/** 组织关系视图：agentId、name、enabled 是对方员工；scopes 是这段关系的有效范围。 */
+export interface AgentRelationView {
+  relationId: string
+  agentId: string
+  name: string
+  enabled: boolean
+  /** null 表示不限业务线。 */
+  businessLineCode: string | null
+  scopes: AgentScope[]
+  /** 对方没有限定授权范围，scopes 由启用业务线推出。 */
+  unrestricted: boolean
+  /** false 表示关系限定的业务线已不在对方当前授权范围内，此时 scopes 为空。 */
+  scopeAvailable: boolean
+  duty: string | null
+}
+
+/** 组织任务视图：direction 为 SENT（该员工发出）或 RECEIVED（该员工收到）；runStatus 是关联轮次的原始状态。 */
+export interface AgentOrgTaskView {
+  id: string
+  kind: 'ASSIGN' | 'REPORT'
+  direction: 'SENT' | 'RECEIVED'
+  counterpart: { agentId: string; name: string; enabled: boolean }
+  /** 汇报任务为 null。 */
+  scope: AgentScope | null
+  title: string
+  status: 'OPEN' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED'
+  runStatus: string | null
+  /** due_at 已过且任务未结束。 */
+  overdue: boolean
+  reportBack: boolean
+  createdAt: string
+  finishedAt: string | null
+  /** 结束后的结果摘要（前 500 字）；未结束时为 null。 */
+  resultPreview: string | null
+  conversationId: string | null
+}
+
+/** 员工的组织关系：上级、下属与最近发出或收到的 10 条组织任务。 */
+export interface AgentOrganization {
+  superiors: AgentRelationView[]
+  subordinates: AgentRelationView[]
+  tasks: AgentOrgTaskView[]
+  /** 当前登录人能否添加下属与解除关系。 */
+  editable: boolean
+}
+
+/** 给员工添加下属：路径员工为上级；businessLineCode 为空表示不限业务线；duty 最多 200 字。 */
+export interface AgentSubordinateRequest {
+  agentId: string
+  businessLineCode: string | null
+  duty: string | null
 }
