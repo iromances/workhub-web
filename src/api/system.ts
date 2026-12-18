@@ -7,14 +7,24 @@ import type {
   SysRoleSaveRequest,
   SysUser,
   SysUserCreateResponse,
+  SysUserHistory,
+  SysUserPasswordRequest,
   SysUserSaveRequest,
+  WecomLinkRequest,
+  WecomLinkResult,
 } from '@/types/system'
 
 import http from './http'
 
-export async function fetchSystemUsers(params?: { keyword?: string; status?: string }): Promise<SysUser[]> {
+/** 账号列表分页查询，page 从 1 起 */
+export async function fetchSystemUsers(params?: {
+  keyword?: string
+  status?: string
+  page?: number
+  pageSize?: number
+}): Promise<PageResponse<SysUser>> {
   const response = await http.get<ApiResponse<PageResponse<SysUser>>>('/system/users', { params })
-  return response.data.data.items
+  return response.data.data
 }
 
 export async function createSystemUser(request: SysUserSaveRequest): Promise<SysUserCreateResponse> {
@@ -27,6 +37,10 @@ export async function updateSystemUser(id: number, request: SysUserSaveRequest):
   return response.data.data
 }
 
+export async function updateSystemUserPassword(id: number, request: SysUserPasswordRequest): Promise<void> {
+  await http.post<ApiResponse<void>>(`/system/users/${id}/password`, request)
+}
+
 export async function updateSystemUserStatus(id: number, status: string): Promise<SysUser> {
   const response = await http.post<ApiResponse<SysUser>>(`/system/users/${id}/status`, { status })
   return response.data.data
@@ -35,6 +49,21 @@ export async function updateSystemUserStatus(id: number, status: string): Promis
 export async function resetSystemUserPassword(id: number): Promise<string> {
   const response = await http.post<ApiResponse<{ oneTimePassword: string }>>(`/system/users/${id}/password/reset`)
   return response.data.data.oneTimePassword
+}
+
+/** 账号历史分页：category 取 ALL、LOGIN、PROFILE、STATUS、ROLE、PASSWORD、OTHER */
+export async function fetchSystemUserHistory(
+  id: number,
+  params?: { category?: string; page?: number; pageSize?: number },
+): Promise<PageResponse<SysUserHistory>> {
+  const response = await http.get<ApiResponse<PageResponse<SysUserHistory>>>(`/system/users/${id}/history`, { params })
+  return response.data.data
+}
+
+/** 按手机号或邮箱解析企业微信 userid，只读不写库 */
+export async function resolveWecomUserLink(request: WecomLinkRequest): Promise<WecomLinkResult> {
+  const response = await http.post<ApiResponse<WecomLinkResult>>('/system/users/wecom-link/resolve', request)
+  return response.data.data
 }
 
 export async function fetchSystemUserRoleIds(id: number): Promise<number[]> {
