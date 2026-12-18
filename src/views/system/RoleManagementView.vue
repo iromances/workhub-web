@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { ElTree } from 'element-plus'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onDeactivated, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import {
   fetchMcpCapabilities,
@@ -12,16 +12,13 @@ import { fetchProjectGroups } from '@/api/project'
 import {
   createSystemRole,
   deleteSystemRole,
-  fetchSystemPermissions,
-  fetchSystemRolePermissions,
   fetchSystemRoles,
   updateSystemRole,
-  updateSystemRolePermissions,
   updateSystemRoleStatus,
 } from '@/api/system'
 import { useAuthStore } from '@/stores/auth'
 import type { McpCapabilityGroupSummary, McpRolePolicySaveRequest } from '@/types/mcp'
-import type { SysPermission, SysRole, SysRoleSaveRequest } from '@/types/system'
+import type { SysRole, SysRoleSaveRequest } from '@/types/system'
 import type { ProjectGroup } from '@/types/work-item'
 
 import {
@@ -33,29 +30,20 @@ import {
   toggleSingleTool,
   visibleExternalTools,
 } from './mcpRolePolicyTools'
-import { canDisplayRolePermissions, changeRolePermission, sameRolePermissions } from './rolePermissions'
 
 const authStore = useAuthStore()
+const router = useRouter()
 const loading = ref(false)
 const submitting = ref(false)
 const roleDialogVisible = ref(false)
-const permissionDialogVisible = ref(false)
 const mcpPolicyDialogVisible = ref(false)
 const mcpPolicyLoading = ref(false)
 const mcpPolicySubmitting = ref(false)
 const roles = ref<SysRole[]>([])
-const permissions = ref<SysPermission[]>([])
 const mcpCapabilities = ref<McpCapabilityGroupSummary[]>([])
 const businessLines = ref<ProjectGroup[]>([])
 const editingRole = ref<SysRole | null>(null)
-const permissionEditingRole = ref<SysRole | null>(null)
 const mcpPolicyEditingRole = ref<SysRole | null>(null)
-const permissionTreeRef = ref<InstanceType<typeof ElTree>>()
-const originalPermissionCodes = ref<string[]>([])
-const checkedPermissionCodes = ref<string[]>([])
-const permissionLoading = ref(false)
-const permissionSaving = ref(false)
-let permissionRequest = 0
 const selectedMcpTools = ref<string[]>([])
 const mcpPolicyForm = reactive<McpRolePolicySaveRequest>({
   enabled: false,
@@ -79,16 +67,15 @@ const form = reactive<SysRoleSaveRequest>({
   remark: '',
 })
 
-const treeProps = {
-  label: 'permissionName',
-  children: 'children',
-}
-
 const canCreate = computed(() => authStore.hasAnyPermission(['system:role:create', 'system:role:manage']))
 const canUpdate = computed(() => authStore.hasAnyPermission(['system:role:update', 'system:role:manage']))
 const canUpdateStatus = computed(() => authStore.hasAnyPermission(['system:role:status', 'system:role:manage']))
 const canDelete = computed(() => authStore.hasAnyPermission(['system:role:delete', 'system:role:manage']))
-const canAssignPermission = computed(() => authStore.hasAnyPermission(['system:role:assign-permission', 'system:role:manage']))
+// 「权限」跳到权限管理页：能配置授权但没有该页面权限的账号不显示，避免点开就是 403
+const canAssignPermission = computed(() =>
+  authStore.hasPermission('system:permission:view')
+  && authStore.hasAnyPermission(['system:role:assign-permission', 'system:role:manage']),
+)
 const canAssignMcpPolicy = computed(() =>
   authStore.hasAnyPermission(['system:role:assign-permission', 'system:role:manage', 'ops:mcp-governance:manage', 'ops:mcp-resource:manage']),
 )
@@ -207,82 +194,9 @@ async function removeRole(row: SysRole) {
   }
 }
 
-async function openPermissions(row: SysRole) {
-  if (permissionDialogVisible.value || permissionSaving.value) return
-  const request = ++permissionRequest
-  permissionEditingRole.value = row
-  permissionLoading.value = true
-  permissionDialogVisible.value = true
-  try {
-    const [tree, codes] = await Promise.all([fetchSystemPermissions(), fetchSystemRolePermissions(row.id)])
-    if (request !== permissionRequest) return
-    if (!canDisplayRolePermissions(tree, codes)) {
-      closePermissions()
-      ElMessage.error('权限树与角色授权不匹配，请刷新后重新打开')
-      return
-    }
-    permissions.value = tree
-    originalPermissionCodes.value = codes
-    checkedPermissionCodes.value = [...codes]
-  } catch {
-    if (request !== permissionRequest) return
-    closePermissions()
-    ElMessage.error('加载角色权限失败，请重新打开')
-  } finally {
-    if (request === permissionRequest) permissionLoading.value = false
-  }
-}
-
-function closePermissions() {
-  if (!permissionEditingRole.value) return
-  permissionRequest++
-  permissionDialogVisible.value = false
-  permissionEditingRole.value = null
-  permissionLoading.value = false
-  permissions.value = []
-  originalPermissionCodes.value = []
-  checkedPermissionCodes.value = []
-}
-
-onDeactivated(closePermissions)
-
-function handlePermissionCheck(node: SysPermission, state: { checkedKeys: Array<string | number> }) {
-  const code = node.permissionCode
-  checkedPermissionCodes.value = changeRolePermission(
-    permissions.value, checkedPermissionCodes.value, code, state.checkedKeys.includes(code),
-  )
-  permissionTreeRef.value?.setCheckedKeys(checkedPermissionCodes.value)
-}
-
-async function submitPermissions() {
-  const role = permissionEditingRole.value
-  if (!role || permissionLoading.value || permissionSaving.value || !permissionTreeRef.value) return
-  const request = permissionRequest
-  const selected = [...checkedPermissionCodes.value]
-  permissionSaving.value = true
-  try {
-    // 后端按角色全量替换。提交前复核编辑期间是否已有其他人修改。
-    const latest = await fetchSystemRolePermissions(role.id)
-    if (request !== permissionRequest) return
-    if (!Array.isArray(latest) || !sameRolePermissions(originalPermissionCodes.value, latest)) {
-      ElMessage.warning('该角色的权限已变更，请重新打开后核对')
-      closePermissions()
-      return
-    }
-    const saved = await updateSystemRolePermissions(role.id, selected)
-    if (!Array.isArray(saved) || !sameRolePermissions(selected, saved)) {
-      ElMessage.warning('返回的权限与所选项不一致，请重新打开核对')
-      closePermissions()
-      return
-    }
-    ElMessage.success('角色权限已保存')
-    closePermissions()
-  } catch {
-    ElMessage.error('未能确认保存结果，请重新打开核对角色权限')
-    closePermissions()
-  } finally {
-    permissionSaving.value = false
-  }
+/** 逐角色的权限弹窗已下线：到权限管理页的矩阵里定位该角色的列。 */
+function goToPermissions(row: SysRole) {
+  void router.push({ path: '/system/permissions', query: { role: String(row.id) } })
 }
 
 async function openMcpPolicy(row: SysRole) {
@@ -358,26 +272,6 @@ function normalizeRoleRequest(): SysRoleSaveRequest {
   }
 }
 
-function permissionTypeLabel(type: string) {
-  if (type === 'MENU') {
-    return '菜单'
-  }
-  if (type === 'BUTTON') {
-    return '按钮'
-  }
-  return '接口'
-}
-
-function permissionTypeTag(type: string) {
-  if (type === 'MENU') {
-    return 'success'
-  }
-  if (type === 'BUTTON') {
-    return 'primary'
-  }
-  return 'info'
-}
-
 onMounted(loadRoles)
 </script>
 
@@ -410,7 +304,7 @@ onMounted(loadRoles)
       <el-table-column label="操作" width="320" fixed="right">
         <template #default="{ row }">
           <el-button v-if="canUpdate" link type="primary" @click="openEdit(row)">编辑</el-button>
-          <el-button v-if="canAssignPermission" link type="primary" @click="openPermissions(row)">权限</el-button>
+          <el-button v-if="canAssignPermission" link type="primary" @click="goToPermissions(row)">权限</el-button>
           <el-button v-if="canAssignMcpPolicy" link type="success" @click="openMcpPolicy(row)">MCP 授权</el-button>
           <el-button v-if="canUpdateStatus" link :type="row.enabled ? 'warning' : 'success'" @click="toggleRole(row)">
             {{ row.enabled ? '停用' : '启用' }}
@@ -439,52 +333,6 @@ onMounted(loadRoles)
     <template #footer>
       <el-button @click="roleDialogVisible = false">取消</el-button>
       <el-button type="primary" :loading="submitting" @click="submitRole">保存</el-button>
-    </template>
-  </el-dialog>
-
-  <el-dialog
-    v-model="permissionDialogVisible"
-    :title="`配置权限 · ${permissionEditingRole?.roleName || ''}`"
-    width="680px"
-    :show-close="!permissionSaving"
-    :close-on-click-modal="false"
-    :close-on-press-escape="!permissionSaving"
-    @close="closePermissions"
-  >
-    <el-skeleton v-if="permissionLoading" animated :rows="5" />
-    <template v-else-if="permissionEditingRole">
-      <el-alert
-        type="info" show-icon :closable="false"
-        title="勾选菜单不会授予下级操作。勾选操作会补选上级菜单，取消菜单会清除其下全部权限。"
-      />
-      <el-tree
-        ref="permissionTreeRef"
-        class="permission-tree"
-        :data="permissions"
-        :props="treeProps"
-        node-key="permissionCode"
-        :default-checked-keys="originalPermissionCodes"
-        check-strictly
-        show-checkbox
-        default-expand-all
-        :inert="permissionSaving"
-        @check="handlePermissionCheck"
-      >
-        <template #default="{ data }">
-          <span class="permission-node">
-            <span class="permission-node-name">{{ data.permissionName }}</span>
-            <el-tag class="permission-node-type" size="small" :type="permissionTypeTag(data.permissionType)" effect="plain">
-              {{ permissionTypeLabel(data.permissionType) }}
-            </el-tag>
-            <span class="permission-node-code">{{ data.permissionCode }}</span>
-          </span>
-        </template>
-      </el-tree>
-    </template>
-    <template #footer>
-      <span v-if="!permissionLoading" class="permission-count">已选 {{ checkedPermissionCodes.length }} 项权限</span>
-      <el-button :disabled="permissionSaving" @click="closePermissions">取消</el-button>
-      <el-button type="primary" :disabled="permissionLoading" :loading="permissionSaving" @click="submitPermissions">保存</el-button>
     </template>
   </el-dialog>
 
@@ -633,33 +481,6 @@ onMounted(loadRoles)
 
 .filter-form {
   margin-top: 16px;
-}
-
-.permission-tree {
-  max-height: 52vh;
-  margin-top: 12px;
-  overflow: auto;
-}
-
-.permission-count {
-  margin-right: 16px;
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
-}
-
-.permission-node {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.permission-node-name {
-  min-width: 120px;
-}
-
-.permission-node-code {
-  color: #909399;
-  font-size: 12px;
 }
 
 .mcp-tools-form-item :deep(.el-form-item__content) {

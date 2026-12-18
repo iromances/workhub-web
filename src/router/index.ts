@@ -129,6 +129,12 @@ const router = createRouter({
           meta: { title: '角色管理', activeMenu: '/system/roles', permission: 'system:role:view' },
         },
         {
+          path: 'system/permissions',
+          name: 'system-permissions',
+          component: () => import('@/views/system/PermissionManagementView.vue'),
+          meta: { title: '权限管理', activeMenu: '/system/permissions', permission: 'system:permission:view' },
+        },
+        {
           path: 'system/audits',
           name: 'system-audits',
           component: () => import('@/views/system/AuditLogView.vue'),
@@ -211,7 +217,7 @@ const router = createRouter({
           path: 'demands/board',
           name: 'demands-board',
           component: () => import('@/views/intake/IntakeBoardView.vue'),
-          meta: { title: '需求看板', activeMenu: '/demands/board', permission: 'intake:record:view' },
+          meta: { title: '需求看板', activeMenu: '/demands/board', permission: 'intake:board:view' },
         },
         {
           path: 'demands/tickets',

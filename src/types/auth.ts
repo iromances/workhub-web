@@ -1,3 +1,5 @@
+import type { MenuItem } from '@/types/menu'
+
 export interface LoginRequest {
   username: string
   password: string
@@ -11,6 +13,8 @@ export interface LoginResponse {
   mustChangePassword?: boolean
   roles?: string[]
   permissions?: string[]
+  /** 后端下发的侧边栏菜单树 */
+  menus?: MenuItem[]
 }
 
 export interface UserProfileResponse {
@@ -20,6 +24,7 @@ export interface UserProfileResponse {
   mustChangePassword: boolean
   roles: string[]
   permissions: string[]
+  menus?: MenuItem[]
 }
 
 export interface UpdateProfileRequest {
