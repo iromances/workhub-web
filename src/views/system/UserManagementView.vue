@@ -8,20 +8,34 @@ import {
   fetchSystemUserHistory,
   fetchSystemUserRoleIds,
   fetchSystemUsers,
+  fetchWecomCandidates,
   resetSystemUserPassword,
   resolveWecomUserLink,
+  syncWecomContacts,
   updateSystemUser,
   updateSystemUserPassword,
   updateSystemUserRoles,
   updateSystemUserStatus,
 } from '@/api/system'
 import { useAuthStore } from '@/stores/auth'
-import type { SysRole, SysUser, SysUserHistory, SysUserSaveRequest } from '@/types/system'
+import type {
+  SysRole,
+  SysUser,
+  SysUserHistory,
+  SysUserSaveRequest,
+  WecomCandidate,
+  WecomSyncResult,
+} from '@/types/system'
 import {
+  candidateText,
   copyTextToClipboard,
   formatDateTime,
   passwordChangeError,
   requestMessage,
+  syncActionLabel,
+  syncPreviewTruncated,
+  syncSummary,
+  wecomActiveLabel,
   wecomLinkFailure,
   wecomLinkNotice,
   type LinkNotice,
@@ -61,6 +75,12 @@ const historyCategory = ref('ALL')
 const historyItems = ref<SysUserHistory[]>([])
 const historyTotal = ref(0)
 const wecomSyncing = ref(false)
+const wecomUnlinked = ref(false)
+const candidates = ref<WecomCandidate[]>([])
+const syncDialogVisible = ref(false)
+const syncResult = ref<WecomSyncResult | null>(null)
+const syncLoading = ref(false)
+const syncApplying = ref(false)
 const filters = reactive({
   keyword: '',
   status: '',
@@ -98,6 +118,7 @@ const canUpdate = computed(() => authStore.hasAnyPermission(['system:user:update
 const canUpdateStatus = computed(() => authStore.hasAnyPermission(['system:user:status', 'system:user:manage']))
 const canResetPassword = computed(() => authStore.hasAnyPermission(['system:user:reset-password', 'system:user:manage']))
 const canAssignRole = computed(() => authStore.hasAnyPermission(['system:user:assign-role', 'system:user:manage']))
+const canManage = computed(() => authStore.hasPermission('system:user:manage'))
 
 async function loadUsers() {
   loading.value = true
@@ -105,6 +126,7 @@ async function loadUsers() {
     const page = await fetchSystemUsers({
       keyword: filters.keyword || undefined,
       status: filters.status || undefined,
+      wecomUnlinked: wecomUnlinked.value || undefined,
       page: pagination.page,
       pageSize: pagination.pageSize,
     })
@@ -164,7 +186,61 @@ function openEdit(row: SysUser) {
   form.wecomUserid = row.wecomUserid || ''
   form.avatarUrl = row.avatarUrl || ''
   form.status = row.status
+  candidates.value = []
   userDialogVisible.value = true
+  if (canUpdate.value && !row.wecomUserid) {
+    void loadCandidates(row.id)
+  }
+}
+
+/** 账号还没有关联企微时，看看通讯录里有没有能对上的成员；没有（含重名）就不提示。 */
+async function loadCandidates(id: number) {
+  try {
+    candidates.value = await fetchWecomCandidates(id)
+  } catch (error) {
+    console.error(error)
+  }
+}
+
+function useCandidate(candidate: WecomCandidate) {
+  form.wecomUserid = candidate.userid
+  ElMessage.success(`已填入企业微信用户 ${candidate.userid}，保存后生效`)
+}
+
+/** 先只拿计划给管理员过目：将建号、将停用、建议关联的数量和明细，确认后才真正执行。 */
+async function openSyncPreview() {
+  syncLoading.value = true
+  syncDialogVisible.value = true
+  syncResult.value = null
+  try {
+    syncResult.value = await syncWecomContacts(true)
+  } catch (error) {
+    syncDialogVisible.value = false
+    ElMessage.error(requestMessage(error, '企微通讯录同步失败'))
+    console.error(error)
+  } finally {
+    syncLoading.value = false
+  }
+}
+
+async function applySync() {
+  syncApplying.value = true
+  try {
+    syncResult.value = await syncWecomContacts(false)
+    ElMessage.success('企微通讯录已同步')
+    await loadUsers()
+  } catch (error) {
+    ElMessage.error(requestMessage(error, '企微通讯录同步失败'))
+    console.error(error)
+  } finally {
+    syncApplying.value = false
+  }
+}
+
+function syncTagType(action: string): 'success' | 'warning' | 'danger' | 'info' {
+  if (action === 'CREATE') return 'success'
+  if (action === 'DISABLE' || action === 'WOULD_DISABLE') return 'danger'
+  return action === 'SUGGEST_LINK' ? 'warning' : 'info'
 }
 
 async function submitUser() {
@@ -405,8 +481,12 @@ onMounted(async () => {
         </el-select>
       </el-form-item>
       <el-form-item>
+        <el-checkbox v-model="wecomUnlinked" @change="searchUsers">仅看未关联企微</el-checkbox>
+      </el-form-item>
+      <el-form-item>
         <el-button type="primary" @click="searchUsers">查询</el-button>
         <el-button v-if="canCreate" type="primary" @click="openCreate">新增账号</el-button>
+        <el-button v-if="canManage" :loading="syncLoading" @click="openSyncPreview">同步企微通讯录</el-button>
       </el-form-item>
     </el-form>
 
@@ -418,10 +498,23 @@ onMounted(async () => {
           <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'">{{ row.status === 'ACTIVE' ? '启用' : '停用' }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="角色" min-width="200">
+      <el-table-column label="角色" min-width="170">
         <template #default="{ row }">
           <el-tag v-for="role in row.roleCodes" :key="role" class="role-tag" size="small">{{ role }}</el-tag>
           <span v-if="!row.roleCodes?.length">-</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="部门" min-width="150" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.departmentNames?.length ? row.departmentNames.join('、') : '-' }}</template>
+      </el-table-column>
+      <el-table-column label="职位" width="130" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.position || '-' }}</template>
+      </el-table-column>
+      <el-table-column label="企微" width="84">
+        <template #default="{ row }">
+          <el-tag v-if="row.wecomActive === 'ACTIVE'" size="small" type="success">{{ wecomActiveLabel(row.wecomActive) }}</el-tag>
+          <el-tag v-else-if="row.wecomActive === 'LEFT'" size="small" type="danger">{{ wecomActiveLabel(row.wecomActive) }}</el-tag>
+          <span v-else>-</span>
         </template>
       </el-table-column>
       <el-table-column label="最后登录" width="160">
@@ -487,6 +580,12 @@ onMounted(async () => {
             <el-button :loading="wecomSyncing" @click="syncWecomUserid">同步</el-button>
           </template>
         </el-input>
+        <div v-if="!form.wecomUserid && candidates.length" class="wecom-candidate">
+          <span>通讯录里能对上的企微成员：</span>
+          <el-button v-for="candidate in candidates" :key="candidate.userid" link type="primary" @click="useCandidate(candidate)">
+            {{ candidateText(candidate) }}（使用该成员）
+          </el-button>
+        </div>
       </el-form-item>
       <el-form-item label="状态">
         <el-select v-model="form.status" style="width: 100%">
@@ -498,6 +597,56 @@ onMounted(async () => {
     <template #footer>
       <el-button @click="userDialogVisible = false">取消</el-button>
       <el-button type="primary" :loading="submitting" @click="submitUser">保存</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog
+    v-model="syncDialogVisible"
+    :title="syncResult?.dryRun ? '同步企微通讯录 - 预览' : '同步企微通讯录 - 结果'"
+    width="720px"
+  >
+    <div v-loading="syncLoading || syncApplying" class="sync-body">
+      <template v-if="syncResult">
+        <ul class="sync-summary">
+          <li v-for="line in syncSummary(syncResult)" :key="line">{{ line }}</li>
+        </ul>
+        <el-alert
+          v-for="warning in syncResult.warnings"
+          :key="warning"
+          :title="warning"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="sync-warning"
+        />
+        <el-alert
+          v-if="syncResult.dryRun && !syncResult.created && !syncResult.disabled && !syncResult.suggestedLinks && !syncResult.warnings.length"
+          title="没有任何变化，执行后不会改动账号。"
+          type="info"
+          :closable="false"
+          show-icon
+          class="sync-warning"
+        />
+        <el-table v-if="syncResult.preview.length" :data="syncResult.preview" max-height="360">
+          <el-table-column label="动作" width="170">
+            <template #default="{ row }">
+              <el-tag :type="syncTagType(row.action)" size="small">{{ syncActionLabel(row.action) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="name" label="企微姓名" width="120" show-overflow-tooltip />
+          <el-table-column prop="userid" label="企微 userid" min-width="180" show-overflow-tooltip />
+        </el-table>
+        <p v-if="syncPreviewTruncated(syncResult)" class="sync-truncated">
+          变更较多，明细只列出前 {{ syncResult.preview.length }} 条；数量以上方汇总为准。
+        </p>
+      </template>
+    </div>
+    <template #footer>
+      <template v-if="syncResult?.dryRun">
+        <el-button @click="syncDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="syncApplying" @click="applySync">确认执行</el-button>
+      </template>
+      <el-button v-else @click="syncDialogVisible = false">关闭</el-button>
     </template>
   </el-dialog>
 
@@ -620,6 +769,33 @@ onMounted(async () => {
 
 .password-notice {
   margin-bottom: 12px;
+}
+
+.wecom-candidate {
+  width: 100%;
+  margin-top: 6px;
+  line-height: 1.6;
+}
+
+.sync-body {
+  min-height: 120px;
+}
+
+.sync-summary {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  line-height: 1.8;
+}
+
+.sync-warning {
+  margin-bottom: 10px;
+}
+
+.sync-truncated {
+  margin: 8px 0 0;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .history-filter {

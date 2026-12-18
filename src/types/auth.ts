@@ -13,6 +13,12 @@ export interface LoginResponse {
   permissions?: string[]
 }
 
+/** 企业微信登录回调：企微跳回回调页时带来的凭证和发起登录时下发的 state */
+export interface WecomLoginRequest {
+  code: string
+  state: string
+}
+
 export interface UserProfileResponse {
   userName: string
   displayName: string

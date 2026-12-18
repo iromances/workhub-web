@@ -1,4 +1,4 @@
-import type { WecomLinkResult } from '../../types/system'
+import type { WecomCandidate, WecomLinkResult, WecomSyncResult } from '../../types/system'
 
 /** 后端 LocalDateTime 序列化成带 T 的 ISO 串，页面按 yyyy-MM-dd HH:mm:ss 展示；空值显示 -。 */
 export function formatDateTime(value?: string | null): string {
@@ -87,4 +87,43 @@ export function wecomLinkNotice(link: WecomLinkResult): LinkNotice {
 
 export function wecomLinkFailure(reason: string): LinkNotice {
   return { type: 'warning', text: `企业微信自动关联未完成：${reason}` }
+}
+
+/** 账号关联的企微成员在职状态文案。 */
+export function wecomActiveLabel(active?: string | null): string {
+  if (active === 'ACTIVE') return '在职'
+  if (active === 'LEFT') return '已离开'
+  return '-'
+}
+
+const SYNC_ACTION_LABELS: Record<string, string> = {
+  CREATE: '自动建号',
+  DISABLE: '停用账号',
+  SUGGEST_LINK: '建议关联',
+  MANUAL: '需手工关联',
+  WOULD_DISABLE: '触发保护线，未停用',
+}
+
+export function syncActionLabel(action: string): string {
+  return SYNC_ACTION_LABELS[action] ?? action
+}
+
+/** 同步预览或结果的数量摘要；警示（warnings）由页面单独突出显示，不在这里。 */
+export function syncSummary(result: WecomSyncResult): string[] {
+  const prefix = result.dryRun ? '预览' : '同步完成'
+  return [
+    `${prefix}：部门 ${result.departmentCount} 个，在职成员 ${result.memberCount} 人`,
+    `自动建号 ${result.created} 个，停用账号 ${result.disabled} 个，建议关联 ${result.suggestedLinks} 个`,
+  ]
+}
+
+/** 服务端对明细有条数上限。建号、停用、建议关联的合计比列出的明细还多，说明明细被截断了。 */
+export function syncPreviewTruncated(result: WecomSyncResult): boolean {
+  return result.created + result.disabled + result.suggestedLinks > result.preview.length
+}
+
+/** 候选成员的一行展示：姓名 · 部门 · 职位，空字段不占位。 */
+export function candidateText(candidate: WecomCandidate): string {
+  const parts = [candidate.name, candidate.departmentNames?.join('、'), candidate.position]
+  return parts.filter(Boolean).join(' · ')
 }
