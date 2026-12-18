@@ -1,28 +1,13 @@
 <script setup lang="ts">
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { computed, onMounted, ref } from 'vue'
 
-import {
-  createMyMcpPersonalToken,
-  fetchMcpPluginBundle,
-  fetchMyMcpPersonalTokens,
-  revokeMyMcpPersonalToken,
-} from '@/api/mcp'
-import type { McpPersonalToken, McpPluginBundle } from '@/types/mcp'
+import { fetchMcpPluginBundle } from '@/api/mcp'
+import type { McpPluginBundle } from '@/types/mcp'
 
 const loading = ref(false)
 const bundle = ref<McpPluginBundle | null>(null)
 const activeMarketFile = ref('marketplace.json')
-
-const patLoading = ref(false)
-const patCreating = ref(false)
-const personalTokens = ref<McpPersonalToken[]>([])
-const newPatPlaintext = ref<string | null>(null)
-const patForm = reactive({
-  label: '',
-  expireDays: 30,
-  clientTier: 'INTERNAL_CLIENT',
-})
 
 const marketFileKeys = computed(() => Object.keys(bundle.value?.marketplaceFiles || {}))
 const activeMarketContent = computed(() => bundle.value?.marketplaceFiles?.[activeMarketFile.value] || '')
@@ -31,60 +16,11 @@ async function loadBundle() {
   loading.value = true
   try {
     bundle.value = await fetchMcpPluginBundle()
-    if (bundle.value.patEnabled) {
-      await loadPersonalTokens()
-    }
   } catch (error) {
     ElMessage.error('加载 AI 一键接入与插件包失败')
     console.error(error)
   } finally {
     loading.value = false
-  }
-}
-
-async function loadPersonalTokens() {
-  patLoading.value = true
-  try {
-    personalTokens.value = await fetchMyMcpPersonalTokens()
-  } catch (error) {
-    console.error(error)
-  } finally {
-    patLoading.value = false
-  }
-}
-
-async function createPat() {
-  patCreating.value = true
-  newPatPlaintext.value = null
-  try {
-    const created = await createMyMcpPersonalToken({
-      label: patForm.label.trim() || '我的 MCP 客户端',
-      expireDays: patForm.expireDays,
-      clientTier: patForm.clientTier,
-    })
-    newPatPlaintext.value = created.token
-    patForm.label = ''
-    ElMessage.success('个人令牌已创建，请立即复制保存（仅显示一次）')
-    await loadPersonalTokens()
-  } catch (error) {
-    ElMessage.error('创建个人令牌失败（请确认已开启 PAT 开关且所属角色已获授 MCP 权限）')
-    console.error(error)
-  } finally {
-    patCreating.value = false
-  }
-}
-
-async function revokePat(row: McpPersonalToken) {
-  try {
-    await ElMessageBox.confirm(`确认吊销个人令牌「${row.label}」？`, '吊销令牌', { type: 'warning' })
-    await revokeMyMcpPersonalToken(row.id)
-    ElMessage.success('令牌已吊销')
-    await loadPersonalTokens()
-  } catch (error) {
-    if (error !== 'cancel') {
-      ElMessage.error('吊销令牌失败')
-      console.error(error)
-    }
   }
 }
 
@@ -195,62 +131,6 @@ onMounted(loadBundle)
         <div class="hint">
           仓库已内置完整目录 <code>plugins/workhub-mcp-marketplace/</code>，将以上 <code>.mcp.json</code> 替换为实际地址后推送公司 Git，员工在插件市场添加一次即可一键安装。
         </div>
-      </el-card>
-
-      <el-card v-if="bundle.patEnabled" shadow="never" class="section-gap">
-        <template #header>
-          <div class="card-title">个人访问令牌（PAT 兜底 · 仅用于不支持 OAuth 的脚本或旧版 CLI）</div>
-        </template>
-
-        <el-form inline>
-          <el-form-item label="用途标签">
-            <el-input v-model="patForm.label" placeholder="如：本地调试脚本" />
-          </el-form-item>
-          <el-form-item label="有效期(天)">
-            <el-input-number v-model="patForm.expireDays" :min="1" :max="365" />
-          </el-form-item>
-          <el-form-item label="客户端等级">
-            <el-select v-model="patForm.clientTier" style="width: 150px">
-              <el-option label="内网/本地" value="INTERNAL_CLIENT" />
-              <el-option label="外部云端 AI" value="EXTERNAL_CLOUD_AI" />
-            </el-select>
-          </el-form-item>
-          <el-form-item>
-            <el-button type="primary" :loading="patCreating" @click="createPat">生成个人令牌</el-button>
-          </el-form-item>
-        </el-form>
-
-        <el-alert
-          v-if="newPatPlaintext"
-          type="warning"
-          :closable="false"
-          class="section-gap"
-          title="请立即保存你的个人令牌，关闭或刷新后无法再次查看明文："
-        >
-          <template #default>
-            <code class="mono">{{ newPatPlaintext }}</code>
-            <el-button link type="primary" style="margin-left: 8px" @click="copyText(newPatPlaintext, '个人令牌已复制')">
-              复制令牌
-            </el-button>
-          </template>
-        </el-alert>
-
-        <el-table v-loading="patLoading" :data="personalTokens" size="small">
-          <el-table-column prop="label" label="用途" min-width="140" />
-          <el-table-column prop="tokenPrefix" label="前缀" width="150" />
-          <el-table-column prop="clientTier" label="等级" width="140" />
-          <el-table-column prop="expiresAt" label="过期时间" width="160" />
-          <el-table-column label="状态" width="80">
-            <template #default="{ row }">
-              <el-tag :type="row.active ? 'success' : 'info'" size="small">{{ row.active ? '有效' : '失效' }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="80">
-            <template #default="{ row }">
-              <el-button v-if="row.active" link type="danger" @click="revokePat(row)">吊销</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
       </el-card>
     </template>
   </div>

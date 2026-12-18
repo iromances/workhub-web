@@ -46,6 +46,7 @@ import {
 import McpApprovalPanel from './McpApprovalPanel.vue'
 import McpGovernancePanel from './McpGovernancePanel.vue'
 import McpPluginAccessPanel from './McpPluginAccessPanel.vue'
+import McpPersonalTokenTab from './McpPersonalTokenTab.vue'
 
 const authStore = useAuthStore()
 const loading = ref(false)
@@ -74,7 +75,7 @@ const catalogVisible = ref(false)
 const editingId = ref<number | null>(null)
 const originalReadPaths = ref<string[]>([])
 const editingBastionId = ref<number | null>(null)
-const activeTab = ref<'DATABASE' | 'BASTION' | 'SERVER' | 'AUDIT' | 'ACCESS' | 'GOVERNANCE' | 'APPROVAL'>('DATABASE')
+const activeTab = ref<'DATABASE' | 'BASTION' | 'SERVER' | 'AUDIT' | 'ACCESS' | 'PERSONAL' | 'GOVERNANCE' | 'APPROVAL'>('DATABASE')
 const legacyTokenExpanded = ref<string[]>([])
 const resources = ref<McpResource[]>([])
 const bastions = ref<McpBastion[]>([])
@@ -278,7 +279,7 @@ async function loadActiveTab() {
   }
   access.value = null
   tokenVisible.value = false
-  if (activeTab.value === 'GOVERNANCE' || activeTab.value === 'APPROVAL') {
+  if (activeTab.value === 'GOVERNANCE' || activeTab.value === 'APPROVAL' || activeTab.value === 'PERSONAL') {
     return
   }
   if (activeTab.value === 'AUDIT') {
@@ -1033,7 +1034,7 @@ watch(
 
 <template>
   <div class="page-card mcp-page">
-    <div class="mcp-toolbar">
+    <div v-if="activeTab !== 'PERSONAL'" class="mcp-toolbar">
       <el-form
         v-if="activeTab === 'DATABASE' || activeTab === 'SERVER'"
         inline
@@ -1395,6 +1396,10 @@ watch(
             </div>
           </el-collapse-item>
         </el-collapse>
+      </el-tab-pane>
+
+      <el-tab-pane label="个人访问令牌" name="PERSONAL">
+        <McpPersonalTokenTab v-if="activeTab === 'PERSONAL'" />
       </el-tab-pane>
 
       <el-tab-pane label="开放治理与风控" name="GOVERNANCE">

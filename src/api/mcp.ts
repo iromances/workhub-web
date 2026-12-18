@@ -17,6 +17,7 @@ import type {
   McpOAuthClient,
   McpOAuthSession,
   McpPersonalToken,
+  McpPersonalTokenContext,
   McpPersonalTokenCreateResponse,
   McpPluginBundle,
   McpResource,
@@ -202,9 +203,19 @@ export async function revokeMcpOAuthSession(id: number): Promise<void> {
   await http.post<ApiResponse<void>>(`/mcp/governance/oauth-sessions/${id}/revoke`)
 }
 
+function unwrapPersonalTokenResponse<T>(result: ApiResponse<T>): T {
+  if (result.code !== 0) throw new Error(result.message || '个人访问令牌操作失败')
+  return result.data
+}
+
+export async function fetchMyMcpPersonalTokenContext(): Promise<McpPersonalTokenContext> {
+  const response = await http.get<ApiResponse<McpPersonalTokenContext>>('/mcp/personal-tokens/context')
+  return unwrapPersonalTokenResponse(response.data)
+}
+
 export async function fetchMyMcpPersonalTokens(): Promise<McpPersonalToken[]> {
   const response = await http.get<ApiResponse<McpPersonalToken[]>>('/mcp/personal-tokens')
-  return response.data.data
+  return unwrapPersonalTokenResponse(response.data)
 }
 
 export async function createMyMcpPersonalToken(request: {
@@ -213,11 +224,12 @@ export async function createMyMcpPersonalToken(request: {
   clientTier: string
 }): Promise<McpPersonalTokenCreateResponse> {
   const response = await http.post<ApiResponse<McpPersonalTokenCreateResponse>>('/mcp/personal-tokens', request)
-  return response.data.data
+  return unwrapPersonalTokenResponse(response.data)
 }
 
 export async function revokeMyMcpPersonalToken(id: number): Promise<void> {
-  await http.post<ApiResponse<void>>(`/mcp/personal-tokens/${id}/revoke`)
+  const response = await http.post<ApiResponse<void>>(`/mcp/personal-tokens/${id}/revoke`)
+  unwrapPersonalTokenResponse(response.data)
 }
 
 export async function fetchMcpPluginBundle(): Promise<McpPluginBundle> {

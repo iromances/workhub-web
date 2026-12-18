@@ -113,6 +113,7 @@ function filterMenuItems(items: MenuItem[]): MenuItem[] {
         const children = filterMenuItems(item.children)
         return children.length ? { ...item, children } : null
       }
+      if (item.key === 'system-mcp-resources') return authStore.mcp.canEnter ? item : null
       return authStore.hasPermission(item.permission) ? item : null
     })
     .filter((item): item is MenuItem => Boolean(item))
@@ -314,7 +315,11 @@ async function copyTextToClipboard(text: string) {
 }
 
 watch(activeMenu, rememberActiveMenu, { immediate: true })
-onMounted(loadNotifications)
+onMounted(() => {
+  void loadNotifications()
+  const mcp = authStore.mcp
+  if (!mcp.canViewResources && !mcp.context && !mcp.failed) void mcp.refresh()
+})
 </script>
 
 <template>

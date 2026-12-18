@@ -338,6 +338,14 @@ export interface McpOAuthSession {
   active: boolean
 }
 
+export interface McpPersonalTokenContext {
+  clientTiers: string[]
+  hasTokens: boolean
+  externalMcpEnabled: boolean
+  patEnabled: boolean
+  mcpEndpoint: string
+}
+
 export interface McpPersonalToken {
   id: number
   userName: string

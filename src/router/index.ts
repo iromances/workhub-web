@@ -149,8 +149,8 @@ const router = createRouter({
         {
           path: 'system/mcp-resources',
           name: 'system-mcp-resources',
-          component: () => import('@/views/system/McpResourceView.vue'),
-          meta: { title: 'MCP', activeMenu: '/system/mcp-resources', permission: 'ops:mcp-resource:view' },
+          component: () => import('@/views/system/McpView.vue'),
+          meta: { title: 'MCP', activeMenu: '/system/mcp-resources' },
         },
         {
           path: 'system/function-call',
@@ -250,8 +250,16 @@ router.beforeEach(async (to) => {
   if (!authStore.profileLoaded) {
     await authStore.loadProfile()
   }
+  if (to.name === 'system-mcp-resources') {
+    const mcp = authStore.mcp
+    if (mcp.canViewResources) return true
+    await mcp.refresh()
+    // 状态不可用时仅显示自助重试入口，绝不以资源管理页兜底。
+    return mcp.canEnter || mcp.failed ? true : '/403'
+  }
   const permission = to.meta.permission as string | undefined
   if (!authStore.hasPermission(permission)) {
+    if (to.name === 'dashboard') return { name: 'system-mcp-resources' }
     return '/403'
   }
   return true

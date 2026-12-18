@@ -2,7 +2,9 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
 import { fetchCurrentUser, login, updateProfile as updateProfileApi, uploadProfileAvatar } from '@/api/auth'
+import { fetchMyMcpPersonalTokenContext } from '@/api/mcp'
 import type { LoginRequest, UpdateProfileRequest, UserProfileResponse } from '@/types/auth'
+import { useMcpSession } from './mcpSession'
 
 const TOKEN_KEY = 'workhub_token'
 const USER_NAME_KEY = 'workhub_user_name'
@@ -23,6 +25,7 @@ export const useAuthStore = defineStore('auth', () => {
   const profileLoaded = ref(false)
 
   const isAuthenticated = computed(() => Boolean(token.value))
+  const mcp = useMcpSession(token, computed(() => hasPermission('ops:mcp-resource:view')), fetchMyMcpPersonalTokenContext)
   const avatarDisplayUrl = computed(() => resolveAssetUrl(avatarUrl.value))
 
   async function signIn(request: LoginRequest) {
@@ -121,6 +124,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   return {
+    mcp,
     token,
     userName,
     displayName,
