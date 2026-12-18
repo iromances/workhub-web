@@ -22,11 +22,10 @@ const filters = [
 ]
 const templateType = ref<WecomTemplateType | ''>('')
 const dates = ref<Date[] | null>(null)
-const code = ref('')
 const {
   items, preview, nextCursor, listLoading, pendingCode, listError, previewError,
   approver, approvers, me, approverHint, syncState, syncing, syncError,
-  reset, clearPreview, search, searchByApprover, syncNow, loadPage, select, choices, toggle, collect, progress,
+  reset, search, searchByApprover, syncNow, loadPage, select, choices, toggle, collect, progress,
 } = useWecomApprovals({ search: searchWecomApprovals, preview: previewWecomApproval, sync: syncWecomApprovals })
 const previewBlock = computed(() => approvalBlockReason(preview.value))
 const selected = computed(() => Array.from(choices.values()))
@@ -61,11 +60,6 @@ const syncText = computed(() => {
   }
   return text
 })
-const emptyHint = computed(() => {
-  const state = syncState.value
-  if (approver.value === '@me' && state?.lastFinishedAt) return '这段时间没有轮到我审批的单据，可切换审批人或调整时间范围'
-  return '当前条件下暂无审批单，可调整筛选、立即同步或按编号查找'
-})
 
 function changeApprover(value: string) {
   if (props.disabled) return
@@ -95,19 +89,16 @@ function statusName(status: number) {
 
 function refresh() {
   if (props.disabled) return
-  code.value = ''
   void search(templateType.value, dates.value, filter.value)
 }
 
 function pick(approvalCode: string, reload = false) {
   if (props.disabled) return
-  code.value = approvalCode.trim()
-  void select(code.value, reload)
+  void select(approvalCode.trim(), reload)
 }
 
 function check(row: WecomApprovalSummary) {
   if (props.disabled) return
-  if (!choices.has(row.approvalCode)) code.value = row.approvalCode
   void toggle(row)
 }
 
@@ -118,54 +109,47 @@ defineExpose({ blocked, count, individual, progress, collect })
 
 <template>
   <section class="approval-picker" aria-label="企微审批单">
-    <div class="heading collection-filter">
-      <el-radio-group v-model="filter" aria-label="收录状态" :disabled="disabled" @change="refresh">
-        <el-radio-button v-for="opt in filters" :key="opt.value" :value="opt.value">{{ opt.label }}</el-radio-button>
-      </el-radio-group>
-      <span v-if="count" class="chosen-count">
-        已选 {{ count }} 张
-        <el-button link type="primary" :disabled="disabled" @click="choices.clear()">清空选择</el-button>
-      </span>
-      <span v-else class="metadata">{{ filter === 'collected' ? '已收录的审批单仅供查看' : '勾选可收录，点击单据可查看详情' }}</span>
-    </div>
-    <div class="toolbar">
-      <el-select v-model="templateType" aria-label="审批模板" placeholder="全部模板" :disabled="disabled" @change="refresh">
-        <el-option label="全部模板" value="" />
-        <el-option label="研发需求" value="DEVELOPMENT" />
-        <el-option label="数据提取 / 运维" value="OPERATIONS" />
-      </el-select>
-      <el-date-picker
-        v-model="dates"
-        type="daterange"
-        start-placeholder="近 7 天"
-        end-placeholder="今天"
-        range-separator="至"
-        :disabled="disabled"
-        :disabled-date="(date: Date) => date.getTime() > Date.now()"
-        @change="refresh"
-      />
-      <el-button :icon="Refresh" :loading="listLoading" :disabled="disabled" @click="refresh">刷新</el-button>
-      <div class="lookup">
-        <el-input
-          v-model="code"
-          aria-label="审批编号"
-          placeholder="输入完整审批编号"
-          clearable
-          :disabled="disabled"
-          @input="clearPreview"
-          @keydown.enter.stop.prevent="pick(code)"
-        />
-        <el-button type="primary" plain :disabled="disabled || !code.trim()" @click="pick(code)">按编号预览</el-button>
+    <div class="filters">
+      <div class="field status">
+        <span class="field-label">收录状态</span>
+        <el-select v-model="filter" aria-label="收录状态" :disabled="disabled" @change="refresh">
+          <el-option v-for="opt in filters" :key="opt.value" :label="opt.label" :value="opt.value" />
+        </el-select>
       </div>
-      <template v-if="supportsSync">
+      <div class="field template">
+        <span class="field-label">审批模板</span>
+        <el-select v-model="templateType" aria-label="审批模板" placeholder="全部模板" :disabled="disabled" @change="refresh">
+          <el-option label="全部模板" value="" />
+          <el-option label="研发需求" value="DEVELOPMENT" />
+          <el-option label="数据提取 / 运维" value="OPERATIONS" />
+        </el-select>
+      </div>
+      <div class="field dates">
+        <span class="field-label">申请时间</span>
+        <el-date-picker
+          v-model="dates"
+          type="daterange"
+          start-placeholder="近 7 天"
+          end-placeholder="今天"
+          range-separator="至"
+          :disabled="disabled"
+          :disabled-date="(date: Date) => date.getTime() > Date.now()"
+          @change="refresh"
+        />
+      </div>
+      <div v-if="supportsSync" class="field approver">
+        <span class="field-label">审批人</span>
         <el-select v-model="approver" aria-label="审批人" placeholder="全部审批人" :disabled="disabled" @change="changeApprover">
           <el-option v-for="opt in approverOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
+      </div>
+      <div class="actions">
+        <span v-if="supportsSync" class="metadata sync-state" :title="syncState?.lastMessage || ''">{{ syncText }}</span>
         <div class="sync">
-          <el-button type="primary" plain :loading="syncing" :disabled="disabled" @click="sync">立即同步</el-button>
-          <span class="metadata sync-state" :title="syncState?.lastMessage || ''">{{ syncText }}</span>
+          <el-button :icon="Refresh" :loading="listLoading" :disabled="disabled" @click="refresh">刷新</el-button>
+          <el-button v-if="supportsSync" type="primary" plain :loading="syncing" :disabled="disabled" @click="sync">立即同步</el-button>
         </div>
-      </template>
+      </div>
     </div>
 
     <el-alert v-if="approverHint" type="info" :title="approverHint" :closable="false" show-icon />
@@ -193,9 +177,7 @@ defineExpose({ blocked, count, individual, progress, collect })
             <span class="metadata">{{ item.applicant || '提出人待核实' }} · {{ dateFormat.format(item.applyTime * 1000) }}</span>
           </button>
         </div>
-        <p v-if="!items.length && !listLoading && !nextCursor" class="hint">
-          {{ listError ? '可重试或切换到手工录入' : emptyHint }}
-        </p>
+        <p v-if="!items.length && !listLoading && !nextCursor && !listError" class="hint">暂无审批单</p>
         <p v-if="listLoading" class="hint" role="status">正在获取审批单…</p>
         <el-button v-else-if="nextCursor" class="more" link type="primary" :disabled="disabled" @click="loadPage">
           加载更多
@@ -238,13 +220,11 @@ defineExpose({ blocked, count, individual, progress, collect })
             <dd>{{ preview.attachments.join('\n') || '无' }}</dd>
           </dl>
         </template>
-        <p v-else class="hint">选择一张审批单，核对正文和附件后收录</p>
       </div>
     </div>
     <div v-if="count" class="chosen" aria-label="已选审批单">
-      <div v-if="individual" class="assignment-heading">
-        <strong>逐单指定</strong>
-        <span>留空沿用下方默认值，也可逐单填齐</span>
+      <div class="chosen-heading">
+        <el-button link type="primary" :disabled="disabled" @click="choices.clear()">清空选择</el-button>
       </div>
       <div class="chosen-list">
         <div v-for="row in selected" :key="row.summary.approvalCode" class="chosen-item">
@@ -279,33 +259,38 @@ defineExpose({ blocked, count, individual, progress, collect })
 </template>
 
 <style scoped>
-.approval-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 16px; }
-.collection-filter, .assignment-heading { flex-wrap: wrap; }
-.chosen-count, .assignment-heading, .choice-error { display: flex; align-items: center; gap: 10px; font-size: 13px; }
-.chosen-count { color: var(--el-color-primary); font-weight: 500; }
+.approval-picker { display: flex; flex-direction: column; flex: 1 0 auto; gap: 12px; margin-bottom: 16px; }
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.field { display: grid; flex: 0 0 auto; gap: 6px; min-width: 0; }
+.field-label { color: var(--el-text-color-regular); font-size: 13px; line-height: 18px; white-space: nowrap; }
+.field.status { width: 120px; }
+.field.template, .field.approver { width: 150px; }
+.field.dates { width: 260px; }
+.field :deep(.el-select), .field :deep(.el-date-editor) { width: 100%; min-width: 0; box-sizing: border-box; }
+.actions { display: grid; flex: 0 1 auto; justify-items: end; gap: 6px; max-width: 320px; margin-left: auto; min-width: 0; }
+.sync { display: flex; gap: 8px; }
+.sync .el-button { margin: 0; }
+.sync-state { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chosen { padding: 6px 12px; border-radius: 6px; background: var(--el-fill-color-light); }
+.chosen-heading { display: flex; justify-content: flex-end; }
 .chosen-list { max-height: 154px; overflow: auto; }
-.assignment-heading { padding: 4px 0 6px; color: var(--el-text-color-regular); }
-.assignment-heading span { color: var(--el-text-color-secondary); font-size: 12px; }
 .chosen-item { padding: 5px 0; }
 .chosen-item + .chosen-item { border-top: 1px solid var(--el-border-color-lighter); }
 .chosen-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; font-size: 13px; }
 .chosen-row.individual { grid-template-columns: 120px repeat(2, minmax(0, 1fr)) auto; }
 .chosen-row .el-button { margin: 0; }
 .choice-error { margin-top: 5px; color: var(--el-color-danger); overflow-wrap: anywhere; }
-.toolbar { display: grid; grid-template-columns: 142px minmax(220px, 1fr) auto 1.3fr; gap: 8px; }
-.toolbar :deep(.el-date-editor) { width: 100%; min-width: 0; box-sizing: border-box; }
-.sync { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.sync-state { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lookup, .heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .workspace {
   display: grid;
+  flex: 1;
   grid-template-columns: minmax(278px, 36%) minmax(0, 1fr);
+  min-height: clamp(190px, 30vh, 325px);
   border: 1px solid var(--el-border-color);
   border-radius: 6px;
   overflow: hidden;
 }
-.results, .preview { height: clamp(190px, 30vh, 325px); box-sizing: border-box; overflow: auto; overflow-wrap: anywhere; }
+.results, .preview { box-sizing: border-box; overflow: auto; overflow-wrap: anywhere; }
 .results { background: var(--el-fill-color-lighter); border-right: 1px solid var(--el-border-color); }
 .result-item { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--el-border-color-lighter); }
 .result-item .el-checkbox { margin: 0; padding-left: 12px; }
@@ -333,17 +318,12 @@ defineExpose({ blocked, count, individual, progress, collect })
 .preview dd { min-width: 0; margin: 0; white-space: pre-wrap; }
 @media (min-width: 950px) and (max-height: 780px) {
   .approval-picker { gap: 8px; margin-bottom: 10px; }
-  .results, .preview { height: clamp(165px, 25vh, 195px); }
-}
-@media (max-width: 820px) {
-  .toolbar { grid-template-columns: minmax(0, 1fr) auto; }
-  .toolbar :deep(.el-date-editor), .lookup { grid-column: 1 / -1; }
-  .toolbar > .el-button { grid-column: 2; grid-row: 1; }
+  .workspace { min-height: 165px; }
 }
 @media (max-width: 600px) {
   .chosen-row.individual { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .chosen-row.individual .el-button:last-child { grid-area: 1 / 2; justify-self: end; }
-  .workspace { grid-template-columns: minmax(0, 1fr); }
-  .results { height: 140px; border-right: none; border-bottom: 1px solid var(--el-border-color); }
+  .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: 380px; }
+  .results { max-height: 140px; border-right: none; border-bottom: 1px solid var(--el-border-color); }
 }
 </style>

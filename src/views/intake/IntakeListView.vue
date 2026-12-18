@@ -108,7 +108,7 @@ const total = ref(0)
 const detailVisible = ref(false)
 const detailActiveTab = ref('basic')
 const createDialogVisible = ref(false)
-const createSource = ref<'manual' | 'wecom'>('manual')
+const createSource = ref<'manual' | 'wecom'>('wecom')
 const wecomPicker = ref<InstanceType<typeof WecomApprovalPicker> | null>(null)
 const fromWecom = computed(() => createSource.value === 'wecom')
 const individualWecom = computed(() => fromWecom.value && !!wecomPicker.value?.individual)
@@ -1240,7 +1240,7 @@ function formatDeveloperOption(developer: UserOption) {
 
 function openCreateDialog() {
   if (submitting.value) return
-  createSource.value = 'manual'
+  createSource.value = 'wecom'
   createForm.senderName = authStore.userName || ''
   createForm.developmentOwnerUserName = ''
   createForm.developmentStandard = 'SDD'
@@ -4169,20 +4169,19 @@ onMounted(loadBaseData)
   <el-dialog
     v-model="createDialogVisible"
     title="需求录入"
-    :width="fromWecom ? 'min(1000px, 96vw)' : 'min(920px, 96vw)'"
+    fullscreen
+    class="intake-create-dialog"
     :body-class="fromWecom ? 'wecom-create-body' : ''"
-    top="5vh"
     :show-close="!submitting"
     :close-on-click-modal="!submitting"
     :close-on-press-escape="!submitting"
   >
-    <div @paste="handlePastedScreenshots" @keydown.enter="handleCreateDialogKeydown">
+    <div class="create-dialog-content" @paste="handlePastedScreenshots" @keydown.enter="handleCreateDialogKeydown">
       <div class="create-source">
         <el-radio-group v-model="createSource" aria-label="需求来源" :disabled="submitting">
           <el-radio-button value="manual">手工录入</el-radio-button>
           <el-radio-button value="wecom">企微审批</el-radio-button>
         </el-radio-group>
-        <span v-if="fromWecom">收录原文和附件，企微审批单保持不变</span>
       </div>
       <WecomApprovalPicker
         v-if="fromWecom && createDialogVisible && canCreateRecord"
@@ -6138,18 +6137,35 @@ onMounted(loadBaseData)
 </template>
 
 <style scoped>
-:global(.wecom-create-body) {
-  max-height: calc(90vh - 126px);
+/* 全屏弹框：纵向 flex 把剩余高度交给企微审批的列表与预览，内容超出时只在弹框正文内滚动。
+   el-dialog 的 class 落在 .el-dialog 元素自身，弹框内的其他节点用后代选择器。 */
+:global(.el-dialog.intake-create-dialog) {
+  display: flex;
+  flex-direction: column;
+}
+
+:global(.intake-create-dialog .el-dialog__body) {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  /* el-row 栅格左右各外扩 8px，正文成为滚动容器后不能让它带出横向滚动条。 */
+  overflow-x: hidden;
+}
+
+:global(.wecom-create-body) {
+  display: flex;
+  flex-direction: column;
+}
+
+.create-dialog-content {
+  display: flex;
+  flex-direction: column;
+  /* 只增长不收缩：视口够高时把剩余高度让给列表与预览，不够高时保持内容高度，由正文滚动。 */
+  flex: 1 0 auto;
 }
 
 .create-source {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
   margin-bottom: 16px;
-  color: var(--el-text-color-secondary);
 }
 
 @media (min-width: 680px) {
