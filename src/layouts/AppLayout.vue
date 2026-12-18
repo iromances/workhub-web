@@ -11,10 +11,11 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from '@/api/notification'
-import { menuItems } from '@/constants/menu'
+import AppMenuItem from '@/layouts/AppMenuItem.vue'
 import { layoutViewKey } from '@/layouts/layoutViewKey'
+import { buildSidebarMenus, flattenMenuLeaves } from '@/layouts/menuTree'
 import { useAuthStore } from '@/stores/auth'
-import type { MenuItem } from '@/types/menu'
+import type { MenuItem, MenuLeaf } from '@/types/menu'
 import type { NotificationItem } from '@/types/notification'
 
 const route = useRoute()
@@ -24,25 +25,19 @@ const authStore = useAuthStore()
 const activeMenu = computed(() => String(route.meta.activeMenu || route.path))
 // 缓存键按布局下第一层路由的路径模式区分：同一菜单下的不同页面组件（如数字员工列表与工位）不能共用缓存项。
 const viewKey = computed(() => layoutViewKey(route.matched, activeMenu.value))
-const visibleMenuItems = computed(() => filterMenuItems(menuItems))
+// 侧边栏由后端下发的菜单树驱动：前端没有对应路由的菜单不显示，MCP 自助入口按 canEnter 补充。
+const routePaths = new Set(router.getRoutes().map((record) => record.path))
+const visibleMenuItems = computed(() =>
+  buildSidebarMenus(authStore.menus, (path) => routePaths.has(path), authStore.mcp.canEnter),
+)
 const defaultOpeneds = computed(() =>
   visibleMenuItems.value
     .filter((item) => item.children?.length)
-    .map((item) => item.path),
+    .map((item) => item.key),
 )
-const navItems = ref<MenuItem[]>([])
+const navItems = ref<MenuLeaf[]>([])
 
-const flattenedMenuItems = computed(() => {
-  const items: MenuItem[] = []
-  for (const item of visibleMenuItems.value) {
-    if (item.children?.length) {
-      items.push(...item.children)
-    } else {
-      items.push(item)
-    }
-  }
-  return items
-})
+const flattenedMenuItems = computed(() => flattenMenuLeaves(visibleMenuItems.value))
 
 const currentPageTitle = computed(() => String(route.meta.title || '工作台'))
 const notificationDrawerVisible = ref(false)
@@ -64,7 +59,7 @@ const profileForm = ref({
   displayName: '',
 })
 
-function resolveMenuItem(path: string): MenuItem {
+function resolveMenuItem(path: string): MenuLeaf {
   const matched = flattenedMenuItems.value.find((item) => item.path === path)
   if (matched) {
     return matched
@@ -104,19 +99,6 @@ async function handleSelect(path: string) {
     return
   }
   await router.push(path)
-}
-
-function filterMenuItems(items: MenuItem[]): MenuItem[] {
-  return items
-    .map((item) => {
-      if (item.children?.length) {
-        const children = filterMenuItems(item.children)
-        return children.length ? { ...item, children } : null
-      }
-      if (item.key === 'system-mcp-resources') return authStore.mcp.canEnter ? item : null
-      return authStore.hasPermission(item.permission) ? item : null
-    })
-    .filter((item): item is MenuItem => Boolean(item))
 }
 
 function logout() {
@@ -339,21 +321,7 @@ onMounted(() => {
         class="menu-panel"
         @select="handleSelect"
       >
-        <template v-for="item in visibleMenuItems" :key="item.key">
-          <el-sub-menu v-if="item.children?.length" :index="item.path">
-            <template #title>{{ item.label }}</template>
-            <el-menu-item
-              v-for="child in item.children"
-              :key="child.key"
-              :index="child.path"
-            >
-              {{ child.label }}
-            </el-menu-item>
-          </el-sub-menu>
-          <el-menu-item v-else :index="item.path">
-            {{ item.label }}
-          </el-menu-item>
-        </template>
+        <AppMenuItem v-for="item in visibleMenuItems" :key="item.key" :item="item" />
       </el-menu>
     </el-aside>
 

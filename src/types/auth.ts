@@ -1,3 +1,5 @@
+import type { MenuItem } from '@/types/menu'
+
 export interface LoginRequest {
   username: string
   password: string
@@ -11,6 +13,8 @@ export interface LoginResponse {
   mustChangePassword?: boolean
   roles?: string[]
   permissions?: string[]
+  /** 后端下发的侧边栏菜单树 */
+  menus?: MenuItem[]
 }
 
 /** 企业微信登录回调：企微跳回回调页时带来的凭证和发起登录时下发的 state */
@@ -26,6 +30,7 @@ export interface UserProfileResponse {
   mustChangePassword: boolean
   roles: string[]
   permissions: string[]
+  menus?: MenuItem[]
 }
 
 export interface UpdateProfileRequest {

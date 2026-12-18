@@ -8,7 +8,8 @@
 
 | 任务 | 从哪里开始 | 何时补查 |
 | --- | --- | --- |
-| 查找页面、修改交互或样式 | 已知组件直接打开，否则从[路由](src/router/index.ts)定位 `src/views/` | 涉及导航或访问控制时查[菜单](src/constants/menu.ts)、[布局](src/layouts/AppLayout.vue)和[登录态](src/stores/auth.ts) |
+| 查找页面、修改交互或样式 | 已知组件直接打开，否则从[路由](src/router/index.ts)定位 `src/views/` | 涉及导航或访问控制时查[菜单组装](src/layouts/menuTree.ts)、[布局](src/layouts/AppLayout.vue)和[登录态](src/stores/auth.ts) |
+| 调整角色授权、菜单或按钮 | 从 `src/views/system/PermissionManagementView.vue`、同目录 `permissionManagement.ts` 和后端权限接口开始 | 查[角色与权限管理](docs/frontend-architecture.md#角色与权限管理) |
 | 修改接口或状态 | 核对 `src/api/`、`src/types/` 和后端对应接口 | 分层或契约有变时查[状态分层](docs/frontend-architecture.md#5-前端状态分层)或[API 契约](docs/frontend-architecture.md#7-api-契约原则) |
 | 调整工作项规则 | 查项目宪章的[对象模型](docs/project-charter.md#4-统一对象模型)或[生命周期](docs/project-charter.md#5-生命周期基线) | 扩展业务范围前核对[变更约束](docs/project-charter.md#8-防飘逸约束) |
 | 修改数字员工或监测页面 | 从 `src/views/agent/` 或 `src/views/ops/` 定位具体功能 | 监测详情查[交互约定](docs/frontend-architecture.md#布局与业务监测详情)，任务授权或发布审核查[项目宪章](docs/project-charter.md)的“Agent 工作台扩展” |
