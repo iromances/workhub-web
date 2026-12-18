@@ -1,7 +1,7 @@
 import { reactive, ref, shallowRef } from 'vue'
 import type {
-  WecomApprovalImport, WecomApprovalPage, WecomApprovalPreview,
-  WecomApprovalQuery, WecomApprovalSummary, WecomTemplateType,
+  WecomApprovalImport, WecomApprovalPage, WecomApprovalPreview, WecomApprovalQuery, WecomApprovalSyncResult,
+  WecomApprovalSyncState, WecomApprovalSummary, WecomApprover, WecomApproverFilter, WecomTemplateType,
 } from '@/types/wecom-approval'
 
 const DAY = 86400
@@ -37,7 +37,11 @@ export interface ApprovalChoice {
 interface ApprovalReader {
   search: (query: WecomApprovalQuery) => Promise<WecomApprovalPage>
   preview: (code: string) => Promise<WecomApprovalPreview>
+  /** 立即同步；不提供时页面上不出现同步入口。 */
+  sync?: () => Promise<WecomApprovalSyncResult>
 }
+
+const UNBOUND_HINT = '当前账号未绑定企业微信 userid，已显示全部审批单'
 
 export function useWecomApprovals(reader: ApprovalReader) {
   const items = shallowRef<WecomApprovalSummary[]>([])
@@ -49,10 +53,19 @@ export function useWecomApprovals(reader: ApprovalReader) {
   const previewError = ref('')
   const choices = reactive(new Map<string, ApprovalChoice>())
   const progress = ref('')
+  // REQ-1a5980f6：审批人筛选默认「我」；列表、候选审批人和同步状态都来自后端的同步表。
+  const approver = ref<WecomApproverFilter>('@me')
+  const approvers = shallowRef<WecomApprover[]>([])
+  const me = shallowRef<WecomApprover | null>(null)
+  const approverHint = ref('')
+  const syncState = shallowRef<WecomApprovalSyncState | null>(null)
+  const syncing = ref(false)
+  const syncError = ref('')
   const seenCursors = new Set<string>()
   // 同一次查询中，迟到的预览或翻页响应不能让已收录的单据再次可选。
   const collectedCodes = new Set<string>()
   let query: WecomApprovalQuery | undefined
+  let lastSearch: { templateType: WecomTemplateType | ''; dates: Date[] | null; filter: CollectionFilter } | undefined
   let listVersion = 0
   let previewVersion = 0
 
@@ -77,16 +90,63 @@ export function useWecomApprovals(reader: ApprovalReader) {
     query = undefined
   }
 
-  async function search(template: WecomTemplateType | '', dates: Date[] | null, filter: CollectionFilter = 'pending') {
+  /** who 省略时沿用当前选中的审批人，默认「我」。后端解析不到「我」时按全部返回，这里把下拉改成「全部」并提示。 */
+  async function search(templateType: WecomTemplateType | '', dates: Date[] | null, filter: CollectionFilter = 'pending',
+                        who: WecomApproverFilter = approver.value) {
     reset()
+    lastSearch = { templateType, dates, filter }
+    approver.value = who
+    approverHint.value = ''
     try {
-      query = approvalQuery(template, dates)
+      query = approvalQuery(templateType, dates)
       if (filter !== 'all') query.alreadyImported = filter === 'collected'
+      if (who === '@me') query.mineOnly = true
+      else if (who) query.approverUserid = who
     } catch (error) {
       listError.value = errorMessage(error)
       return
     }
     await loadPage()
+  }
+
+  /** 切换审批人后按上一次的模板、时间和收录状态重新查询。 */
+  function searchByApprover(who: WecomApproverFilter) {
+    if (!lastSearch) {
+      approver.value = who
+      return Promise.resolve()
+    }
+    return search(lastSearch.templateType, lastSearch.dates, lastSearch.filter, who)
+  }
+
+  function remember(page: WecomApprovalPage) {
+    if (page.approvers) approvers.value = page.approvers
+    if (page.me !== undefined) me.value = page.me
+    if (page.sync) syncState.value = page.sync
+  }
+
+  /** 立即同步一轮增量。真正执行后重新查询；后端跳过（正在同步、刚同步过）时只把说明交给页面提示。 */
+  async function syncNow(): Promise<WecomApprovalSyncResult | null> {
+    if (syncing.value || progress.value || !reader.sync) return null
+    syncing.value = true
+    syncError.value = ''
+    try {
+      const result = await reader.sync()
+      if (!result.skipped) {
+        if (syncState.value) {
+          syncState.value = {
+            ...syncState.value, lastFinishedAt: result.finishedAt, lastStatus: 'SUCCESS', lastMessage: result.message,
+            historyComplete: result.historyComplete, historyCoveredUntil: result.historyCoveredUntil, running: false,
+          }
+        }
+        if (lastSearch) await search(lastSearch.templateType, lastSearch.dates, lastSearch.filter)
+      }
+      return result
+    } catch (error) {
+      syncError.value = errorMessage(error)
+      return null
+    } finally {
+      syncing.value = false
+    }
   }
 
   async function loadPage() {
@@ -100,6 +160,11 @@ export function useWecomApprovals(reader: ApprovalReader) {
       for (let pageIndex = 0; pageIndex < 4; pageIndex++) {
         const page = await reader.search({ ...query, cursor: nextCursor.value || undefined })
         if (current !== listVersion) return
+        remember(page)
+        if (query.mineOnly && page.me === null) {
+          approver.value = ''
+          approverHint.value = UNBOUND_HINT
+        }
         const rows = new Map(items.value.map(row => [row.approvalCode, row]))
         for (const item of page.items) {
           if (item.alreadyImported) markCollected(item.approvalCode, false)
@@ -196,6 +261,7 @@ export function useWecomApprovals(reader: ApprovalReader) {
   // 按单固定预览和最终归属。整批在首次写入前校验，避免后面的单据缺项时已写入前几张。
   async function collect(form: Assignment, save: (request: WecomApprovalImport) => Promise<unknown>,
                          active: () => boolean) {
+    if (syncing.value) throw new Error('请等待同步完成')
     if (listLoading.value) throw new Error('请等待审批单加载完成')
     if (progress.value || !choices.size) throw new Error('请勾选未收录的审批单')
     const batch = Array.from(choices.values(), choice => {
@@ -242,7 +308,8 @@ export function useWecomApprovals(reader: ApprovalReader) {
 
   return {
     items, preview, nextCursor, listLoading, pendingCode, listError, previewError,
-    reset, clearPreview, search, loadPage, select, choices, toggle, collect, progress,
+    approver, approvers, me, approverHint, syncState, syncing, syncError,
+    reset, clearPreview, search, searchByApprover, syncNow, loadPage, select, choices, toggle, collect, progress,
   }
 }
 

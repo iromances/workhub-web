@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
-import { previewWecomApproval, searchWecomApprovals } from '@/api/intake'
+import { ElMessage } from 'element-plus'
+import { previewWecomApproval, searchWecomApprovals, syncWecomApprovals } from '@/api/intake'
 import type { WecomApprovalSummary, WecomTemplateType } from '@/types/wecom-approval'
 import { approvalBlockReason, useWecomApprovals, type CollectionFilter } from './wecomApproval'
 
@@ -24,8 +25,9 @@ const dates = ref<Date[] | null>(null)
 const code = ref('')
 const {
   items, preview, nextCursor, listLoading, pendingCode, listError, previewError,
-  reset, clearPreview, search, loadPage, select, choices, toggle, collect, progress,
-} = useWecomApprovals({ search: searchWecomApprovals, preview: previewWecomApproval })
+  approver, approvers, me, approverHint, syncState, syncing, syncError,
+  reset, clearPreview, search, searchByApprover, syncNow, loadPage, select, choices, toggle, collect, progress,
+} = useWecomApprovals({ search: searchWecomApprovals, preview: previewWecomApproval, sync: syncWecomApprovals })
 const previewBlock = computed(() => approvalBlockReason(preview.value))
 const selected = computed(() => Array.from(choices.values()))
 const count = computed(() => selected.value.length)
@@ -38,6 +40,52 @@ const selectedCode = computed(() => pendingCode.value || preview.value?.summary.
 const dateFormat = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
 })
+const timeFormat = new Intl.DateTimeFormat('zh-CN', {
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+})
+// 后端没返回同步状态（旧版本）时不显示审批人筛选和同步入口。
+const supportsSync = computed(() => syncState.value !== null)
+const approverOptions = computed(() => [
+  ...(me.value ? [{ value: '@me', label: `我（${me.value.name}）` }] : []),
+  { value: '', label: '全部' },
+  ...approvers.value.filter(item => item.userid !== me.value?.userid).map(item => ({ value: item.userid, label: item.name })),
+])
+const syncText = computed(() => {
+  const state = syncState.value
+  if (!state) return ''
+  if (state.running) return '同步中…'
+  if (!state.lastFinishedAt) return state.historyComplete ? '尚未同步' : '历史单据同步中…'
+  let text = `最近同步 ${timeFormat.format(state.lastFinishedAt * 1000)}`
+  if (!state.historyComplete && state.historyCoveredUntil) {
+    text += `，历史单据同步中（已回溯至 ${dateFormat.format(state.historyCoveredUntil * 1000)}）`
+  }
+  return text
+})
+const emptyHint = computed(() => {
+  const state = syncState.value
+  if (approver.value === '@me' && state?.lastFinishedAt) return '这段时间没有轮到我审批的单据，可切换审批人或调整时间范围'
+  return '当前条件下暂无审批单，可调整筛选、立即同步或按编号查找'
+})
+
+function changeApprover(value: string) {
+  if (props.disabled) return
+  void searchByApprover(value)
+}
+
+async function sync() {
+  if (props.disabled) return
+  const result = await syncNow()
+  if (!result) return
+  if (result.skipped) {
+    // 「刚刚同步过」是正常情况，用普通提示；「正在同步中」才值得提醒。
+    if (result.message.includes('进行中')) ElMessage.warning(result.message)
+    else ElMessage.info(result.message)
+    return
+  }
+  const text = `同步完成：新增 ${result.created} 张，更新 ${result.updated} 张` + (result.failed ? `，${result.failed} 张读取失败` : '')
+  if (result.failed) ElMessage.warning(text)
+  else ElMessage.success(text)
+}
 
 function statusName(status: number) {
   if (status === 1) return '审批中'
@@ -109,8 +157,19 @@ defineExpose({ blocked, count, individual, progress, collect })
         />
         <el-button type="primary" plain :disabled="disabled || !code.trim()" @click="pick(code)">按编号预览</el-button>
       </div>
+      <template v-if="supportsSync">
+        <el-select v-model="approver" aria-label="审批人" placeholder="全部审批人" :disabled="disabled" @change="changeApprover">
+          <el-option v-for="opt in approverOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
+        </el-select>
+        <div class="sync">
+          <el-button type="primary" plain :loading="syncing" :disabled="disabled" @click="sync">立即同步</el-button>
+          <span class="metadata sync-state" :title="syncState?.lastMessage || ''">{{ syncText }}</span>
+        </div>
+      </template>
     </div>
 
+    <el-alert v-if="approverHint" type="info" :title="approverHint" :closable="false" show-icon />
+    <el-alert v-if="syncError" type="warning" :title="syncError" :closable="false" show-icon />
     <el-alert v-if="listError" type="warning" :title="listError" :closable="false" show-icon />
     <div class="workspace">
       <div class="results" :aria-busy="listLoading" aria-label="可见审批单">
@@ -135,7 +194,7 @@ defineExpose({ blocked, count, individual, progress, collect })
           </button>
         </div>
         <p v-if="!items.length && !listLoading && !nextCursor" class="hint">
-          {{ listError ? '可重试或切换到手工录入' : '当前条件下暂无审批单，可调整筛选或按编号查找' }}
+          {{ listError ? '可重试或切换到手工录入' : emptyHint }}
         </p>
         <p v-if="listLoading" class="hint" role="status">正在获取审批单…</p>
         <el-button v-else-if="nextCursor" class="more" link type="primary" :disabled="disabled" @click="loadPage">
@@ -236,6 +295,8 @@ defineExpose({ blocked, count, individual, progress, collect })
 .choice-error { margin-top: 5px; color: var(--el-color-danger); overflow-wrap: anywhere; }
 .toolbar { display: grid; grid-template-columns: 142px minmax(220px, 1fr) auto 1.3fr; gap: 8px; }
 .toolbar :deep(.el-date-editor) { width: 100%; min-width: 0; box-sizing: border-box; }
+.sync { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sync-state { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lookup, .heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .workspace {
   display: grid;

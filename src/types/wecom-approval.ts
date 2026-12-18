@@ -1,11 +1,16 @@
 export type WecomTemplateType = 'DEVELOPMENT' | 'OPERATIONS'
 
+/** 审批人筛选：「@me」按当前登录人，空串表示全部，其余为企微 userid。 */
+export type WecomApproverFilter = '@me' | '' | (string & {})
+
 export interface WecomApprovalQuery {
   templateType?: WecomTemplateType
   alreadyImported?: boolean
   startTime: number
   endTime: number
   cursor?: string
+  approverUserid?: string
+  mineOnly?: boolean
 }
 
 export interface WecomApprovalSummary {
@@ -18,9 +23,39 @@ export interface WecomApprovalSummary {
   alreadyImported: boolean
 }
 
+export interface WecomApprover {
+  userid: string
+  name: string
+}
+
+/** 同步状态。时间为 Unix 秒；从没同步过时 lastFinishedAt 为 null。 */
+export interface WecomApprovalSyncState {
+  lastFinishedAt: number | null
+  lastStatus: string | null
+  lastMessage: string | null
+  historyComplete: boolean
+  historyCoveredUntil: number | null
+  running: boolean
+}
+
+/** approvers、me、sync 由查本地表的新后端返回；旧后端不返回时为 undefined。 */
 export interface WecomApprovalPage {
   items: WecomApprovalSummary[]
   nextCursor: string | null
+  approvers?: WecomApprover[]
+  me?: WecomApprover | null
+  sync?: WecomApprovalSyncState
+}
+
+export interface WecomApprovalSyncResult {
+  skipped: boolean
+  message: string
+  finishedAt: number | null
+  created: number
+  updated: number
+  failed: number
+  historyComplete: boolean
+  historyCoveredUntil: number | null
 }
 
 export interface WecomApprovalPreview {

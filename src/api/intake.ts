@@ -1,6 +1,6 @@
 import type { TestDeploymentRequest } from '@/types/test-deployment'
 import type { ApiResponse, PageResponse } from '@/types/http'
-import type { WecomApprovalImport, WecomApprovalPage, WecomApprovalPreview, WecomApprovalQuery } from '@/types/wecom-approval'
+import type { WecomApprovalImport, WecomApprovalPage, WecomApprovalPreview, WecomApprovalQuery, WecomApprovalSyncResult } from '@/types/wecom-approval'
 import type { DemandTypeFilter, DevelopmentAnalysisResponse, IntakeAiDevelopment, IntakeBoard, IntakeBoardGroupBy, IntakeBusinessLineUpdateRequest, IntakeClarificationAnalysisResponse, IntakeDashboard, IntakeDetail, IntakeRequirementFolder, IntakeStageActionRequest, IntakeSubmitTestReview, IntakeSummary, IntakeTodo, IntakeTodoCreateRequest, IntakeTodoStatusRequest, IntakeTodoUpdateRequest } from '@/types/work-item'
 
 import http from './http'
@@ -83,7 +83,7 @@ export async function deleteIntakeTodo(id: number, todoId: number): Promise<void
   await http.delete<ApiResponse<void>>(buildIntakeTodoPath(id, todoId))
 }
 
-async function postWecomApproval<T>(operation: 'search' | 'preview' | 'import', body: object) {
+async function postWecomApproval<T>(operation: 'search' | 'preview' | 'import' | 'sync', body: object = {}) {
   const { data } = await http.post<ApiResponse<T>>(`/intake/wecom-approvals/${operation}`, body)
   if (data.code !== 0 || !data.data) {
     throw new Error(data.message || '企微审批请求未完成，请稍后重试')
@@ -93,6 +93,11 @@ async function postWecomApproval<T>(operation: 'search' | 'preview' | 'import', 
 
 export function searchWecomApprovals(query: WecomApprovalQuery) {
   return postWecomApproval<WecomApprovalPage>('search', query)
+}
+
+/** 立即同步一轮增量；后端已在同步或刚同步过时返回 skipped。 */
+export function syncWecomApprovals() {
+  return postWecomApproval<WecomApprovalSyncResult>('sync')
 }
 
 export function previewWecomApproval(approvalCode: string) {
