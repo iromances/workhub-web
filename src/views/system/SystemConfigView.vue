@@ -10,6 +10,7 @@ import {
 } from '@/api/system-config'
 import { useAuthStore } from '@/stores/auth'
 import type { SysConfigItem } from '@/types/work-item'
+import { managedGitlabKey } from './gitlabSettings'
 
 const authStore = useAuthStore()
 const route = useRoute()
@@ -23,14 +24,16 @@ const filters = reactive({
   keyword: '',
 })
 const form = reactive({
-  configGroup: 'gitlab.',
-  configKey: 'repoUrl',
+  configGroup: '',
+  configKey: '',
   configName: '',
   valueType: 'TEXT',
   value: '',
   enabled: true,
   remark: '',
 })
+const gitlabLink = { path: '/system/integrations', query: { systemCode: 'GITLAB' } }
+const canViewIntegrations = computed(() => authStore.hasAnyPermission(['system:integration:view']))
 const canCreate = computed(() => authStore.hasAnyPermission(['system:config:create', 'system:config:manage']))
 const canUpdate = computed(() => authStore.hasAnyPermission(['system:config:update', 'system:config:manage']))
 
@@ -51,8 +54,8 @@ async function loadConfigs() {
 
 function resetForm() {
   editingId.value = null
-  form.configGroup = 'gitlab.'
-  form.configKey = 'repoUrl'
+  form.configGroup = ''
+  form.configKey = ''
   form.configName = ''
   form.valueType = 'TEXT'
   form.value = ''
@@ -66,6 +69,7 @@ function openCreate() {
 }
 
 function openEdit(row: SysConfigItem) {
+  if (managedGitlabKey(row)) return
   editingId.value = row.id
   form.configGroup = row.configGroup
   form.configKey = row.configKey
@@ -80,6 +84,10 @@ function openEdit(row: SysConfigItem) {
 async function submit() {
   if (!form.configGroup.trim() || !form.configKey.trim() || !form.configName.trim()) {
     ElMessage.warning('请填写配置分组、配置键和配置名称')
+    return
+  }
+  if (managedGitlabKey(form)) {
+    ElMessage.warning('请到“系统集成 → GitLab”维护该配置')
     return
   }
   submitting.value = true
@@ -101,9 +109,8 @@ async function submit() {
     ElMessage.success('系统配置已保存')
     dialogVisible.value = false
     await loadConfigs()
-  } catch (error) {
+  } catch {
     ElMessage.error('保存系统配置失败')
-    console.error(error)
   } finally {
     submitting.value = false
   }
@@ -123,7 +130,7 @@ onMounted(() => {
   <div class="page-card table-card">
     <div class="page-header">
       <div>
-        <p class="page-desc">配置 GitLab、ELK 等系统参数；密码、Token、API Key 等敏感值只脱敏展示。</p>
+        <p class="page-desc">管理系统参数。密码、Token、API Key 等敏感值仅脱敏展示。</p>
       </div>
     </div>
 
@@ -131,8 +138,11 @@ onMounted(() => {
       type="info"
       show-icon
       :closable="false"
-      title="GitLab 配置约定：configGroup 使用 gitlab.业务线；configKey 使用 repoUrl 和 accessToken。accessToken 的 valueType 请选择 SECRET。"
-    />
+      title="GitLab 全局连接与生产分支在此只读，业务线覆盖仍按原分组维护。"
+    >
+      <router-link v-if="canViewIntegrations" :to="gitlabLink">前往系统集成 → GitLab</router-link>
+      <span v-else>请联系有系统集成权限的管理员维护 GitLab。</span>
+    </el-alert>
     <el-alert
       class="config-tip"
       type="info"
@@ -177,7 +187,11 @@ onMounted(() => {
       </el-table-column>
       <el-table-column label="操作" width="100">
         <template #default="{ row }">
-          <el-button v-if="canUpdate" link type="primary" @click="openEdit(row)">编辑</el-button>
+          <template v-if="managedGitlabKey(row)">
+            <router-link v-if="canViewIntegrations" :to="gitlabLink">前往 GitLab</router-link>
+            <span v-else>只读</span>
+          </template>
+          <el-button v-else-if="canUpdate" link type="primary" @click="openEdit(row)">编辑</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -201,7 +215,7 @@ onMounted(() => {
         </el-select>
       </el-form-item>
       <el-form-item label="配置值">
-        <el-input v-model="form.value" :placeholder="editingId && form.valueType === 'SECRET' ? '留空则保持原敏感值不变' : '请输入配置值'" />
+        <el-input v-model="form.value" :type="form.valueType === 'SECRET' ? 'password' : 'text'" autocomplete="new-password" :placeholder="editingId && form.valueType === 'SECRET' ? '留空则保持原敏感值不变' : '请输入配置值'" />
       </el-form-item>
       <el-form-item label="备注">
         <el-input v-model="form.remark" type="textarea" :rows="3" />
@@ -225,6 +239,10 @@ onMounted(() => {
 
 .filter-form {
   margin-top: 16px;
+}
+
+.table-card a {
+  color: var(--el-color-primary);
 }
 
 .config-tip {

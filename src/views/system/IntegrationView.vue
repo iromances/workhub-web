@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import {
@@ -14,6 +14,7 @@ import {
   updateIntegrationSystem,
 } from '@/api/integration'
 import { useAuthStore } from '@/stores/auth'
+import GitlabIntegrationPanel from './GitlabIntegrationPanel.vue'
 import {
   AUTH_TYPE_LABELS,
   INTEGRATION_METHOD_LABELS,
@@ -133,6 +134,7 @@ async function loadSystems() {
 }
 
 async function probe(row: IntegrationSystem) {
+  if (!canUpdate.value) return
   probingId.value = row.id
   try {
     const result = await probeIntegrationSystem(row.id)
@@ -150,6 +152,7 @@ async function probe(row: IntegrationSystem) {
 }
 
 async function openDetail(row: IntegrationSystem) {
+  detail.value = null
   detailVisible.value = true
   detailLoading.value = true
   editingCapabilities.value = false
@@ -469,12 +472,17 @@ function gotoSystemConfig(group: string) {
   router.push({ path: '/system-config', query: { configGroup: group } })
 }
 
-onMounted(() => {
-  if (route.query.systemCode) {
-    ElMessage.info(`系统编码 ${route.query.systemCode} 的详情可在列表中打开`)
-  }
-  loadSystems()
+function openLinkedSystem() {
+  if (route.path !== '/system/integrations' || !route.query.systemCode) return
+  const system = systems.value.find(item => item.systemCode === route.query.systemCode)
+  if (system) void openDetail(system)
+}
+
+onMounted(async () => {
+  await loadSystems()
+  openLinkedSystem()
 })
+watch(() => route.fullPath, openLinkedSystem)
 </script>
 
 <template>
@@ -482,7 +490,7 @@ onMounted(() => {
     <div class="page-header">
       <div>
         <p class="page-desc">
-          可视化管理外部系统接入台账：集成方式、认证方式与接入能力目录；连接配置（地址、账号、Token）在系统配置中维护，此处仅展示配置状态。
+          查看外部系统接入能力，在详情中维护禅道、Jenkins 和 GitLab 的连接配置及 GitLab 仓库策略。
         </p>
       </div>
       <el-button v-if="canCreate" type="primary" @click="openCreate">新增系统</el-button>
@@ -516,6 +524,7 @@ onMounted(() => {
           <el-button link type="primary" @click="openDetail(row)">详情</el-button>
           <el-button v-if="canUpdate" link type="primary" @click="openEdit(row)">编辑</el-button>
           <el-button
+            v-if="canUpdate"
             link
             type="success"
             :loading="probingId === row.id"
@@ -526,7 +535,7 @@ onMounted(() => {
     </el-table>
   </div>
 
-  <el-dialog v-model="detailVisible" :title="detail ? `集成系统：${detail.systemName}` : '集成系统详情'" width="960px" top="6vh">
+  <el-dialog v-model="detailVisible" :title="detail ? `集成系统：${detail.systemName}` : '集成系统详情'" width="min(960px, 96vw)" top="6vh">
     <div v-loading="detailLoading">
       <template v-if="detail">
         <el-descriptions :column="3" border size="small">
@@ -539,6 +548,12 @@ onMounted(() => {
           <el-descriptions-item label="能力数">{{ detail.capabilities.length }}</el-descriptions-item>
           <el-descriptions-item label="备注">{{ detail.remark || '—' }}</el-descriptions-item>
         </el-descriptions>
+
+        <GitlabIntegrationPanel
+          v-if="detailVisible && detail.systemCode === 'GITLAB'"
+          :key="detail.id" :system-id="detail.id" :can-update="canUpdate" :probing="probingId === detail.id"
+          @saved="refreshDetail" @probe="detail && probe(detail)"
+        />
 
         <h4 class="section-title">连接配置状态</h4>
         <el-table :data="detail.configGroupStatuses" size="small">
@@ -558,7 +573,8 @@ onMounted(() => {
           </el-table-column>
           <el-table-column label="操作" width="120">
             <template #default="{ row }">
-              <el-button link type="primary" size="small" @click="gotoSystemConfig(row.group)">去系统配置</el-button>
+              <span v-if="detail?.systemCode === 'GITLAB' && row.group === 'gitlab.global'">本页维护</span>
+              <el-button v-else-if="authStore.hasAnyPermission(['system:config:view'])" link type="primary" size="small" @click="gotoSystemConfig(row.group)">去系统配置</el-button>
             </template>
           </el-table-column>
         </el-table>
