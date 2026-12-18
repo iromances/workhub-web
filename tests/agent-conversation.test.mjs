@@ -11,6 +11,41 @@ async function loadModule(relativePath) {
 }
 
 const conversation = await loadModule('../src/views/agent/agentConversation.ts')
+const { nextRemoteCheck, reviewChoices } = await loadModule('../src/views/agent/collaborationActions.ts')
+
+test('仅活动订阅显示下次核对时间，终态和人工处理不显示旧时间', () => {
+  const next_at = '2026-12-16T01:00:00Z'
+  assert.equal(nextRemoteCheck({ watch_status: 'ACTIVE', next_at }), next_at)
+  for (const watch_status of ['DONE', 'MANUAL', undefined]) {
+    assert.equal(nextRemoteCheck({ watch_status, next_at }), undefined)
+  }
+})
+
+test('人工裁决不接受缺失、失效或上轮的核查报告', () => {
+  const item = { kind:'REMOTE_CHECK', activeArtifactId:'v2', reviewState:'PENDING', attemptState:'SUCCEEDED' }
+  const report = { id:'v2', gaps:[] }
+  const none = { accept:false, return:false }
+  assert.deepEqual(reviewChoices(item), none)
+  assert.deepEqual(reviewChoices(item, { ...report, id:'v1' }), none)
+  assert.deepEqual(reviewChoices({ ...item, attemptState:'CANCELED' }, report), none)
+  assert.deepEqual(reviewChoices({ ...item, reviewState:'RETURNED' }, report), none)
+  assert.deepEqual(reviewChoices(item, { ...report, gaps:['A'] }), { accept:false, return:true })
+  assert.deepEqual(reviewChoices(item, report), { accept:true, return:true })
+  assert.equal(reviewChoices({ ...item, kind:'TEST_CHECK', reviewState:'ESCALATED' }, report).accept, true)
+})
+
+test('工单协作名称按契约区分研发、测试、上线后核查、巡检及未知阶段', () => {
+  const label = conversation.ticketCollaborationLabel
+  assert.equal(label('TICKET_DEV', 'DEV_REVIEW'), '研发交付')
+  assert.equal(label('TICKET_ACCEPT', 'TEST_CHECK'), '测试核查')
+  assert.equal(label('TICKET_VERIFY', 'TEST_CHECK'), '上线后核查')
+  assert.equal(label(null, 'SCHEDULED_INSPECTION'), '巡检')
+  assert.equal(label(undefined, 'SPECIAL_INSPECTION'), '巡检')
+  assert.equal(label(undefined, 'TEST_CHECK'), '阶段待核对')
+  assert.equal(label('FUTURE', 'SPECIAL_INSPECTION'), '阶段待核对')
+  assert.equal(label('constructor', 'TEST_CHECK'), '阶段待核对')
+  assert.equal(conversation.conversationSourceLabel('COLLAB'), '协作')
+})
 const { layoutViewKey } = await loadModule('../src/layouts/layoutViewKey.ts')
 
 const message = (ordinal, role, extra = {}) => ({

@@ -9,6 +9,7 @@ import type {
   IterationTicketOptions,
 } from '@/types/iteration-ticket'
 import { localTime } from '@/views/agent/agentPresentation'
+import { ticketCollaborationLabel } from '@/views/agent/agentConversation'
 import {
   ATTRIBUTION_STATUS_META,
   developerOwnerText,
@@ -20,6 +21,9 @@ import {
   TICKET_LOG_LABELS,
   TICKET_SOURCE_LABELS,
 } from './iterationTicket'
+
+import { readRows as readCollaboration } from '@/api/agentCollaboration'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
   modelValue: boolean
@@ -86,6 +90,22 @@ watch(
   },
   { immediate: true },
 )
+
+const auth=useAuthStore()
+const collaborationStates:Record<string,string>={ACCEPTED:'报告通过',ACTIVE:'办理中',ESCALATED:'待接管',CANCELED:'已取消'}
+const related=ref<{objective:string;id:string;kind:string;status:string;phase?:string;expired_at?:string}[]>([])
+const linkFailure=ref(false)
+watch(()=>[props.modelValue,props.ticket?.id,props.ticket?.version,auth.hasPermission('agent:view')],async (_,__,cleanup)=>{
+  let current=true
+  cleanup(()=>{current=false})
+  related.value=[]
+  linkFailure.value=false
+  if(!props.modelValue || !props.ticket || !auth.hasPermission('agent:view') || !auth.hasPermission('demand:ticket:view')) return
+  try {
+    const rows=await readCollaboration<typeof related.value>('tickets/'+props.ticket.id+'/items')
+    if(current) related.value=rows
+  } catch { if(current) linkFailure.value=true }
+},{immediate:true})
 
 const activeStep = computed(() => (props.ticket ? stageStepIndex(props.ticket.status) : 0))
 
@@ -197,6 +217,14 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
     </template>
 
     <div v-if="ticket" class="drawer-body">
+      <el-alert v-if="linkFailure" type="warning" title="协作记录暂不可用，仍可办理工单" />
+      <section v-if="related.length">
+        <strong>关联协作事项</strong>
+        <p v-for="row in related" :key="row.id">
+          <router-link :to="'/agents/collaboration/items/'+row.id">{{ ticketCollaborationLabel(row.phase,row.kind) }} · {{ row.objective }}</router-link>
+          {{ row.expired_at?'证据已失效，需重验':collaborationStates[row.status] || '待核对' }}
+        </p>
+      </section>
       <!-- 四阶段进度条 -->
       <div class="progress-bar" v-if="ticket.status !== 'CLOSED'">
         <el-steps :active="activeStep" finish-status="success" simple>

@@ -9,6 +9,15 @@ import AgentConfigDialog from './AgentConfigDialog.vue'
 import { errorText } from './agentPresentation'
 
 /** 数字员工列表：行点击或「进入」跳对话页；行内「记忆」「配置」跳对应子页；创建入口对 agent:view 开放（归属自己）；工单中心从这里进入。 */
+import { readCollaboration } from '@/api/agentCollaboration'
+import type { Capability } from '@/types/agentCollaboration'
+const collaboration = ref(false)
+async function refreshCapability() {
+  collaboration.value = false
+  try { collaboration.value = (await readCollaboration<Capability>('capabilities')).enabled }
+  catch { collaboration.value = false }
+}
+onMounted(refreshCapability)
 const router = useRouter()
 const auth = useAuthStore()
 const canManage = computed(() => auth.hasPermission('agent:manage'))
@@ -87,7 +96,7 @@ onDeactivated(() => { active = false })
 <template>
   <div class="agent-workbench">
     <section class="page-card agent-card">
-      <div class="page-header"><div><h2>数字员工</h2></div><div class="header-actions"><el-button @click="initialize">刷新</el-button><el-button type="primary" @click="configure(null)">创建 Agent</el-button></div></div>
+      <div class="page-header"><div><h2>数字员工</h2></div><div class="header-actions"><el-button v-if="collaboration" @click="router.push('/agents/collaboration')">协作工作台</el-button><el-button @click="initialize">刷新</el-button><el-button type="primary" @click="configure(null)">创建 Agent</el-button></div></div>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="feedback" />
       <el-table v-loading="loading" :data="agents" row-key="id" @row-click="enterWorkspace">
         <el-table-column label="Agent" min-width="190"><template #default="{ row }"><strong>{{ row.configuration.name }}</strong><div class="muted line-clamp">{{ row.configuration.description }}</div></template></el-table-column>

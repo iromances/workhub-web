@@ -21,13 +21,25 @@ export function conversationOf(detail: AgentConversationDetail): AgentConversati
 }
 
 const sourceLabels: Record<AgentConversationSource, string> = {
-  USER: '对话', SCHEDULE: '定时', INTAKE_DEV: '需求开发', ISSUE_FIX: '问题修复',
+  USER: '对话', SCHEDULE: '定时', COLLAB: '协作', INTAKE_DEV: '需求开发', ISSUE_FIX: '问题修复',
   TICKET_DEV: '工单开发', TICKET_ACCEPT: '工单验收', TICKET_VERIFY: '上线复查',
 }
 
 /** 会话来源文案；系统发起的会话（定时、需求开发、问题修复）在列表与标题上标出来源。 */
 export function conversationSourceLabel(source: AgentConversationSource | null | undefined): string {
   return (source && sourceLabels[source]) || '对话'
+}
+
+type TicketPhase = Extract<AgentConversationSource, `TICKET_${string}`>
+const ticketPhases: Record<TicketPhase, string> = {
+  TICKET_DEV: '研发交付', TICKET_ACCEPT: '测试核查', TICKET_VERIFY: '上线后核查',
+}
+
+/** 工单可能由巡检直接生成。只有这种关联没有交接阶段。 */
+export function ticketCollaborationLabel(phase: string | null | undefined, kind: string): string {
+  if (phase && Object.hasOwn(ticketPhases, phase)) return ticketPhases[phase as TicketPhase]
+  if (!phase && (kind === 'SPECIAL_INSPECTION' || kind === 'SCHEDULED_INSPECTION')) return '巡检'
+  return '阶段待核对'
 }
 
 /** 新建会话的详情转为列表项：尚无消息，也没有进行中的轮次。 */
