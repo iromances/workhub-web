@@ -12,6 +12,13 @@ const router = createRouter({
       meta: { public: true, title: '登录' },
     },
     {
+      // 企微扫码确认后跳回的页面，回调地址要配成 <WorkHub 域名>/login/wecom
+      path: '/login/wecom',
+      name: 'wecom-login-callback',
+      component: () => import('@/views/auth/WecomLoginCallbackView.vue'),
+      meta: { public: true, title: '企业微信登录' },
+    },
+    {
       path: '/oauth/authorize',
       name: 'mcp-oauth-authorize',
       component: () => import('@/views/mcp/McpOAuthAuthorizeView.vue'),

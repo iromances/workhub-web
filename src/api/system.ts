@@ -10,8 +10,10 @@ import type {
   SysUserHistory,
   SysUserPasswordRequest,
   SysUserSaveRequest,
+  WecomCandidate,
   WecomLinkRequest,
   WecomLinkResult,
+  WecomSyncResult,
 } from '@/types/system'
 
 import http from './http'
@@ -20,6 +22,8 @@ import http from './http'
 export async function fetchSystemUsers(params?: {
   keyword?: string
   status?: string
+  /** 只看还没有关联企微的账号 */
+  wecomUnlinked?: boolean
   page?: number
   pageSize?: number
 }): Promise<PageResponse<SysUser>> {
@@ -63,6 +67,18 @@ export async function fetchSystemUserHistory(
 /** 按手机号或邮箱解析企业微信 userid，只读不写库 */
 export async function resolveWecomUserLink(request: WecomLinkRequest): Promise<WecomLinkResult> {
   const response = await http.post<ApiResponse<WecomLinkResult>>('/system/users/wecom-link/resolve', request)
+  return response.data.data
+}
+
+/** 可以关联到这个账号的企微成员候选，只读；已关联、重名或没有匹配时为空 */
+export async function fetchWecomCandidates(id: number): Promise<WecomCandidate[]> {
+  const response = await http.get<ApiResponse<WecomCandidate[]>>(`/system/users/${id}/wecom-candidates`)
+  return response.data.data
+}
+
+/** 同步企微通讯录。dryRun=true 只返回计划（将建号、将停用、建议关联），不写库 */
+export async function syncWecomContacts(dryRun: boolean): Promise<WecomSyncResult> {
+  const response = await http.post<ApiResponse<WecomSyncResult>>('/system/users/wecom-sync', null, { params: { dryRun } })
   return response.data.data
 }
 
