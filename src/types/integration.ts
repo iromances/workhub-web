@@ -75,7 +75,31 @@ export interface IntegrationJenkinsConfig {
   instances: IntegrationJenkinsInstance[]
 }
 
+export interface IntegrationGitlabConfig {
+  webApiUrl?: string | null
+  sshHost?: string | null
+  accessTokenConfigured: boolean
+  productionBranch: string
+  repositoriesRoot: string
+  projectGroupSource: string
+  businessLineOverrides: string[]
+  deliverySource: string
+  testBranchRule: string
+  revisionRule: string
+  sharingRule: string
+  isolationRule: string
+  failureRule: string
+}
+
+export interface IntegrationGitlabSave {
+  webApiUrl: string
+  sshHost: string | null
+  productionBranch: string
+  accessToken: string | null
+}
+
 export interface IntegrationSystemConfig {
+  gitlab?: IntegrationGitlabConfig | null
   systemCode: string
   zentao?: IntegrationZentaoConfig | null
   jenkins?: IntegrationJenkinsConfig | null
@@ -97,6 +121,7 @@ export interface IntegrationJenkinsInstanceSave {
 }
 
 export interface IntegrationSystemConfigSaveRequest {
+  gitlab?: IntegrationGitlabSave
   zentao?: IntegrationZentaoConfigSave
   jenkins?: { instances: IntegrationJenkinsInstanceSave[] }
 }
