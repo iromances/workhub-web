@@ -197,7 +197,7 @@ AI 接入弹框中的 CLI 通道从后端 `/manage/system/ai-provider/codex-mode
 - 对话页的配色集中在 `agentChat.css` 的变量上（浅色、青绿主色，与 WorkHub 其他页面一致；首版是深色，2026-12-12 按用户意见改回），只挂在 `.agent-chat` 上；回复正文沿用 `agentReport.css`，与下载的 HTML 报告相同。
 - 正式报告：模型在对话里调用 `submit_report` 后，后端在员工消息上给出 `reportAvailable`；前端只对这些轮次调用 `GET /api/agents/{agentId}/runs/{runId}/report`，由 `AgentReportCard` 以 `structuredAgentReport.ts` 的转义渲染展示并提供 HTML 下载。回复正文与报告卡片的 `.agent-report` 样式由 `AgentChatMessages` 引入 `agentReport.css`，不依赖其他页面。
 - 过程明细：按 `GET /api/agents/{agentId}/runs/{runId}` 取事件，页内折叠展示；中断消息的「查看运行详情」直接展开它，本轮跑过业务监测正式批次时附规则结果表（`AgentMonitorResults`）。停止走 `POST /api/agents/{agentId}/runs/{runId}/cancel`，版本以最新详情为准并重试。
-- 配置页 `AgentSettingsView` + `AgentConfigForm`：名称、描述、AI 接入、模型、业务范围、预警级别与方式、企微机器人 Webhook 地址（员工级，后端加密落库，`AgentDefinition.alertWebhook` 明文回显）。「定时」区块只展示并支持暂停/恢复（`GET/PUT /api/agents/{agentId}/schedule`，以定时版本做乐观锁）；周期与定时指令由数字员工在对话里经 `update_schedule` 设置。
+- 配置页 `AgentSettingsView` + `AgentConfigForm`：名称、描述、AI 接入、模型、业务范围、预警级别与方式、企微机器人 Webhook 地址（员工级，后端加密落库，`AgentDefinition.alertWebhook` 明文回显）。「定时」区块只展示并支持暂停/恢复（`GET/PUT /api/agents/{agentId}/schedule`，以定时版本做乐观锁）；周期与定时指令由数字员工在对话里经 `update_schedule` 设置。「组织关系」区块（REQ-2f35ccc2）维护员工之间的上下级关系：添加下属、解除关系、查看上级与近期组织任务，校验与权限在服务端。
 - 工单中心 `/agent-issues`：勾选同一数字员工的工单「发起修复」（`POST /api/agent-issues/fix`）会新开修复会话并排队一轮，工单上的「修复对话」跳回该会话；审核与测试确认是人工流程，平台只记录结论。
 - 提测页「AI 分支开发」区块由任务标识改为「查看对话」链接（`agentConversationId`）。
 - 类型与 API 分别位于 `src/types/agent.ts`、`src/api/agent.ts`；页面放在 `src/views/agent/`。表单及选择状态留在页面，不新增全局 store。写入携带版本；重发/重试沿用请求标识。
@@ -305,3 +305,13 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 点员工进来直接是这名员工的对话框：工位外壳去掉左侧「对话 / 记忆 / 配置」子导航；记忆、配置改从列表页行内进入（新增「记忆」），两个子页保持浅色页面，页头只留「返回列表」。对话页按用户给的 ZCode Web 会话界面截图复刻排版，配色与 WorkHub 其他页面一致（白色圆角卡片、青绿主色；首版做成深色并铺满主区，2026-12-12 按用户意见改回浅色卡片）：左栏是员工名与状态、新建会话、搜索、分组的会话列表（「对话」「系统会话」，条目带相对时间，悬停或选中时时间让位给删除），可收起；右栏是标题栏（会话标题、来源、更多菜单里的导出与删除、收起列表）、消息流（使用者消息右对齐浅青绿气泡并带复制与编辑后重发，员工消息左对齐无气泡，过程明细是带边框的摘要行，回复中显示「正在组织回复 / 工作中 m 分 s 秒」与「处理中」小胶囊）、贴底的大圆角输入框（高度随内容增长）。2026-12-12（v1.2）按用户确认补充四项：去掉左下角与页头重复的账号行；CLI 接入的员工在输入框右下角支持按会话选择模型与推理强度（`GET /api/agents/{id}/model-options` + `PUT /api/agents/{id}/conversations/{cid}/model`，API 接入保持只读）；回复中允许继续发消息进入排队（排队消息显示状态与单独取消，当前轮结束后自动接续下一轮）；使用者消息新增「编辑后重发」图标（回填输入框作为新消息发送，不改写历史）。截图里仍未做的控件：附件「+」、模式切换、按项目分组、「思考」行、总步数。配色集中在 `agentChat.css` 的变量上，只挂在 `.agent-chat` 上，`agentReport.css` 与下载的 HTML 报告不变。纯函数（`agentConversation.ts`）与单元测试（`tests/agent-conversation.test.mjs`）覆盖分组、相对时间、模型/推理档位与排队消息识别。规格归档于后端仓库 REQ-a94537c5。
 
 协作测试连接只用受信别名。列表分别展示绑定租户、已核验摘要、待复核摘要及失败状态。卡片变化和异常停用后，核验人与恢复人分离，由服务端按最新版本校验。
+
+## 2026-12-18 数字员工组织关系（REQ-2f35ccc2）
+
+组织关系说明员工之间的责任分工（例如巡检负责人负责几条业务线的巡检员工），由管理员或员工归属人在配置页维护，不进入鉴权链路。前端只负责收集与展示，关系的权限、成环与层级、数量上限等校验都在服务端。
+
+- 配置页 `AgentSettingsView` 新增「组织关系」区块：「下属」列表（对方名称、停用标签、有效范围、职责说明、解除）与添加表单（选择员工 → 可选业务线 → 职责说明，最多 200 字）；「上级」列表只展示和解除，上级关系在上级员工的配置页里添加；「近期组织任务」列出最近 10 条发出或收到的任务（方向、对方、标题、范围、状态、逾期、结果摘要），标题可跳到对应会话。
+- 接口：`GET /api/agents/{agentId}/organization`、`POST /api/agents/{agentId}/subordinates`、`DELETE /api/agents/{agentId}/organization/{relationId}`；类型在 `src/types/agent.ts`（`AgentRelationView`、`AgentOrgTaskView`、`AgentOrganization`），调用在 `src/api/agent.ts`，`fetchAgents` 增加可选的每页条数（默认仍是 20，选人时取 100）。
+- 纯逻辑放在 `agentOrganization.ts`（业务线选项由所选员工的授权范围推出、候选下属排除自己、范围文案、任务文案），测试在 `tests/agent-organization.test.mjs`。
+- 会话来源新增 `ORG_TASK`（上级派发）与 `ORG_REPORT`（下属汇报），在会话列表里带标签并归入「系统会话」；首条消息由平台写入，之后同样可以追问。汇报会话只读，其中不能再派发或汇报。
+- 读取失败时显示服务端返回的原因，不显示成「没有关系」；非归属人且无 `agent:manage` 时整块只读。

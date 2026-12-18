@@ -23,9 +23,11 @@ export function conversationOf(detail: AgentConversationDetail): AgentConversati
 const sourceLabels: Record<AgentConversationSource, string> = {
   USER: '对话', SCHEDULE: '定时', COLLAB: '协作', INTAKE_DEV: '需求开发', ISSUE_FIX: '问题修复',
   TICKET_DEV: '工单开发', TICKET_ACCEPT: '工单验收', TICKET_VERIFY: '上线复查',
+  // REQ-2f35ccc2：上级派发给下属的任务会话、下属向上级的汇报会话
+  ORG_TASK: '上级派发', ORG_REPORT: '下属汇报',
 }
 
-/** 会话来源文案；系统发起的会话（定时、需求开发、问题修复）在列表与标题上标出来源。 */
+/** 会话来源文案；系统发起的会话（定时、需求开发、问题修复、上级派发、下属汇报）在列表与标题上标出来源。 */
 export function conversationSourceLabel(source: AgentConversationSource | null | undefined): string {
   return (source && sourceLabels[source]) || '对话'
 }
