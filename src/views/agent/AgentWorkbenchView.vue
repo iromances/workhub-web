@@ -99,7 +99,7 @@ onDeactivated(() => { active = false })
       <div class="page-header"><div><h2>数字员工</h2></div><div class="header-actions"><el-button v-if="collaboration" @click="router.push('/agents/collaboration')">协作工作台</el-button><el-button @click="initialize">刷新</el-button><el-button type="primary" @click="configure(null)">创建 Agent</el-button></div></div>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="feedback" />
       <el-table v-loading="loading" :data="agents" row-key="id" @row-click="enterWorkspace">
-        <el-table-column label="Agent" min-width="190"><template #default="{ row }"><strong>{{ row.configuration.name }}</strong><div class="muted line-clamp">{{ row.configuration.description }}</div></template></el-table-column>
+        <el-table-column label="Agent" min-width="190"><template #default="{ row }"><strong>{{ row.configuration.name }}</strong></template></el-table-column>
         <el-table-column label="模型" min-width="170"><template #default="{ row }"><span>{{ row.configuration.model || '使用接入默认模型' }}</span></template></el-table-column>
         <el-table-column label="授权" width="160"><template #default="{ row }">{{ row.configuration.scopes.length ? row.configuration.scopes.length + ' 个范围' : '不限范围' }}</template></el-table-column>
         <el-table-column label="状态" width="90"><template #default="{ row }"><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '已启用' : '已停用' }}</el-tag></template></el-table-column>
@@ -125,8 +125,6 @@ onDeactivated(() => { active = false })
 .header-actions { display: flex; gap: 8px; }
 .header-actions .el-button + .el-button { margin-left: 0; }
 h2 { margin: 0; }
-.muted { color: #6b7280; font-size: 12px; margin-top: 5px; }
-.line-clamp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 360px; }
 .feedback { margin: 14px 0; }
 .el-pagination { margin-top: 18px; justify-content: flex-end; }
 :deep(.el-table__row) { cursor: pointer; }
