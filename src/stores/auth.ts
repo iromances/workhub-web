@@ -1,9 +1,15 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
-import { fetchCurrentUser, login, updateProfile as updateProfileApi, uploadProfileAvatar } from '@/api/auth'
+import {
+  fetchCurrentUser,
+  login,
+  loginWithWecom,
+  updateProfile as updateProfileApi,
+  uploadProfileAvatar,
+} from '@/api/auth'
 import { fetchMyMcpPersonalTokenContext } from '@/api/mcp'
-import type { LoginRequest, UpdateProfileRequest, UserProfileResponse } from '@/types/auth'
+import type { LoginRequest, LoginResponse, UpdateProfileRequest, UserProfileResponse, WecomLoginRequest } from '@/types/auth'
 import type { MenuItem } from '@/types/menu'
 import { useMcpSession } from './mcpSession'
 
@@ -34,6 +40,16 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function signIn(request: LoginRequest) {
     const response = await login(request)
+    establishSession(response)
+  }
+
+  /** 企业微信扫码登录：企微回调带回的 code 和 state 换登录态，之后与密码登录完全一致。 */
+  async function signInWithWecom(request: WecomLoginRequest) {
+    const response = await loginWithWecom(request)
+    establishSession(response)
+  }
+
+  function establishSession(response: LoginResponse) {
     token.value = response.token
     applyProfile({
       userName: response.userName,
@@ -146,6 +162,7 @@ export const useAuthStore = defineStore('auth', () => {
     profileLoaded,
     isAuthenticated,
     signIn,
+    signInWithWecom,
     loadProfile,
     updateProfile,
     uploadAvatar,

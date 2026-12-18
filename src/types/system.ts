@@ -15,6 +15,11 @@ export interface SysUser {
   roleCodes: string[]
   createdAt?: string
   updatedAt?: string
+  /** 来自企微通讯录镜像；没有关联或还没同步到时为空 */
+  position?: string | null
+  departmentNames?: string[]
+  /** ACTIVE 在职，LEFT 最近一轮同步没有返回，NONE 还没同步到 */
+  wecomActive?: 'ACTIVE' | 'LEFT' | 'NONE'
 }
 
 export interface SysUserSaveRequest {
@@ -30,6 +35,76 @@ export interface SysUserSaveRequest {
 export interface SysUserCreateResponse {
   user: SysUser
   initialPassword: string
+}
+
+/** 管理员为指定账号设置新密码；mustChangePassword 缺省按 true 处理 */
+export interface SysUserPasswordRequest {
+  newPassword: string
+  mustChangePassword?: boolean
+}
+
+export type SysUserHistoryCategory = 'LOGIN' | 'PROFILE' | 'STATUS' | 'ROLE' | 'PASSWORD' | 'OTHER'
+
+export interface SysUserHistoryChange {
+  label: string
+  /** 为空表示这条记录是创建时的初始值 */
+  before?: string | null
+  after: string
+}
+
+export interface SysUserHistory {
+  category: SysUserHistoryCategory
+  action: string
+  title: string
+  changes: SysUserHistoryChange[]
+  /** 没有字段级前后值时的说明：登录失败原因、存量审计描述等 */
+  description?: string | null
+  operatorUserName: string
+  ip?: string | null
+  userAgent?: string | null
+  occurredAt: string
+}
+
+export interface WecomLinkRequest {
+  /** 正在编辑的账号，占用校验时排除自身 */
+  userId?: number
+  mobile?: string
+  email?: string
+}
+
+/** LINKED：已匹配；NOT_FOUND：未匹配到成员；SKIPPED：手机号和邮箱都为空。未配置、无权限、占用冲突等按请求错误返回 */
+export interface WecomLinkResult {
+  status: 'LINKED' | 'NOT_FOUND' | 'SKIPPED'
+  userid?: string | null
+  message?: string | null
+}
+
+/** 可以关联到某个账号的企微成员候选 */
+export interface WecomCandidate {
+  userid: string
+  name: string
+  position?: string | null
+  departmentNames?: string[]
+}
+
+export type WecomSyncAction = 'CREATE' | 'DISABLE' | 'SUGGEST_LINK' | 'MANUAL' | 'WOULD_DISABLE'
+
+export interface WecomSyncPreview {
+  userid: string
+  name: string
+  action: WecomSyncAction | string
+}
+
+/** 企微通讯录一轮同步的计划或结果；dryRun 为 true 时没有写库 */
+export interface WecomSyncResult {
+  dryRun: boolean
+  departmentCount: number
+  memberCount: number
+  created: number
+  disabled: number
+  suggestedLinks: number
+  warnings: string[]
+  preview: WecomSyncPreview[]
 }
 
 export interface SysRole {

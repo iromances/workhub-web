@@ -34,6 +34,21 @@ const sampleTicket = {
   releaseCheckAgentId: null,
 }
 
+test('验收打回后重验，旧测试结论和打回原因不能预填到通过意见', () => {
+  const previous = { ...sampleTicket, testSummary:'第一版测试通过', acceptanceSummary:'第一版验收退回', acceptanceResult:'FAIL' }
+  for (const [action, field] of [['TEST_PASS','testSummary'], ['ACCEPT_PASS','acceptanceSummary']]) {
+    const draft = ticketMod.createDefaultTransitionDraft(previous, action)
+    assert.equal(draft[field], '')
+    assert.equal(ticketMod.buildTransitionPayload(3, draft)[field], undefined)
+    draft[field] = '  第二版已复核  '
+    assert.equal(ticketMod.buildTransitionPayload(3, draft)[field], '第二版已复核')
+  }
+  const first = { ...previous, acceptanceResult:null }
+  assert.equal(ticketMod.createDefaultTransitionDraft(first, 'TEST_PASS').testSummary, first.testSummary)
+  assert.equal(ticketMod.createDefaultTransitionDraft(first, 'ACCEPT_PASS').acceptanceSummary, first.acceptanceSummary)
+  assert.equal(previous.acceptanceSummary, '第一版验收退回')
+})
+
 test('all stage automation toggles default to false (manual first)', () => {
   for (const action of ['START_DEV', 'SUBMIT_TEST', 'TEST_PASS', 'RELEASE_DONE']) {
     const draft = ticketMod.createDefaultTransitionDraft(sampleTicket, action)
