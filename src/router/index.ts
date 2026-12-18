@@ -42,6 +42,12 @@ const router = createRouter({
           meta: { title: '数字员工', activeMenu: '/agents', permission: 'agent:view' },
         },
         {
+          path: 'agents/collaboration/:section(items|teams|inbox|digests|peers|governance)?/:id?',
+          name: 'agent-collaboration',
+          component: () => import('@/views/agent/CollaborationView.vue'),
+          meta: { title: '协作工作台', activeMenu: '/agents', permission: 'agent:view' },
+        },
+        {
           path: 'agents/:agentId',
           component: () => import('@/views/agent/AgentWorkspaceView.vue'),
           redirect: to => ({ path: `/agents/${to.params.agentId}/conversations` }),

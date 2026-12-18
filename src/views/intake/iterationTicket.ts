@@ -186,7 +186,7 @@ export function createDefaultTransitionDraft(
     IterationTicket,
     | 'devOwner' | 'testOwner' | 'acceptanceOwner' | 'releaseOwner'
     | 'repoName' | 'branchName' | 'commitSha' | 'mrUrl' | 'devSummary'
-    | 'testEnvCode' | 'testSummary' | 'acceptanceSummary' | 'releaseVersion' | 'releaseSummary'
+    | 'testEnvCode' | 'testSummary' | 'acceptanceResult' | 'acceptanceSummary' | 'releaseVersion' | 'releaseSummary'
     | 'sourceAgentId' | 'devAgentId' | 'acceptanceAgentId' | 'releaseCheckAgentId'
   >,
   action: IterationTicketAction,
@@ -213,10 +213,11 @@ export function createDefaultTransitionDraft(
     zentaoUrl: '',
     autoTriggerJenkins: false,
     jenkinsBindingId: '',
-    testSummary: ticket.testSummary || '',
+    // 验收打回后必须区分上轮说明和本轮输入，旧记录仍可从详情和流转日志查看。
+    testSummary: ticket.acceptanceResult === 'FAIL' ? '' : ticket.testSummary || '',
     autoAiAcceptance: false,
     acceptanceAgentId: ticket.acceptanceAgentId || ticket.sourceAgentId || '',
-    acceptanceSummary: ticket.acceptanceSummary || '',
+    acceptanceSummary: ticket.acceptanceResult === 'FAIL' ? '' : ticket.acceptanceSummary || '',
     autoPostReleaseCheck: false,
     releaseCheckAgentId: ticket.releaseCheckAgentId || ticket.sourceAgentId || '',
     releaseVersion: ticket.releaseVersion || '',

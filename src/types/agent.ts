@@ -108,7 +108,7 @@ export interface AgentScheduleUpdateRequest { expectedVersion: number; enabled: 
 /** ===== 对话式交互与记忆管理（REQ-5e0a9e11，design §3）===== */
 
 /** 会话来源：人工对话、定时执行、需求 AI 开发、迭代工单开发/验收/复查；系统发起的会话首条消息由平台写入，之后同样可以追问。 */
-export type AgentConversationSource = 'USER' | 'SCHEDULE' | 'INTAKE_DEV' | 'ISSUE_FIX' | 'TICKET_DEV' | 'TICKET_ACCEPT' | 'TICKET_VERIFY'
+export type AgentConversationSource = 'USER' | 'SCHEDULE' | 'COLLAB' | 'INTAKE_DEV' | 'ISSUE_FIX' | 'TICKET_DEV' | 'TICKET_ACCEPT' | 'TICKET_VERIFY'
 
 /** 会话的公共字段；version 为乐观锁版本，删除会话时回传。model/reasoningLevel 为 CLI 接入的会话级覆盖值。 */
 export interface AgentConversationInfo {
