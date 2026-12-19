@@ -55,6 +55,13 @@ const router = createRouter({
           meta: { title: '协作工作台', activeMenu: '/agents', permission: 'agent:view' },
         },
         {
+          // REQ-16c4487d 组织关系：与数字员工并列的独立菜单（Agent团队目录下）；带 ?agentId= 进入时选中该员工
+          path: 'agents/organization',
+          name: 'agent-organization',
+          component: () => import('@/views/agent/AgentOrganizationView.vue'),
+          meta: { title: '组织关系', activeMenu: '/agents/organization', permission: 'agent:org:view' },
+        },
+        {
           path: 'agents/:agentId',
           component: () => import('@/views/agent/AgentWorkspaceView.vue'),
           redirect: to => ({ path: `/agents/${to.params.agentId}/conversations` }),
