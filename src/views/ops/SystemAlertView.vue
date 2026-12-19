@@ -23,6 +23,8 @@ import { fetchProjectGroups } from '@/api/project'
 import { useAuthStore } from '@/stores/auth'
 import NotifyPolicyPanel from './patrol/NotifyPolicyPanel.vue'
 import OncallRosterPanel from './patrol/OncallRosterPanel.vue'
+import SignalConfigPanel from './patrol/SignalConfigPanel.vue'
+import SignalIncidentPanel from './patrol/SignalIncidentPanel.vue'
 import type {
   SystemAlertDashboard,
   SystemAlertCleanupTask,
@@ -63,8 +65,8 @@ const drawerVisible = ref(false)
 const ruleDrawerVisible = ref(false)
 const editingId = ref<number | null>(null)
 const editingRuleId = ref<number | null>(null)
-// oncall、notifyPolicy：数字员工巡检团队问题发现与通报闭环（REQ-8537152e）的两个页签，内容在各自面板里自管
-const activeTab = ref<'systemError' | 'slowSql' | 'scopes' | 'rules' | 'oncall' | 'notifyPolicy'>('systemError')
+// oncall、notifyPolicy、signalIncidents、signalConfig：数字员工巡检团队问题发现与通报闭环（REQ-8537152e）的页签，内容在各自面板里自管
+const activeTab = ref<'systemError' | 'slowSql' | 'scopes' | 'rules' | 'oncall' | 'notifyPolicy' | 'signalIncidents' | 'signalConfig'>('systemError')
 const businessLines = ref<ProjectGroup[]>([])
 const dashboard = ref<SystemAlertDashboard>({
   totalCount: 0,
@@ -766,7 +768,7 @@ function pollCleanupTask(taskId: number) {
 
 function handleTabChange() {
   filters.page = 1
-  if (activeTab.value === 'oncall' || activeTab.value === 'notifyPolicy') {
+  if (activeTab.value === 'oncall' || activeTab.value === 'notifyPolicy' || activeTab.value === 'signalIncidents' || activeTab.value === 'signalConfig') {
     return
   }
   if (activeTab.value === 'scopes') {
@@ -855,6 +857,8 @@ onBeforeUnmount(() => {
         <el-tab-pane label="过滤规则" name="rules" />
         <el-tab-pane label="值班与责任表" name="oncall" />
         <el-tab-pane label="通报策略" name="notifyPolicy" />
+        <el-tab-pane label="信号事件" name="signalIncidents" />
+        <el-tab-pane label="信号配置" name="signalConfig" />
       </el-tabs>
       <div class="header-buttons">
         <el-button v-if="activeTab === 'scopes' && canCreate" type="primary" @click="openCreate">新增关注业务线</el-button>
@@ -1129,6 +1133,8 @@ onBeforeUnmount(() => {
 
     <OncallRosterPanel v-else-if="activeTab === 'oncall'" />
     <NotifyPolicyPanel v-else-if="activeTab === 'notifyPolicy'" />
+    <SignalIncidentPanel v-else-if="activeTab === 'signalIncidents'" />
+    <SignalConfigPanel v-else-if="activeTab === 'signalConfig'" />
   </div>
 
   <el-drawer v-model="drawerVisible" :title="editingId ? '编辑关注业务线' : '新增关注业务线'" size="620px">

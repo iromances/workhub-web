@@ -25,14 +25,17 @@ const sourceLabels: Record<AgentConversationSource, string> = {
   TICKET_DEV: '工单开发', TICKET_ACCEPT: '工单验收', TICKET_VERIFY: '上线复查',
   // REQ-2f35ccc2：上级派发给下属的任务会话、下属向上级的汇报会话
   ORG_TASK: '上级派发', ORG_REPORT: '下属汇报',
+  // REQ-8537152e：平台把信号事件攒批派给巡检员工的值班会话、工单待上线与已上线后的复查
+  SIGNAL: '信号核实', TICKET_RECHECK: '工单复查',
 }
 
-/** 会话来源文案；系统发起的会话（定时、需求开发、问题修复、上级派发、下属汇报）在列表与标题上标出来源。 */
+/** 会话来源文案；系统发起的会话（定时、需求开发、问题修复、上级派发、下属汇报、信号核实、工单复查）在列表与标题上标出来源。 */
 export function conversationSourceLabel(source: AgentConversationSource | null | undefined): string {
   return (source && sourceLabels[source]) || '对话'
 }
 
-type TicketPhase = Extract<AgentConversationSource, `TICKET_${string}`>
+/** 工单流转的交接阶段；TICKET_RECHECK 是平台发起的复查，不是交接阶段。 */
+type TicketPhase = 'TICKET_DEV' | 'TICKET_ACCEPT' | 'TICKET_VERIFY'
 const ticketPhases: Record<TicketPhase, string> = {
   TICKET_DEV: '研发交付', TICKET_ACCEPT: '测试核查', TICKET_VERIFY: '上线后核查',
 }
