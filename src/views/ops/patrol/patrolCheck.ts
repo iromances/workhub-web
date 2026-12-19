@@ -1,9 +1,11 @@
 import type { LineReconcile, MissingCheck, PatrolCheckPayload, PatrolRequiredCheck, PatrolTask, TaskBrief } from '@/types/signal'
 import { formatUtc, triggerTypeLabel } from './signalConfig'
+import { ALL_BUSINESS_LINES, environmentLabel, scopeLabel } from './patrolConfig'
 
 /**
  * 应检清单、巡检任务缺项与巡检负责人对账的纯逻辑（REQ-8537152e 阶段 3）：只做文案、归一化与表单校验。
  * 缺项怎么算、例外什么时候回报给负责人都在后端，这里不重复实现。
+ * v1.4 起检查项可以配给「全部业务线」或某条业务线的「全部环境」：业务线自己配过清单就只用它那一份，没配过用全部业务线那一份。
  */
 
 /** 检查项编号：与后端的校验一致。 */
@@ -101,16 +103,21 @@ export function validateParams(text: string): string {
   return ''
 }
 
-/** 应检清单表单校验：返回第一条错误文案，通过时返回空串。 */
+/**
+ * 应检清单表单校验：业务线可以选「全部业务线」，环境可以选「全部环境」；全部业务线的检查项不绑定某一条业务线支持的环境。
+ * 返回第一条错误文案，通过时返回空串。
+ */
 export function validateCheckForm(
   form: PatrolCheckPayload,
   options: { lines: { code: string; environments: string[] }[]; checks: PatrolRequiredCheck[]; editingId: number | null },
 ): string {
   if (!form.businessLineCode) return '请选择业务线'
-  const line = options.lines.find(item => item.code === form.businessLineCode)
-  if (!line) return '该业务线不存在或未启用'
-  if (!form.environmentCode) return '请选择环境'
-  if (line.environments.length > 0 && !line.environments.includes(form.environmentCode)) return '环境不在这条业务线支持的范围里'
+  const everyLine = form.businessLineCode === ALL_BUSINESS_LINES
+  const line = everyLine ? undefined : options.lines.find(item => item.code === form.businessLineCode)
+  if (!everyLine && !line) return '该业务线不存在或未启用'
+  if (line && form.environmentCode && line.environments.length > 0 && !line.environments.includes(form.environmentCode)) {
+    return '环境不在这条业务线支持的范围里'
+  }
   const code = form.checkCode.trim().toUpperCase()
   if (!CHECK_CODE_PATTERN.test(code)) return '检查项编号须是 1 到 64 位的大写字母、数字或下划线，并以字母开头'
   const duplicated = options.checks.some(check =>
@@ -118,7 +125,7 @@ export function validateCheckForm(
     && check.businessLineCode === form.businessLineCode
     && check.environmentCode === form.environmentCode
     && check.checkCode === code)
-  if (duplicated) return '该业务线在该环境下已有这个检查项'
+  if (duplicated) return `${scopeLabel(form.businessLineCode)}在${environmentLabel(form.environmentCode)}下已有这个检查项`
   if (!form.category.trim()) return '请填写检查类别'
   if (form.category.trim().length > 64) return '检查类别不能超过 64 个字符'
   if (!form.title.trim()) return '请填写检查内容'

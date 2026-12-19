@@ -1,28 +1,11 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import ts from 'typescript'
 
-/** 纯逻辑模块转译后直接加载，沿用 agent-report.test.mjs 的做法，不依赖测试框架。 */
-function compile(source) {
-  return ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext } }).outputText
-}
+import { loadTsModule } from './load-ts-module.mjs'
 
-function read(relativePath) {
-  return readFileSync(new URL(relativePath, import.meta.url), 'utf8')
-}
-
-function dataUrl(text) {
-  return `data:text/javascript;base64,${Buffer.from(text).toString('base64')}`
-}
-
-const configSource = compile(read('../src/views/ops/patrol/signalConfig.ts'))
-// patrolCheck 从 signalConfig 取时间格式与触发方式的文案：数据地址里的模块不能相对导入，把两段转译结果拼成一个模块加载
-const patrolSource = compile(read('../src/views/ops/patrol/patrolCheck.ts')
-  .replace("import { formatUtc, triggerTypeLabel } from './signalConfig'", ''))
-
-const config = await import(dataUrl(configSource))
-const patrol = await import(dataUrl(`${configSource}\n${patrolSource}`))
+// 纯逻辑模块连同它相对导入的依赖一起转译加载，沿用 agent-report.test.mjs 的做法，不依赖测试框架
+const config = await loadTsModule(new URL('../src/views/ops/patrol/signalConfig.ts', import.meta.url))
+const patrol = await loadTsModule(new URL('../src/views/ops/patrol/patrolCheck.ts', import.meta.url))
 
 test('任务状态、缺项原因都有文案，未知值原样显示', () => {
   assert.equal(patrol.taskStatusLabel('REPORTED'), '已出报告')
@@ -65,10 +48,16 @@ test('应检清单表单校验：业务线与环境、编号、内容、参数�
   assert.equal(patrol.validateCheckForm(valid(), { lines, checks, editingId: null }), '')
   assert.equal(patrol.validateCheckForm({ ...valid(), businessLineCode: '' }, { lines, checks, editingId: null }), '请选择业务线')
   assert.equal(patrol.validateCheckForm({ ...valid(), businessLineCode: 'BL000099' }, { lines, checks, editingId: null }), '该业务线不存在或未启用')
-  assert.equal(patrol.validateCheckForm({ ...valid(), environmentCode: '' }, { lines, checks, editingId: null }), '请选择环境')
+  // v1.4：环境留空表示全部环境；业务线可以选全部业务线，它不绑定某一条业务线支持的环境
+  assert.equal(patrol.validateCheckForm({ ...valid(), environmentCode: '' }, { lines, checks, editingId: null }), '')
   assert.equal(patrol.validateCheckForm({ ...valid(), environmentCode: 'UAT' }, { lines, checks, editingId: null }), '环境不在这条业务线支持的范围里')
-  // 编号不分大小写，与同线同环境的其他检查项不能重名；编辑自己时不算
-  assert.equal(patrol.validateCheckForm({ ...valid(), checkCode: 'disk_usage' }, { lines, checks, editingId: null }), '该业务线在该环境下已有这个检查项')
+  assert.equal(patrol.validateCheckForm({ ...valid(), businessLineCode: '*', environmentCode: 'UAT' }, { lines, checks, editingId: null }), '')
+  // 编号不分大小写，与同范围的其他检查项不能重名；编辑自己时不算
+  assert.equal(patrol.validateCheckForm({ ...valid(), checkCode: 'disk_usage' }, { lines, checks, editingId: null }), '该业务线在PROD下已有这个检查项')
+  const shared = [{ id: 2, businessLineCode: '*', environmentCode: '', checkCode: 'DISK_USAGE' }]
+  assert.equal(patrol.validateCheckForm({ ...valid(), checkCode: 'disk_usage' }, { lines, checks: shared, editingId: null }), '', '全部业务线的检查项不占具体业务线的位置')
+  assert.equal(patrol.validateCheckForm({ ...valid(), businessLineCode: '*', environmentCode: '', checkCode: 'disk_usage' }, { lines, checks: shared, editingId: null }), '全部业务线在全部环境下已有这个检查项')
+  assert.equal(patrol.validateCheckForm({ ...valid(), environmentCode: '', checkCode: 'disk_usage' }, { lines, checks: [{ id: 3, businessLineCode: 'BL000012', environmentCode: '', checkCode: 'DISK_USAGE' }], editingId: null }), '该业务线在全部环境下已有这个检查项')
   assert.equal(patrol.validateCheckForm({ ...valid(), checkCode: 'disk_usage' }, { lines, checks, editingId: 1 }), '')
   assert.equal(patrol.validateCheckForm({ ...valid(), checkCode: 'bad-code' }, { lines, checks, editingId: null }),
     '检查项编号须是 1 到 64 位的大写字母、数字或下划线，并以字母开头')

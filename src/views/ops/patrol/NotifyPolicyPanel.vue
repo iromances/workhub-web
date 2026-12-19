@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * 通报策略（REQ-8537152e）：按业务线、环境、级别配置通报渠道、响应与解决时限、静默期。
- * 系统预警页的一个页签，权限沿用系统预警，不新增权限码。静默期去重、时限判定与升级都在后端。
+ * 通报策略（REQ-8537152e）：按业务线（或全部业务线）、环境（或全部环境）、级别配置通报渠道、响应与解决时限、静默期。
+ * v1.4 起是「Agent团队」下的独立菜单（AgentNotifyPolicyView）；读接口另接受菜单的权限码，增改删仍用系统预警的权限码。
+ * 静默期去重、时限判定与升级都在后端：同一级别下，具体业务线、具体环境的策略优先，没有的退到全部业务线的。
  */
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -16,11 +17,16 @@ import { useAuthStore } from '@/stores/auth'
 import type { NotifyPolicy, NotifyPolicyPayload, PatrolConfigOptions } from '@/types/patrol'
 import { severityTone } from '@/views/intake/patrolDashboard'
 import {
+  ALL_BUSINESS_LINES,
+  ALL_BUSINESS_LINES_LABEL,
   ALL_ENVIRONMENTS,
   NOTIFY_CHANNELS,
   POLICY_SEVERITIES,
+  businessLineChoices,
+  businessLineLabel,
   channelLabels,
   emptyPolicyForm,
+  environmentChoices as environmentChoiceList,
   environmentLabel,
   minutesText,
   nextPolicySeverity,
@@ -45,25 +51,20 @@ const dialogVisible = ref(false)
 const editingId = ref<number | null>(null)
 const form = ref<NotifyPolicyPayload>(emptyPolicyForm())
 
-const lineChoices = computed(() => {
-  const choices = new Map<string, string>()
-  for (const line of options.value.businessLines) choices.set(line.code, line.name)
-  for (const row of rows.value) if (!choices.has(row.businessLineCode)) choices.set(row.businessLineCode, row.businessLineName)
-  return [...choices.entries()].map(([code, name]) => ({ value: code, label: name === code ? code : `${name}（${code}）` }))
-})
+/** 筛选：全部业务线（只看对全部业务线生效的记录）、启用的业务线，加上表里已配置但后来停用的业务线。 */
+const lineChoices = computed(() => businessLineChoices(options.value.businessLines, rows.value))
+
+/** 新增时的业务线下拉：第一项是全部业务线，其后是启用的业务线。 */
+const formLineChoices = computed(() => [{ code: ALL_BUSINESS_LINES, name: ALL_BUSINESS_LINES_LABEL }, ...options.value.businessLines])
 
 const selectedLine = computed(() => options.value.businessLines.find(line => line.code === form.value.businessLineCode))
+const forAllLines = computed(() => form.value.businessLineCode === ALL_BUSINESS_LINES)
 
-const environmentChoices = computed(() => {
-  const list = (selectedLine.value?.environments || []).map(code => ({ value: code, label: code }))
-  if (form.value.environmentCode && !list.some(item => item.value === form.value.environmentCode)) {
-    list.push({ value: form.value.environmentCode, label: `${form.value.environmentCode}（当前值）` })
-  }
-  return [{ value: ALL_ENVIRONMENTS, label: '全部环境' }, ...list]
-})
+/** 环境下拉：全部环境 + 该业务线支持的环境；已保存的旧值不在支持范围内时也要能显示。选了全部业务线时只有全部环境。 */
+const environmentChoices = computed(() => environmentChoiceList(selectedLine.value?.environments, form.value.environmentCode))
 
 function lineText(code: string, name: string): string {
-  return name && name !== code ? `${name}（${code}）` : code
+  return businessLineLabel(code, name)
 }
 
 function suppressText(row: NotifyPolicy): string {
@@ -178,11 +179,12 @@ onMounted(async () => {
     <p class="panel-desc">
       配置了策略的级别，巡检通报按这里定的渠道发给值班人，同一问题在静默期内不重复通报；工单按这里的时限计时，响应超时升级给备值班与业务负责人，解决超时升级给平台负责人。
       没有配置策略的级别，沿用数字员工自己的预警设置。
+      业务线选「全部业务线」的策略对所有业务线生效；同一级别下，这条业务线在这个环境、或它的全部环境里配了策略就用它自己的。
     </p>
 
     <el-form inline class="filter-form" @submit.prevent="load">
       <el-form-item label="业务线">
-        <el-select v-model="filterLine" placeholder="全部业务线" clearable filterable class="line-select" @change="load">
+        <el-select v-model="filterLine" placeholder="不限业务线" clearable filterable class="line-select" @change="load">
           <el-option v-for="line in lineChoices" :key="line.value" :label="line.label" :value="line.value" />
         </el-select>
       </el-form-item>
@@ -229,15 +231,16 @@ onMounted(async () => {
         <el-form-item label="业务线">
           <el-select v-model="form.businessLineCode" :disabled="editingId != null" filterable placeholder="请选择业务线" @change="onLineChange">
             <el-option
-              v-for="line in (editingId == null ? options.businessLines : [{ code: form.businessLineCode, name: rows.find(item => item.id === editingId)?.businessLineName || form.businessLineCode }])"
+              v-for="line in (editingId == null ? formLineChoices : [{ code: form.businessLineCode, name: rows.find(item => item.id === editingId)?.businessLineName || form.businessLineCode }])"
               :key="line.code"
-              :label="lineText(line.code, line.name)"
+              :label="businessLineLabel(line.code, line.name)"
               :value="line.code"
             />
           </el-select>
+          <span v-if="forAllLines" class="field-hint">对所有业务线生效；某条业务线自己配了这个级别的策略就用它的</span>
         </el-form-item>
         <el-form-item label="环境">
-          <el-select v-model="form.environmentCode" :disabled="editingId != null" @change="onLineChange">
+          <el-select v-model="form.environmentCode" :empty-values="[null, undefined]" :disabled="editingId != null" @change="onLineChange">
             <el-option v-for="item in environmentChoices" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>

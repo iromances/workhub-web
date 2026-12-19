@@ -3,9 +3,14 @@ import type { NotifyChannel, NotifyPolicy, NotifyPolicyPayload, OncallRole, Onca
 /**
  * 值班与责任表、通报策略的纯逻辑（REQ-8537152e）：只做文案、归一化与表单校验。
  * 路由、静默期与时限的判定全部在后端，这里不重复实现。
+ * v1.4 起配置的范围可以是「全部业务线」「全部环境」（{@link ALL_BUSINESS_LINES}、{@link ALL_ENVIRONMENTS}）：
+ * 业务线自己配了就用业务线的，没配的退到全部业务线的。回退的顺序在后端，这里只管文案与下拉。
  */
 
 export const ALL_ENVIRONMENTS = ''
+/** 表示「全部业务线」的业务线编码：这样的配置对所有业务线生效，某条业务线自己配了就优先用它的。 */
+export const ALL_BUSINESS_LINES = '*'
+export const ALL_BUSINESS_LINES_LABEL = '全部业务线'
 
 export const ONCALL_ROLES: { code: OncallRole; label: string; description: string }[] = [
   { code: 'PRIMARY', label: '主值班', description: 'P0、P1 的巡检通报第一时间发给他' },
@@ -29,6 +34,44 @@ export function normalizeEnvironment(value: string | null | undefined): string {
 export function environmentLabel(code: string | null | undefined): string {
   const normalized = normalizeEnvironment(code)
   return normalized || '全部环境'
+}
+
+/** 业务线在列表与下拉里显示的名称：全部业务线；其余是「名称（编码）」，没有名称时只显示编码。 */
+export function businessLineLabel(code: string, name: string | null | undefined): string {
+  if (code === ALL_BUSINESS_LINES) return ALL_BUSINESS_LINES_LABEL
+  return name && name !== code ? `${name}（${code}）` : code
+}
+
+/** 提示语里对这个范围的称呼：全部业务线，或「该业务线」。 */
+export function scopeLabel(code: string | null | undefined): string {
+  return code === ALL_BUSINESS_LINES ? ALL_BUSINESS_LINES_LABEL : '该业务线'
+}
+
+/**
+ * 业务线下拉的选项：第一项是「全部业务线」，其后是启用的业务线，再加上表里已配置但后来停用的业务线（否则编辑、筛选时看不到旧数据）。
+ */
+export function businessLineChoices(
+  enabled: { code: string; name: string }[],
+  existing: { businessLineCode: string; businessLineName: string | null }[] = [],
+): { value: string; label: string }[] {
+  const choices = new Map<string, string>([[ALL_BUSINESS_LINES, ALL_BUSINESS_LINES_LABEL]])
+  for (const line of enabled) choices.set(line.code, line.name)
+  for (const row of existing) if (!choices.has(row.businessLineCode)) choices.set(row.businessLineCode, row.businessLineName || row.businessLineCode)
+  return [...choices.entries()].map(([code, name]) => ({ value: code, label: businessLineLabel(code, name) }))
+}
+
+/**
+ * 环境下拉的选项：全部环境 + 这条业务线支持的环境。当前值不在支持范围内时也要能显示；没选业务线或选的是全部业务线时只有全部环境。
+ */
+export function environmentChoices(
+  environments: string[] | undefined,
+  current: string | null | undefined,
+): { value: string; label: string }[] {
+  const list = (environments || []).map(code => ({ value: code, label: code }))
+  if (current && current !== ALL_ENVIRONMENTS && !list.some(item => item.value === current)) {
+    list.push({ value: current, label: `${current}（当前值）` })
+  }
+  return [{ value: ALL_ENVIRONMENTS, label: '全部环境' }, ...list]
 }
 
 export function roleLabel(role: OncallRole | string | null | undefined): string {
@@ -61,7 +104,7 @@ export function emptyRosterForm(businessLineCode = ''): OncallRosterPayload {
   return { businessLineCode, environmentCode: ALL_ENVIRONMENTS, role: 'PRIMARY', userName: '', enabled: true, remark: '' }
 }
 
-/** 值班表表单校验：返回第一条错误文案，通过时返回空串。 */
+/** 值班表表单校验：业务线可以选「全部业务线」；返回第一条错误文案，通过时返回空串。 */
 export function validateRosterForm(form: OncallRosterPayload): string {
   if (!form.businessLineCode) return '请选择业务线'
   if (!form.role) return '请选择角色'
@@ -92,10 +135,10 @@ function minutesError(value: number | null, label: string): string {
   return ''
 }
 
-/** 通报策略表单校验：返回第一条错误文案，通过时返回空串。 */
+/** 通报策略表单校验：业务线可以选「全部业务线」；返回第一条错误文案，通过时返回空串。 */
 export function validatePolicyForm(form: NotifyPolicyPayload, options: { businessLineCodes: string[]; policies: NotifyPolicy[]; editingId?: number | null } = { businessLineCodes: [], policies: [] }): string {
   if (!form.businessLineCode) return '请选择业务线'
-  if (!options.businessLineCodes.includes(form.businessLineCode)) return '该业务线不存在或未启用'
+  if (form.businessLineCode !== ALL_BUSINESS_LINES && !options.businessLineCodes.includes(form.businessLineCode)) return '该业务线不存在或未启用'
   if (!form.severity) return '请选择级别'
   if (!form.channels.length) return '请至少选择一个通报渠道'
   const respondError = minutesError(form.respondMinutes, '响应时限')
@@ -112,7 +155,7 @@ export function validatePolicyForm(form: NotifyPolicyPayload, options: { busines
   const duplicated = options.policies.find(policy =>
     policy.id !== options.editingId
     && policyScopeKey(policy.businessLineCode, policy.environmentCode, policy.severity) === scope)
-  return duplicated ? '该业务线在该环境下已配置此级别的通报策略' : ''
+  return duplicated ? `${scopeLabel(form.businessLineCode)}在${environmentLabel(form.environmentCode)}下已配置此级别的通报策略` : ''
 }
 
 /** 策略的唯一键：业务线、环境、级别；修改时原样带回。 */

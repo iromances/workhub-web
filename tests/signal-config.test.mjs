@@ -1,17 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import ts from 'typescript'
 
-async function loadModule(relativePath) {
-  const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8')
-  const compiled = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext },
-  }).outputText
-  return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
-}
+import { loadTsModule } from './load-ts-module.mjs'
 
-const config = await loadModule('../src/views/ops/patrol/signalConfig.ts')
+const config = await loadTsModule(new URL('../src/views/ops/patrol/signalConfig.ts', import.meta.url))
 
 test('事件的状态、原因、核实结论与批次状态都有文案，未知值原样显示', () => {
   assert.equal(config.incidentStatusLabel('ACTIVE'), '活跃')
@@ -79,8 +71,15 @@ test('信号配置表单：范围、重复、员工、硬信号类型与参数�
   assert.equal(config.validateSignalConfigForm(form, options), '')
   assert.equal(config.validateSignalConfigForm({ ...form, businessLineCode: '' }, options), '请选择业务线')
   assert.equal(config.validateSignalConfigForm({ ...form, businessLineCode: 'BL000099' }, options), '该业务线不存在或未启用')
-  assert.equal(config.validateSignalConfigForm({ ...form, environmentCode: '' }, options), '请选择环境')
-  assert.equal(config.validateSignalConfigForm(form, { ...options, configs: [{ id: 9, businessLineCode: 'BL000012', environmentCode: 'PROD' }] }), '该业务线在该环境下已有信号配置')
+  // v1.4：环境留空表示全部环境，业务线可以选全部业务线
+  assert.equal(config.validateSignalConfigForm({ ...form, environmentCode: '' }, options), '')
+  assert.equal(config.validateSignalConfigForm({ ...form, businessLineCode: '*' }, options), '', '全部业务线不在启用列表里也行')
+  assert.equal(config.validateSignalConfigForm(form, { ...options, configs: [{ id: 9, businessLineCode: 'BL000012', environmentCode: 'PROD' }] }), '该业务线在PROD下已有信号配置')
+  assert.equal(config.validateSignalConfigForm({ ...form, environmentCode: '' }, { ...options, configs: [{ id: 9, businessLineCode: 'BL000012', environmentCode: '' }] }), '该业务线在全部环境下已有信号配置')
+  const shared = { id: 9, businessLineCode: '*', environmentCode: '' }
+  assert.equal(config.validateSignalConfigForm({ ...form, businessLineCode: '*', environmentCode: '' }, { ...options, configs: [shared] }), '全部业务线在全部环境下已有信号配置')
+  assert.equal(config.validateSignalConfigForm(form, { ...options, configs: [shared] }), '', '全部业务线的配置不占具体业务线的位置')
+  assert.equal(config.validateSignalConfigForm({ ...form, businessLineCode: '*', environmentCode: 'PROD' }, { ...options, configs: [shared] }), '')
   assert.equal(config.validateSignalConfigForm(form, { ...options, configs: [{ id: 9, businessLineCode: 'BL000012', environmentCode: 'PROD' }], editingId: 9 }), '')
   // 员工可以不指定：留空时取组织关系里负责该线的下属
   assert.equal(config.validateSignalConfigForm({ ...form, agentId: null }, options), '')
@@ -103,7 +102,7 @@ test('配置行转表单：空值保持为空，表示沿用默认值', () => {
   assert.equal(form.hardSignalTypes, '')
   assert.equal(form.spikeThreshold, 20)
   assert.equal(form.enabled, false)
-  assert.equal(config.validateSignalConfigForm(form, { businessLineCodes: ['BL000012'], configs: [{ ...row, id: 2 }], editingId: 1, agentIds: [] }), '该业务线在该环境下已有信号配置')
+  assert.equal(config.validateSignalConfigForm(form, { businessLineCodes: ['BL000012'], configs: [{ ...row, id: 2 }], editingId: 1, agentIds: [] }), '该业务线在PROD下已有信号配置')
 })
 
 test('信号源表单：编码、名称、形态、采集方式与周期', () => {

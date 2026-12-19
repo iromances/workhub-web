@@ -15,6 +15,7 @@ import type {
   SignalSourceType,
   SignalVerificationResult,
 } from '@/types/signal'
+import { ALL_BUSINESS_LINES, environmentLabel, scopeLabel } from './patrolConfig'
 
 /**
  * 信号事件、信号配置、信号源登记的纯逻辑（REQ-8537152e）：只做文案、归一化与表单校验。
@@ -235,16 +236,20 @@ export function normalizeTypeList(value: string): string {
   return [...new Set(value.split(/[,，\s]+/).map(item => item.trim().toUpperCase()).filter(Boolean))].join(',')
 }
 
-/** 信号配置表单校验：返回第一条错误文案，通过时返回空串。 */
+/**
+ * 信号配置表单校验：业务线可以选「全部业务线」，环境可以选「全部环境」；留空的参数沿四档范围取更宽的配置，再取系统默认值（在后端）。
+ * 返回第一条错误文案，通过时返回空串。
+ */
 export function validateSignalConfigForm(form: SignalConfigPayload, options: { businessLineCodes: string[]; configs: SignalConfig[]; editingId: number | null; agentIds: string[] }): string {
   if (!form.businessLineCode) return '请选择业务线'
-  if (!options.businessLineCodes.includes(form.businessLineCode)) return '该业务线不存在或未启用'
-  if (!form.environmentCode) return '请选择环境'
+  if (form.businessLineCode !== ALL_BUSINESS_LINES && !options.businessLineCodes.includes(form.businessLineCode)) return '该业务线不存在或未启用'
   const duplicated = options.configs.find(config =>
     config.id !== options.editingId
     && config.businessLineCode === form.businessLineCode
     && config.environmentCode === form.environmentCode)
-  if (duplicated) return '该业务线在该环境下已有信号配置'
+  if (duplicated) {
+    return `${scopeLabel(form.businessLineCode)}在${environmentLabel(form.environmentCode)}下已有信号配置`
+  }
   if (form.agentId && !options.agentIds.includes(form.agentId)) return '所选巡检员工不存在或已停用'
   const types = normalizeTypeList(form.hardSignalTypes || '').split(',').filter(Boolean)
   if (types.some(item => !/^[A-Z][A-Z0-9_]{0,31}$/.test(item))) return '硬信号类型只能是监测类型的编码，用逗号分隔'

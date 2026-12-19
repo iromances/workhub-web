@@ -156,7 +156,7 @@ async function proposeCheck() {
   if (!ticket || recheckBusy.value) return
   try {
     await ElMessageBox.confirm(
-      '把这个问题的签名起草成一条应检项的提议吗？提议先停用，到「系统预警 → 信号事件 → 应检清单」里确认启用后，这条业务线的巡检任务都会检查它有没有再次出现。',
+      '把这个问题的签名起草成一条应检项的提议吗？提议先停用，到「Agent团队 → 信号事件 → 应检清单」里确认启用后，这条业务线的巡检任务都会检查它有没有再次出现。',
       '沉淀为应检项', { type: 'info', confirmButtonText: '起草提议', cancelButtonText: '取消' })
   } catch {
     return
@@ -439,7 +439,7 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
           <el-button v-if="canTriggerRecheck(ticket, rechecks, canOperate)" size="small" :loading="recheckBusy" @click="triggerRecheck">发起复查</el-button>
           <el-button v-if="canProposeCheck(ticket, rechecks, canCreateCheck)" size="small" :loading="recheckBusy" @click="proposeCheck">沉淀为应检项</el-button>
           <span v-if="rechecks?.backflowProposed" class="muted">
-            已起草应检项提议（停用）：到「系统预警 → 信号事件 → 应检清单」里确认后生效
+            已起草应检项提议（停用）：到「Agent团队 → 信号事件 → 应检清单」里确认后生效
           </span>
         </div>
       </section>
