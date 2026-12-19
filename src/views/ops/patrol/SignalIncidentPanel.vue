@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 信号事件（REQ-8537152e）：平台持续监控各业务线的错误日志与监测状态，按指纹归并成事件，攒批派给巡检员工核实。
- * 系统预警页的一个页签，下面分事件、批次、任务、指纹字典、归并特例五块；权限沿用系统预警，不新增权限码。
+ * 系统预警页的一个页签，下面分事件、批次、任务、对账、应检清单、指纹字典、归并特例七块；权限沿用系统预警，不新增权限码。
  * 分流、攒批、去重与兜底都在后端，这里只做查询、看详情、标噪声与人工反馈。
  */
 import { computed, onMounted, ref } from 'vue'
@@ -23,6 +23,8 @@ import {
   updateSignalMergeRule,
 } from '@/api/signal'
 import { useAuthStore } from '@/stores/auth'
+import PatrolChecklistPanel from './PatrolChecklistPanel.vue'
+import PatrolReconcilePanel from './PatrolReconcilePanel.vue'
 import type {
   PatrolTask,
   SignalBatch,
@@ -62,13 +64,14 @@ import {
   verificationTone,
   waitingText,
 } from './signalConfig'
+import { TASK_STATUSES, isOverdue, missingReasonDescription, missingText, taskStatusLabel, taskStatusTone } from './patrolCheck'
 
 const auth = useAuthStore()
 const canUpdate = computed(() => auth.hasAnyPermission(['ops:system-alert:update', 'ops:system-alert:manage']))
 const canCreate = computed(() => auth.hasAnyPermission(['ops:system-alert:create', 'ops:system-alert:manage']))
 const canDelete = computed(() => auth.hasAnyPermission(['ops:system-alert:delete', 'ops:system-alert:manage']))
 
-type Section = 'incidents' | 'batches' | 'tasks' | 'fingerprints' | 'rules'
+type Section = 'incidents' | 'batches' | 'tasks' | 'reconcile' | 'checks' | 'fingerprints' | 'rules'
 const section = ref<Section>('incidents')
 
 const lineOptions = ref<{ code: string; name: string; environments: string[] }[]>([])
@@ -389,10 +392,14 @@ const extraReplacementsError = computed(() => validateExtraReplacements(ruleForm
 
 // ---- 装配 ----
 
+// 对账与应检清单两块是独立的组件，各自挂载时加载；切换过去时这里没有事要做
+const nothing = () => Promise.resolve()
 const loaders: Record<Section, () => Promise<void>> = {
   incidents: loadIncidents,
   batches: loadBatches,
   tasks: loadTasks,
+  reconcile: nothing,
+  checks: nothing,
   fingerprints: loadFingerprints,
   rules: loadRules,
 }
@@ -423,12 +430,15 @@ onMounted(async () => {
     <p class="panel-desc">
       平台每 30 秒把新入库的错误日志与监测状态翻转按指纹归并成事件：新问题、复发、激增和 xxljob 任务失败会攒成一批交给该业务线的巡检员工核实，
       已有未关闭工单的、慢性的不派人。核实的结论写回事件，仍未解决的隔一段时间再派，每个事件最多派 3 次。
+      每一次巡检（定时、信号核实、上级派发）都记成任务并附上应检清单，报告后逐项对照算缺项，由巡检负责人对账。
     </p>
 
     <el-tabs v-model="section" class="section-tabs" @tab-change="handleSectionChange">
       <el-tab-pane label="事件" name="incidents" />
       <el-tab-pane label="批次" name="batches" />
       <el-tab-pane label="任务" name="tasks" />
+      <el-tab-pane label="对账" name="reconcile" />
+      <el-tab-pane label="应检清单" name="checks" />
       <el-tab-pane label="指纹字典" name="fingerprints" />
       <el-tab-pane label="归并特例" name="rules" />
     </el-tabs>
@@ -613,7 +623,7 @@ onMounted(async () => {
         </el-form-item>
         <el-form-item label="状态">
           <el-select v-model="taskQuery.status" placeholder="全部" clearable class="reason-select" @change="taskQuery.page = 1; loadTasks()">
-            <el-option v-for="item in [...BATCH_STATUSES, { code: 'REPORTED', label: '已出报告' }]" :key="item.code" :label="item.label" :value="item.code" />
+            <el-option v-for="item in TASK_STATUSES" :key="item.code" :label="item.label" :value="item.code" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -631,12 +641,31 @@ onMounted(async () => {
         <el-table-column label="业务线 / 环境" min-width="170" show-overflow-tooltip>
           <template #default="{ row }">{{ lineText(row.businessLineCode) }} / {{ row.environmentCode }}</template>
         </el-table-column>
-        <el-table-column label="范围" min-width="200" show-overflow-tooltip>
+        <el-table-column label="巡检员工" min-width="110" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.agentName || row.agentId || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="范围" min-width="190" show-overflow-tooltip>
           <template #default="{ row }">{{ taskScopeText(row) }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="110">
+        <el-table-column label="状态" width="150">
           <template #default="{ row }">
-            <el-tag :type="batchStatusTone(row.status)" size="small">{{ batchStatusLabel(row.status) }}</el-tag>
+            <el-tag :type="taskStatusTone(row.status)" size="small">{{ taskStatusLabel(row.status) }}</el-tag>
+            <el-tag v-if="isOverdue(row)" type="danger" size="small" effect="plain" class="tag-gap">超时</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="应检 / 缺项" min-width="220">
+          <template #default="{ row }">
+            <span v-if="row.requiredChecks.length === 0" class="muted">没有应检项</span>
+            <template v-else-if="row.status !== 'REPORTED'">
+              应检 {{ row.requiredChecks.length }} 项<span v-if="row.status === 'FAILED'" class="muted">，未交报告</span>
+            </template>
+            <template v-else-if="row.missing">
+              <el-tooltip v-for="item in row.missing" :key="item.code" :content="`${item.title}：${missingReasonDescription(item.reason)}`" placement="top">
+                <el-tag :type="item.reason === 'NOT_VERIFIED' ? 'warning' : 'danger'" size="small" effect="plain" class="tag-gap">{{ item.code }}</el-tag>
+              </el-tooltip>
+              <div class="incident-sub">{{ missingText(row.missing) }}</div>
+            </template>
+            <span v-else class="muted">应检 {{ row.requiredChecks.length }} 项，无缺项</span>
           </template>
         </el-table-column>
         <el-table-column label="截止" width="165">
@@ -651,6 +680,13 @@ onMounted(async () => {
         <el-table-column label="轮次 / 报告" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">{{ row.runId || '—' }}<span v-if="row.reportId"> / {{ row.reportId }}</span></template>
         </el-table-column>
+        <el-table-column label="例外回报" width="175">
+          <template #default="{ row }">
+            <span v-if="row.exceptionReportedAt">{{ formatUtc(row.exceptionReportedAt) }}</span>
+            <span v-else-if="row.triggerType === 'MANUAL'" class="muted">不另回报</span>
+            <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
       </el-table>
 
       <el-pagination
@@ -664,6 +700,12 @@ onMounted(async () => {
         @size-change="loadTasks"
       />
     </template>
+
+    <!-- 对账 -->
+    <PatrolReconcilePanel v-else-if="section === 'reconcile'" :lines="lineOptions" />
+
+    <!-- 应检清单 -->
+    <PatrolChecklistPanel v-else-if="section === 'checks'" :lines="lineOptions" />
 
     <!-- 指纹字典 -->
     <template v-else-if="section === 'fingerprints'">

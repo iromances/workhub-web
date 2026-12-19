@@ -3,6 +3,10 @@ import http from './http'
 import type { ApiResponse, PageResponse } from '@/types/http'
 import type {
   MonitorStatusTransition,
+  LineReconcile,
+  PatrolCheckPayload,
+  PatrolReconcileView,
+  PatrolRequiredCheck,
   PatrolTask,
   SignalBatch,
   SignalConfig,
@@ -17,6 +21,7 @@ import type {
   SignalSource,
   SignalSourcePayload,
   SignalSourceStats,
+  SuperiorOption,
 } from '@/types/signal'
 
 async function unwrap<T>(call: Promise<AxiosResponse<ApiResponse<T>>>): Promise<T> {
@@ -105,3 +110,30 @@ export const updateSignalSource = (code: string, payload: SignalSourcePayload) =
 
 export const deleteSignalSource = (code: string) =>
   unwrap(http.delete<ApiResponse<void>>(`/ops/signal-sources/${encodeURIComponent(code)}`))
+
+// ---- 应检清单与巡检对账 ----
+
+/** pendingOnly 为真时只看从已关闭工单回流、等人确认的提议。 */
+export const fetchPatrolChecks = (query: { businessLineCode?: string; environmentCode?: string; pendingOnly?: boolean }) =>
+  unwrap(http.get<ApiResponse<PatrolRequiredCheck[]>>('/ops/patrol-checks', { params: query }))
+
+export const createPatrolCheck = (payload: PatrolCheckPayload) =>
+  unwrap(http.post<ApiResponse<PatrolRequiredCheck>>('/ops/patrol-checks', payload))
+
+export const updatePatrolCheck = (id: number, payload: PatrolCheckPayload) =>
+  unwrap(http.put<ApiResponse<PatrolRequiredCheck>>(`/ops/patrol-checks/${id}`, payload))
+
+/** 确认回流的提议：启用它，之后的巡检任务把它计入应检清单。 */
+export const confirmPatrolCheck = (id: number) =>
+  unwrap(http.post<ApiResponse<PatrolRequiredCheck>>(`/ops/patrol-checks/${id}/confirm`))
+
+export const deletePatrolCheck = (id: number) =>
+  unwrap(http.delete<ApiResponse<void>>(`/ops/patrol-checks/${id}`))
+
+/** 有下属的数字员工（巡检负责人）。 */
+export const fetchPatrolSuperiors = () =>
+  unwrap(http.get<ApiResponse<SuperiorOption[]>>('/ops/patrol-tasks/superiors'))
+
+/** 负责人名下每条业务线最近一个窗口的对账；hours 不传取默认窗口。 */
+export const fetchPatrolReconcile = (agentId: string, hours?: number) =>
+  unwrap(http.get<ApiResponse<PatrolReconcileView>>('/ops/patrol-tasks/reconcile', { params: hours ? { agentId, hours } : { agentId } }))

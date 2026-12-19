@@ -71,7 +71,7 @@ export const COLLECT_MODES: { code: SignalCollectMode; label: string; descriptio
 export const TRIGGER_TYPES: { code: string; label: string }[] = [
   { code: 'SIGNAL', label: '信号核实' },
   { code: 'SCHEDULE', label: '定时巡检' },
-  { code: 'MANUAL', label: '即时回报' },
+  { code: 'MANUAL', label: '即时派发' },
 ]
 
 function label<T extends string>(list: { code: T; label: string }[], code: T | string | null | undefined, fallback = '—'): string {

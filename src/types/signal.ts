@@ -1,6 +1,9 @@
 import type { AgentScope } from './agent'
 
-/** 数字员工巡检团队问题发现与通报闭环（REQ-8537152e）阶段 2 的类型：信号事件、批次、指纹字典、归并特例、信号配置与信号源。 */
+/**
+ * 数字员工巡检团队问题发现与通报闭环（REQ-8537152e）的类型：信号事件、批次、巡检任务、指纹字典、归并特例、信号配置、信号源、
+ * 应检清单与巡检负责人的对账。
+ */
 
 /** 日志类（错误日志）或状态类（监测状态翻转）。 */
 export type SignalType = 'LOG' | 'STATE'
@@ -279,27 +282,133 @@ export interface SignalSourcePayload {
   description: string
 }
 
-/** 巡检任务记录：信号触发的核实批次各一条；定时巡检与即时回报在阶段 3 纳入。 */
+/** 应检清单里的一项（任务创建时的快照）。 */
+export interface RequiredCheck {
+  code: string
+  title: string
+  severity: string
+}
+
+/** 缺项：报告里没有这一项（MISSING），或结论是未验证（NOT_VERIFIED）。 */
+export interface MissingCheck {
+  code: string
+  title: string
+  reason: 'MISSING' | 'NOT_VERIFIED' | string
+}
+
+/**
+ * 巡检任务：信号核实按批次一条，定时巡检与即时派发按轮次各一条。创建时带这条业务线的应检清单快照，
+ * 报告提交后按快照逐项对照算缺项；没有缺项时 missing 为 null。
+ */
 export interface PatrolTask {
   id: number
   taskNo: string
-  triggerType: 'SCHEDULE' | 'SIGNAL' | 'MANUAL' | string
+  triggerType: 'SIGNAL' | 'SCHEDULE' | 'MANUAL' | string
   businessLineCode: string
   environmentCode: string
   serviceName: string | null
   windowStart: string | null
   windowEnd: string | null
-  requiredChecksJson: string | null
+  requiredChecks: RequiredCheck[]
   dueAt: string | null
   agentId: string | null
+  agentName: string | null
   batchId: number | null
   status: string
-  missingJson: string | null
+  missing: MissingCheck[] | null
   runId: string | null
   reportId: string | null
   createdAt: string
   startedAt: string | null
   endedAt: string | null
+  /** 例外已回报给巡检负责人、或已确认无需回报的时间；即时派发的任务不回报，恒为空。 */
+  exceptionReportedAt: string | null
+}
+
+/** 应检清单：每条业务线在每个环境下必须检查的项目。origin 为 INCIDENT 的是从已关闭工单回流的提议，默认停用，确认后启用。 */
+export interface PatrolRequiredCheck {
+  id: number
+  businessLineCode: string
+  environmentCode: string
+  checkCode: string
+  category: string
+  title: string
+  /** 检查参数，JSON 对象文本。 */
+  paramsJson: string | null
+  evidenceRequirement: string | null
+  defaultSeverity: string
+  enabled: boolean
+  sortOrder: number
+  origin: 'MANUAL' | 'INCIDENT' | string
+  sourceTicketId: number | null
+  proposedBy: string | null
+  remark: string | null
+  createdBy: string | null
+  updatedBy: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PatrolCheckPayload {
+  businessLineCode: string
+  environmentCode: string
+  checkCode: string
+  category: string
+  title: string
+  params: string
+  evidenceRequirement: string
+  defaultSeverity: string
+  enabled: boolean
+  sortOrder: number | null
+  remark: string
+}
+
+/** 对账里的一条任务：缺项的、失败或超时的。 */
+export interface TaskBrief {
+  id: number
+  taskNo: string
+  triggerType: string
+  status: string
+  dueAt: string | null
+  endedAt: string | null
+  missing: MissingCheck[] | null
+  exceptionReportedAt: string | null
+}
+
+/** 巡检负责人名下一条业务线在最近一个窗口里的对账。 */
+export interface LineReconcile {
+  businessLineCode: string
+  environmentCode: string
+  subordinateAgentId: string
+  subordinateName: string
+  requiredChecks: RequiredCheck[]
+  schedule: string
+  scheduledTasks: number
+  reportedTasks: number
+  missing: TaskBrief[]
+  failedOrOverdue: TaskBrief[]
+  activeIncidents: number
+  pendingIncidents: number
+  unfinishedBatches: number
+  openTickets: number
+  backlog: boolean
+}
+
+export interface PatrolReconcileView {
+  superiorAgentId: string
+  superiorName: string
+  windowHours: number
+  since: string
+  asOf: string
+  lines: LineReconcile[]
+}
+
+/** 有下属的数字员工，即巡检负责人。 */
+export interface SuperiorOption {
+  agentId: string
+  agentName: string
+  enabled: boolean
+  subordinates: number
 }
 
 export interface SignalIncidentQuery {
