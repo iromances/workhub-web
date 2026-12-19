@@ -42,10 +42,24 @@ async function submit() {
   }
   loading.value = true
   try {
-    await authStore.signIn(form)
+    if (!(await signInWithPassword())) {
+      return
+    }
     await router.push(loginRedirect())
   } finally {
     loading.value = false
+  }
+}
+
+/** 账号密码登录；失败时提示后端返回的原因，没有可展示文案（网络异常、服务端异常）时提示兜底文案。 */
+async function signInWithPassword(): Promise<boolean> {
+  try {
+    await authStore.signIn(form)
+    return true
+  } catch (error) {
+    ElMessage.error(requestMessage(error, '登录失败，请稍后再试'))
+    console.error(error)
+    return false
   }
 }
 
