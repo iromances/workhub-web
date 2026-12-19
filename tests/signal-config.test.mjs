@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import ts from 'typescript'
+
+async function loadModule(relativePath) {
+  const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8')
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext },
+  }).outputText
+  return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+}
+
+const config = await loadModule('../src/views/ops/patrol/signalConfig.ts')
+
+test('事件的状态、原因、核实结论与批次状态都有文案，未知值原样显示', () => {
+  assert.equal(config.incidentStatusLabel('ACTIVE'), '活跃')
+  assert.equal(config.incidentStatusLabel('DISMISSED'), '已标噪声')
+  assert.equal(config.incidentStatusTone('ACTIVE'), 'warning')
+  assert.equal(config.incidentReasonLabel('HARD_SIGNAL'), '硬信号')
+  assert.equal(config.incidentReasonLabel('STEADY'), '慢性')
+  assert.equal(config.incidentReasonDescription('KNOWN'), '已有未关闭的工单或归为已知问题，不派人')
+  assert.equal(config.incidentReasonLabel('WHATEVER'), 'WHATEVER')
+  assert.equal(config.incidentReasonLabel(null), '—')
+  assert.equal(config.verificationLabel('RESOLVED'), '已解决')
+  assert.equal(config.verificationLabel(null), '未核实')
+  assert.equal(config.batchStatusLabel('REPORTED'), '已出报告')
+  assert.equal(config.batchStatusTone('FAILED'), 'danger')
+  assert.equal(config.categoryLabel('KNOWN_ISSUE'), '已知问题')
+  assert.equal(config.signalTypeLabel('STATE'), '状态类')
+  assert.equal(config.collectModeLabel('PUSH'), '实时推送')
+  assert.equal(config.triggerTypeLabel('SIGNAL'), '信号核实')
+  assert.equal(config.triggerTypeLabel('SOMETHING'), 'SOMETHING')
+})
+
+test('事件标题：状态类取监测类型与对象，日志类依次取异常类、模板、logger、代表日志', () => {
+  const base = { signalType: 'LOG', monitorType: null, objectKey: null, exceptionClass: null, messageTemplate: null, representativeMessage: null, loggerName: null }
+  assert.equal(config.incidentTitle({ ...base, signalType: 'STATE', monitorType: 'XXL_JOB', objectKey: 'job-1' }), 'XXL_JOB job-1')
+  assert.equal(config.incidentTitle({ ...base, exceptionClass: 'java.lang.IllegalStateException' }), 'IllegalStateException')
+  assert.equal(config.incidentTitle({ ...base, messageTemplate: '订单 <N> 扣款失败' }), '订单 <N> 扣款失败')
+  assert.equal(config.incidentTitle({ ...base, loggerName: 'cn.demo.PayService' }), 'cn.demo.PayService')
+  assert.equal(config.incidentTitle({ ...base, representativeMessage: '\n  第一行  \n第二行' }), '第一行')
+  assert.equal(config.incidentTitle(null), '—')
+  assert.equal(config.firstLine(''), '')
+  assert.equal(config.firstLine(null), '')
+})
+
+test('时间：后端 UTC 时间按浏览器时区显示，采集时的本地时间原样显示', () => {
+  const utc = config.formatUtc('2026-12-19T02:00:00')
+  assert.equal(utc, config.formatUtc('2026-12-19T02:00:00Z'), '不带时区按 UTC 解析')
+  assert.match(utc, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  assert.equal(config.formatUtc(''), '')
+  assert.equal(config.formatUtc(null), '')
+  assert.equal(config.formatUtc('不是时间'), '')
+  assert.equal(config.formatLocal('2026-12-19T10:00:00'), '2026-12-19 10:00:00')
+  assert.equal(config.formatLocal(null), '')
+})
+
+test('来源引用与等待状态', () => {
+  assert.equal(config.dutyGeneration('SIGNAL:BL000012:PROD:20806:3'), '第 3 代')
+  assert.equal(config.dutyGeneration('SIGNAL:BL000012:PROD'), '')
+  assert.equal(config.dutyGeneration(null), '')
+  const incident = { status: 'ACTIVE', pendingDispatch: true, nextDispatchAt: null }
+  assert.equal(config.waitingText(incident), '攒批中')
+  assert.match(config.waitingText({ ...incident, nextDispatchAt: '2026-12-19T03:00:00' }), /^等重派，.+ 后$/)
+  assert.equal(config.waitingText(incident, { status: 'QUEUED' }), '排队等巡检员工')
+  assert.equal(config.waitingText(incident, { status: 'RUNNING' }), '巡检员工核实中')
+  assert.equal(config.waitingText({ ...incident, status: 'STOPPED' }), '')
+  assert.equal(config.waitingText({ ...incident, pendingDispatch: false }), '')
+})
+
+test('信号配置表单：范围、重复、员工、硬信号类型与参数范围', () => {
+  const options = { businessLineCodes: ['BL000012'], configs: [], editingId: null, agentIds: ['agent-1'] }
+  const form = { ...config.emptySignalConfigForm('BL000012'), environmentCode: 'PROD' }
+  assert.equal(form.enabled, true)
+  assert.equal(form.directNotifyEnabled, true)
+  assert.equal(form.batchSize, null)
+  assert.equal(Object.keys(form).length, 22)
+  assert.equal(config.validateSignalConfigForm(form, options), '')
+  assert.equal(config.validateSignalConfigForm({ ...form, businessLineCode: '' }, options), '请选择业务线')
+  assert.equal(config.validateSignalConfigForm({ ...form, businessLineCode: 'BL000099' }, options), '该业务线不存在或未启用')
+  assert.equal(config.validateSignalConfigForm({ ...form, environmentCode: '' }, options), '请选择环境')
+  assert.equal(config.validateSignalConfigForm(form, { ...options, configs: [{ id: 9, businessLineCode: 'BL000012', environmentCode: 'PROD' }] }), '该业务线在该环境下已有信号配置')
+  assert.equal(config.validateSignalConfigForm(form, { ...options, configs: [{ id: 9, businessLineCode: 'BL000012', environmentCode: 'PROD' }], editingId: 9 }), '')
+  // 员工可以不指定：留空时取组织关系里负责该线的下属
+  assert.equal(config.validateSignalConfigForm({ ...form, agentId: null }, options), '')
+  assert.equal(config.validateSignalConfigForm({ ...form, agentId: 'agent-x' }, options), '所选巡检员工不存在或已停用')
+  assert.equal(config.validateSignalConfigForm({ ...form, hardSignalTypes: 'xxl_job, MQ' }, options), '')
+  assert.equal(config.validateSignalConfigForm({ ...form, hardSignalTypes: '不合法的类型' }, options), '硬信号类型只能是监测类型的编码，用逗号分隔')
+  assert.equal(config.validateSignalConfigForm({ ...form, batchSize: 21 }, options), '批大小上限须为 1 到 20 个的整数，留空用默认值')
+  assert.equal(config.validateSignalConfigForm({ ...form, lineSlots: 0 }, options), '每线会话位须为 1 到 3 个的整数，留空用默认值')
+  assert.equal(config.validateSignalConfigForm({ ...form, batchWindowSeconds: 1.5 }, options), '攒批窗口须为 10 到 3600 秒的整数，留空用默认值')
+  assert.equal(config.validateSignalConfigForm({ ...form, remark: '长'.repeat(501) }, options), '备注不能超过 500 个字符')
+  assert.equal(config.normalizeTypeList(' xxl_job，Mq xxl_job '), 'XXL_JOB,MQ')
+})
+
+test('配置行转表单：空值保持为空，表示沿用默认值', () => {
+  const row = { id: 1, businessLineCode: 'BL000012', environmentCode: 'PROD', enabled: false, agentId: null, directNotifyEnabled: true, hardSignalTypes: null,
+    newWindowHours: null, spikeWindowMinutes: null, spikeThreshold: 20, recurrentQuietDays: null, chronicDays: null, chronicStableRatio: null, stopMinutes: null,
+    batchWindowSeconds: null, batchSize: null, lineSlots: null, redispatchMinutes: null, shiftHours: null, shiftMaxBatches: null, backlogThreshold: null, fallbackMinutes: null, remark: null }
+  const form = config.configToForm(row)
+  assert.equal(form.agentId, '')
+  assert.equal(form.hardSignalTypes, '')
+  assert.equal(form.spikeThreshold, 20)
+  assert.equal(form.enabled, false)
+  assert.equal(config.validateSignalConfigForm(form, { businessLineCodes: ['BL000012'], configs: [{ ...row, id: 2 }], editingId: 1, agentIds: [] }), '该业务线在该环境下已有信号配置')
+})
+
+test('信号源表单：编码、名称、形态、采集方式与周期', () => {
+  const form = { ...config.emptySourceForm(), sourceName: '测试来源' }
+  assert.equal(config.validateSourceForm('SENTRY_WEB', form), '')
+  assert.equal(config.validateSourceForm('sentry_web', form), '', '编码大小写不敏感，提交前统一大写')
+  assert.equal(config.validateSourceForm('1BAD', form), '来源编码须是 1 到 32 位的大写字母、数字或下划线，并以字母开头')
+  assert.equal(config.validateSourceForm('A'.repeat(33), form), '来源编码须是 1 到 32 位的大写字母、数字或下划线，并以字母开头')
+  assert.equal(config.validateSourceForm('NEW', { ...form, sourceName: ' ' }), '信号源名称长度须在 1 到 64 之间')
+  assert.equal(config.validateSourceForm('NEW', { ...form, signalType: '' }), '请选择信号形态')
+  assert.equal(config.validateSourceForm('NEW', { ...form, collectMode: 'REALTIME' }), '请选择采集方式')
+  assert.equal(config.validateSourceForm('NEW', { ...form, defaultIntervalSeconds: null }), '定时采集的信号源必须填写采集周期（秒）')
+  assert.equal(config.validateSourceForm('NEW', { ...form, collectMode: 'PUSH', defaultIntervalSeconds: null }), '')
+  assert.equal(config.validateSourceForm('NEW', { ...form, collectMode: 'PUSH', defaultIntervalSeconds: -1 }), '采集周期须是正整数（秒）')
+  assert.deepEqual(config.BUILT_IN_SOURCES, ['ELK', 'XXL_JOB'])
+})
+
+test('归并特例：追加替换的 JSON 形态与正则可编译', () => {
+  const form = config.emptyRuleForm()
+  assert.equal(config.validateRuleForm(form), '匹配值不能为空')
+  assert.equal(config.validateRuleForm({ ...form, matchValue: 'cn.demo.A' }), '')
+  assert.equal(config.validateRuleForm({ ...form, matchType: 'MESSAGE', matchValue: 'x' }), '匹配类型只能是 LOGGER 或 EXCEPTION')
+  assert.equal(config.validateExtraReplacements('not json'), '追加替换必须是 [[正则, 替换], ...] 形式的 JSON')
+  assert.equal(config.validateExtraReplacements('{}'), '追加替换必须是 [[正则, 替换], ...] 形式的 JSON')
+  assert.equal(config.validateExtraReplacements('["a"]'), '追加替换的每一项都要是 [正则, 替换] 两个元素')
+  assert.equal(config.validateExtraReplacements('[["only-one"]]'), '追加替换的每一项都要是 [正则, 替换] 两个元素')
+  assert.equal(config.validateExtraReplacements('[["[", "x"]]'), '正则无效：[')
+  assert.equal(config.validateExtraReplacements('[["\\\\d+", "<N>"]]'), '')
+  assert.equal(config.validateExtraReplacements(''), '')
+  assert.equal(config.ruleToForm({ matchType: 'LOGGER', matchValue: 'a', extraReplacements: null, fixedTemplate: 'x', enabled: false, remark: null }).fixedTemplate, 'x')
+})
+
+test('巡检任务的范围文案', () => {
+  assert.equal(config.taskScopeText({ batchId: 7, windowStart: null, windowEnd: null, serviceName: null }), '批次 #7')
+  assert.match(config.taskScopeText({ batchId: null, windowStart: '2026-12-19T01:00:00', windowEnd: '2026-12-19T02:00:00', serviceName: null }), / 至 /)
+  assert.equal(config.taskScopeText({ batchId: null, windowStart: null, windowEnd: null, serviceName: 'demo-pay' }), 'demo-pay')
+})

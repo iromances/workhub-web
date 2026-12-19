@@ -41,6 +41,9 @@ export const TICKET_LOG_LABELS: Record<string, string> = {
   REJECT: '打回',
   CLOSE: '终止关闭',
   REOPEN: '重新打开',
+  // REQ-8537152e 工单闭环：人工确认与看门狗的超时升级
+  ACKNOWLEDGE: '确认工单',
+  ESCALATE: '超时升级',
   AI_DEV_START: '启动 AI 开发',
   AI_DEV_COMPLETED: 'AI 开发完成',
   AI_REVIEW: '提测 AI 审核',

@@ -21,6 +21,10 @@ import {
 } from '@/api/ops'
 import { fetchProjectGroups } from '@/api/project'
 import { useAuthStore } from '@/stores/auth'
+import NotifyPolicyPanel from './patrol/NotifyPolicyPanel.vue'
+import OncallRosterPanel from './patrol/OncallRosterPanel.vue'
+import SignalConfigPanel from './patrol/SignalConfigPanel.vue'
+import SignalIncidentPanel from './patrol/SignalIncidentPanel.vue'
 import type {
   SystemAlertDashboard,
   SystemAlertCleanupTask,
@@ -61,7 +65,8 @@ const drawerVisible = ref(false)
 const ruleDrawerVisible = ref(false)
 const editingId = ref<number | null>(null)
 const editingRuleId = ref<number | null>(null)
-const activeTab = ref<'systemError' | 'slowSql' | 'scopes' | 'rules'>('systemError')
+// oncall、notifyPolicy、signalIncidents、signalConfig：数字员工巡检团队问题发现与通报闭环（REQ-8537152e）的页签，内容在各自面板里自管
+const activeTab = ref<'systemError' | 'slowSql' | 'scopes' | 'rules' | 'oncall' | 'notifyPolicy' | 'signalIncidents' | 'signalConfig'>('systemError')
 const businessLines = ref<ProjectGroup[]>([])
 const dashboard = ref<SystemAlertDashboard>({
   totalCount: 0,
@@ -763,6 +768,9 @@ function pollCleanupTask(taskId: number) {
 
 function handleTabChange() {
   filters.page = 1
+  if (activeTab.value === 'oncall' || activeTab.value === 'notifyPolicy' || activeTab.value === 'signalIncidents' || activeTab.value === 'signalConfig') {
+    return
+  }
   if (activeTab.value === 'scopes') {
     void loadScopes()
     return
@@ -847,6 +855,10 @@ onBeforeUnmount(() => {
         <el-tab-pane label="慢 SQL" name="slowSql" />
         <el-tab-pane label="关注业务线" name="scopes" />
         <el-tab-pane label="过滤规则" name="rules" />
+        <el-tab-pane label="值班与责任表" name="oncall" />
+        <el-tab-pane label="通报策略" name="notifyPolicy" />
+        <el-tab-pane label="信号事件" name="signalIncidents" />
+        <el-tab-pane label="信号配置" name="signalConfig" />
       </el-tabs>
       <div class="header-buttons">
         <el-button v-if="activeTab === 'scopes' && canCreate" type="primary" @click="openCreate">新增关注业务线</el-button>
@@ -957,7 +969,7 @@ onBeforeUnmount(() => {
       </el-form-item>
     </el-form>
 
-    <el-form v-else inline class="filter-form" @submit.prevent="loadRules">
+    <el-form v-else-if="activeTab === 'rules'" inline class="filter-form" @submit.prevent="loadRules">
       <el-form-item label="关键词">
         <el-input v-model="ruleFilters.keyword" clearable placeholder="规则名称、关键词或备注" />
       </el-form-item>
@@ -1076,7 +1088,7 @@ onBeforeUnmount(() => {
     </el-table>
     </template>
 
-    <template v-else>
+    <template v-else-if="activeTab === 'rules'">
       <el-alert
         title="规则仅影响后续采集；优先级越小越先匹配，第一条命中后即停止。未命中规则的日志归入系统异常。"
         type="info"
@@ -1118,6 +1130,11 @@ onBeforeUnmount(() => {
         </el-table-column>
       </el-table>
     </template>
+
+    <OncallRosterPanel v-else-if="activeTab === 'oncall'" />
+    <NotifyPolicyPanel v-else-if="activeTab === 'notifyPolicy'" />
+    <SignalIncidentPanel v-else-if="activeTab === 'signalIncidents'" />
+    <SignalConfigPanel v-else-if="activeTab === 'signalConfig'" />
   </div>
 
   <el-drawer v-model="drawerVisible" :title="editingId ? '编辑关注业务线' : '新增关注业务线'" size="620px">

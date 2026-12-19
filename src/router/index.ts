@@ -239,6 +239,13 @@ const router = createRouter({
           meta: { title: '工单中心', activeMenu: '/demands/tickets', permission: 'demand:ticket:view' },
         },
         {
+          // REQ-8537152e 问题驾驶舱：入口在工单中心，不单独占菜单，权限沿用 demand:ticket:view
+          path: 'demands/tickets/dashboard',
+          name: 'demands-ticket-dashboard',
+          component: () => import('@/views/intake/PatrolDashboardView.vue'),
+          meta: { title: '问题驾驶舱', activeMenu: '/demands/tickets', permission: 'demand:ticket:view' },
+        },
+        {
           path: 'work-items',
           name: 'work-items',
           component: () => import('@/views/work-item/WorkItemListView.vue'),

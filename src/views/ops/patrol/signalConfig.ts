@@ -1,0 +1,338 @@
+import type {
+  PatrolTask,
+  SignalBatch,
+  SignalCategory,
+  SignalCollectMode,
+  SignalConfig,
+  SignalConfigOptions,
+  SignalConfigPayload,
+  SignalIncident,
+  SignalIncidentReason,
+  SignalIncidentStatus,
+  SignalMergeRulePayload,
+  SignalParams,
+  SignalSourcePayload,
+  SignalSourceType,
+  SignalVerificationResult,
+} from '@/types/signal'
+
+/**
+ * 信号事件、信号配置、信号源登记的纯逻辑（REQ-8537152e）：只做文案、归一化与表单校验。
+ * 分流判定、攒批与去重全部在后端，这里不重复实现。
+ */
+
+export const INCIDENT_STATUSES: { code: SignalIncidentStatus; label: string; tone: 'success' | 'info' | 'warning' }[] = [
+  { code: 'ACTIVE', label: '活跃', tone: 'warning' },
+  { code: 'STOPPED', label: '已停止', tone: 'info' },
+  { code: 'DISMISSED', label: '已标噪声', tone: 'success' },
+]
+
+/** 分流原因：平台为什么派人（或不派）。 */
+export const INCIDENT_REASONS: { code: SignalIncidentReason; label: string; description: string }[] = [
+  { code: 'HARD_SIGNAL', label: '硬信号', description: 'xxljob 任务执行失败等，立即通报并派人核实' },
+  { code: 'SPIKE', label: '激增', description: '短时间内次数超过激增阈值' },
+  { code: 'NEW', label: '新问题', description: '窗口内第一次出现的指纹' },
+  { code: 'RECURRENT', label: '复发', description: '已知指纹安静一段时间后再次出现' },
+  { code: 'KNOWN', label: '已知问题', description: '已有未关闭的工单或归为已知问题，不派人' },
+  { code: 'STEADY', label: '慢性', description: '连续多天出现且数量稳定，不派人' },
+  { code: 'NONE', label: '不派人', description: '核实过且没有激增，不再派' },
+]
+
+export const VERIFICATION_RESULTS: { code: SignalVerificationResult; label: string; tone: 'success' | 'warning' | 'info' }[] = [
+  { code: 'RESOLVED', label: '已解决', tone: 'success' },
+  { code: 'UNRESOLVED', label: '仍未解决', tone: 'warning' },
+  { code: 'UNVERIFIED', label: '未核实', tone: 'info' },
+]
+
+export const BATCH_STATUSES: { code: string; label: string; tone: 'info' | 'primary' | 'success' | 'danger' }[] = [
+  { code: 'QUEUED', label: '排队中', tone: 'info' },
+  { code: 'RUNNING', label: '核实中', tone: 'primary' },
+  { code: 'REPORTED', label: '已出报告', tone: 'success' },
+  { code: 'FAILED', label: '失败', tone: 'danger' },
+]
+
+export const CATEGORIES: { code: SignalCategory; label: string; description: string }[] = [
+  { code: 'UNKNOWN', label: '未归类', description: '还没人判断过这个指纹' },
+  { code: 'NOISE', label: '噪声', description: '同一指纹的新信号不再生成事件' },
+  { code: 'KNOWN_ISSUE', label: '已知问题', description: '有处置说明，不再派人核实' },
+]
+
+export const SIGNAL_TYPES: { code: SignalSourceType; label: string }[] = [
+  { code: 'LOG', label: '日志类' },
+  { code: 'STATE', label: '状态类' },
+]
+
+export const COLLECT_MODES: { code: SignalCollectMode; label: string; description: string }[] = [
+  { code: 'SCHEDULED', label: '定时采集', description: '按采集周期由平台拉取' },
+  { code: 'ON_DEMAND', label: '按需查询', description: '不定期或人工触发' },
+  { code: 'PUSH', label: '实时推送', description: '由采集端推送，平台只接收' },
+]
+
+export const TRIGGER_TYPES: { code: string; label: string }[] = [
+  { code: 'SIGNAL', label: '信号核实' },
+  { code: 'SCHEDULE', label: '定时巡检' },
+  { code: 'MANUAL', label: '即时派发' },
+]
+
+function label<T extends string>(list: { code: T; label: string }[], code: T | string | null | undefined, fallback = '—'): string {
+  return list.find(item => item.code === code)?.label || (code ? String(code) : fallback)
+}
+
+function tone<T extends string>(list: { code: T; tone: string }[], code: T | string | null | undefined): string {
+  return list.find(item => item.code === code)?.tone || 'info'
+}
+
+export const incidentStatusLabel = (status: SignalIncidentStatus | string | null | undefined) => label(INCIDENT_STATUSES, status)
+export const incidentStatusTone = (status: SignalIncidentStatus | string | null | undefined) => tone(INCIDENT_STATUSES, status)
+export const incidentReasonLabel = (reason: SignalIncidentReason | string | null | undefined) => label(INCIDENT_REASONS, reason)
+export const incidentReasonDescription = (reason: SignalIncidentReason | string | null | undefined) =>
+  INCIDENT_REASONS.find(item => item.code === reason)?.description || ''
+export const verificationLabel = (result: SignalVerificationResult | string | null | undefined) => label(VERIFICATION_RESULTS, result, '未核实')
+export const verificationTone = (result: SignalVerificationResult | string | null | undefined) => tone(VERIFICATION_RESULTS, result)
+export const batchStatusLabel = (status: string | null | undefined) => label(BATCH_STATUSES, status)
+export const batchStatusTone = (status: string | null | undefined) => tone(BATCH_STATUSES, status)
+export const categoryLabel = (category: SignalCategory | string | null | undefined) => label(CATEGORIES, category)
+export const categoryDescription = (category: SignalCategory | string | null | undefined) =>
+  CATEGORIES.find(item => item.code === category)?.description || ''
+export const signalTypeLabel = (type: SignalSourceType | string | null | undefined) => label(SIGNAL_TYPES, type)
+export const collectModeLabel = (mode: SignalCollectMode | string | null | undefined) => label(COLLECT_MODES, mode)
+export const triggerTypeLabel = (type: string | null | undefined) => label(TRIGGER_TYPES, type)
+
+/** 事件的简短标题：状态类是「监测类型 对象」，日志类是异常类、消息模板或代表日志的第一行。 */
+export function incidentTitle(incident: Pick<SignalIncident, 'signalType' | 'monitorType' | 'objectKey' | 'exceptionClass' | 'messageTemplate' | 'representativeMessage' | 'loggerName'> | null | undefined): string {
+  if (!incident) return '—'
+  if (incident.signalType === 'STATE') return `${incident.monitorType || '监测'} ${incident.objectKey || ''}`.trim()
+  return incident.exceptionClass?.split('.').pop()
+    || incident.messageTemplate
+    || incident.loggerName
+    || firstLine(incident.representativeMessage)
+    || '—'
+}
+
+export function firstLine(value: string | null | undefined): string {
+  if (!value) return ''
+  return (value.split(/\r?\n/).find(line => line.trim()) || '').trim()
+}
+
+/** 后端返回的 UTC 时间（不带时区）按浏览器时区显示；空值或无法解析返回空串。 */
+export function formatUtc(value: string | null | undefined): string {
+  if (!value) return ''
+  const normalized = /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value}Z`
+  const date = new Date(normalized)
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (part: number) => String(part).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+/** 采集时的本地时间（与系统预警页一致），原样显示到分钟。 */
+export function formatLocal(value: string | null | undefined): string {
+  return value ? value.slice(0, 19).replace('T', ' ') : ''
+}
+
+/** 来源引用 SIGNAL:业务线:环境:班次:代次 里的代次；不是这个格式时返回空串。 */
+export function dutyGeneration(sourceRef: string | null | undefined): string {
+  const parts = (sourceRef || '').split(':')
+  return parts[0] === 'SIGNAL' && parts.length === 5 ? `第 ${parts[4]} 代` : ''
+}
+
+/** 事件当前在等什么：攒批、重派间隔、核实中；不在等待时返回空串。 */
+export function waitingText(incident: SignalIncident, batch?: SignalBatch | null): string {
+  if (incident.status !== 'ACTIVE') return ''
+  if (batch && (batch.status === 'QUEUED' || batch.status === 'RUNNING')) {
+    return batch.status === 'RUNNING' ? '巡检员工核实中' : '排队等巡检员工'
+  }
+  if (incident.pendingDispatch && incident.nextDispatchAt) return `等重派，${formatUtc(incident.nextDispatchAt)} 后`
+  if (incident.pendingDispatch) return '攒批中'
+  return ''
+}
+
+// ---- 信号配置 ----
+
+/** 每条业务线可覆盖的数值参数：留空取全局默认值。顺序即表单顺序。 */
+export interface SignalParamField {
+  key: Exclude<keyof SignalParams, 'globalSlots' | 'hardSignalTypes'>
+  label: string
+  unit: string
+  min: number
+  max: number
+  hint: string
+}
+
+export const SIGNAL_PARAM_FIELDS: SignalParamField[] = [
+  { key: 'newWindowHours', label: '新指纹窗口', unit: '小时', min: 1, max: 720, hint: '指纹首次出现在这段时间内才算新问题' },
+  { key: 'spikeWindowMinutes', label: '激增统计窗口', unit: '分钟', min: 1, max: 1440, hint: '统计最近多长时间内的次数' },
+  { key: 'spikeThreshold', label: '激增阈值', unit: '次', min: 1, max: 100000, hint: '窗口内次数超过它就算激增' },
+  { key: 'recurrentQuietDays', label: '复发安静期', unit: '天', min: 1, max: 365, hint: '已知指纹安静超过这段时间再出现算复发' },
+  { key: 'chronicDays', label: '慢性判定天数', unit: '天', min: 1, max: 90, hint: '连续这么多天出现才算慢性' },
+  { key: 'chronicStableRatio', label: '慢性稳定倍数', unit: '%', min: 100, max: 1000, hint: '各天次数里最多的是最少的不超过它才算数量稳定' },
+  { key: 'stopMinutes', label: '事件停止时间', unit: '分钟', min: 1, max: 1440, hint: '连续这么久没有新信号，事件转为已停止' },
+  { key: 'batchWindowSeconds', label: '攒批窗口', unit: '秒', min: 10, max: 3600, hint: '凑不满一批时等这么久再发' },
+  { key: 'batchSize', label: '批大小上限', unit: '个', min: 1, max: 20, hint: '一批最多的事件数，凑满立即发' },
+  { key: 'lineSlots', label: '每线会话位', unit: '个', min: 1, max: 3, hint: '这条业务线同时进行的批次数' },
+  { key: 'redispatchMinutes', label: '重派间隔', unit: '分钟', min: 1, max: 1440, hint: '没核实出结论的事件隔多久再派一次' },
+  { key: 'shiftHours', label: '换班间隔', unit: '小时', min: 1, max: 168, hint: '值班会话用了这么久就换新的' },
+  { key: 'shiftMaxBatches', label: '每会话批次数上限', unit: '批', min: 1, max: 200, hint: '一个值班会话里最多接多少批' },
+  { key: 'backlogThreshold', label: '积压阈值', unit: '个', min: 1, max: 1000, hint: '等待核实的事件超过它就通报巡检积压' },
+  { key: 'fallbackMinutes', label: '兜底时限', unit: '分钟', min: 1, max: 120, hint: '批次这么久还没开始执行就通报这批事件的要点' },
+]
+
+export function emptySignalConfigForm(businessLineCode = '', environmentCode = ''): SignalConfigPayload {
+  return {
+    businessLineCode,
+    environmentCode,
+    enabled: true,
+    agentId: '',
+    directNotifyEnabled: true,
+    hardSignalTypes: '',
+    newWindowHours: null,
+    spikeWindowMinutes: null,
+    spikeThreshold: null,
+    recurrentQuietDays: null,
+    chronicDays: null,
+    chronicStableRatio: null,
+    stopMinutes: null,
+    batchWindowSeconds: null,
+    batchSize: null,
+    lineSlots: null,
+    redispatchMinutes: null,
+    shiftHours: null,
+    shiftMaxBatches: null,
+    backlogThreshold: null,
+    fallbackMinutes: null,
+    remark: '',
+  }
+}
+
+export function configToForm(config: SignalConfig): SignalConfigPayload {
+  return {
+    businessLineCode: config.businessLineCode,
+    environmentCode: config.environmentCode,
+    enabled: config.enabled,
+    agentId: config.agentId || '',
+    directNotifyEnabled: config.directNotifyEnabled,
+    hardSignalTypes: config.hardSignalTypes || '',
+    newWindowHours: config.newWindowHours,
+    spikeWindowMinutes: config.spikeWindowMinutes,
+    spikeThreshold: config.spikeThreshold,
+    recurrentQuietDays: config.recurrentQuietDays,
+    chronicDays: config.chronicDays,
+    chronicStableRatio: config.chronicStableRatio,
+    stopMinutes: config.stopMinutes,
+    batchWindowSeconds: config.batchWindowSeconds,
+    batchSize: config.batchSize,
+    lineSlots: config.lineSlots,
+    redispatchMinutes: config.redispatchMinutes,
+    shiftHours: config.shiftHours,
+    shiftMaxBatches: config.shiftMaxBatches,
+    backlogThreshold: config.backlogThreshold,
+    fallbackMinutes: config.fallbackMinutes,
+    remark: config.remark || '',
+  }
+}
+
+/** 硬信号白名单统一成大写、去重、去空；空串表示沿用全局默认。 */
+export function normalizeTypeList(value: string): string {
+  return [...new Set(value.split(/[,，\s]+/).map(item => item.trim().toUpperCase()).filter(Boolean))].join(',')
+}
+
+/** 信号配置表单校验：返回第一条错误文案，通过时返回空串。 */
+export function validateSignalConfigForm(form: SignalConfigPayload, options: { businessLineCodes: string[]; configs: SignalConfig[]; editingId: number | null; agentIds: string[] }): string {
+  if (!form.businessLineCode) return '请选择业务线'
+  if (!options.businessLineCodes.includes(form.businessLineCode)) return '该业务线不存在或未启用'
+  if (!form.environmentCode) return '请选择环境'
+  const duplicated = options.configs.find(config =>
+    config.id !== options.editingId
+    && config.businessLineCode === form.businessLineCode
+    && config.environmentCode === form.environmentCode)
+  if (duplicated) return '该业务线在该环境下已有信号配置'
+  if (form.agentId && !options.agentIds.includes(form.agentId)) return '所选巡检员工不存在或已停用'
+  const types = normalizeTypeList(form.hardSignalTypes || '').split(',').filter(Boolean)
+  if (types.some(item => !/^[A-Z][A-Z0-9_]{0,31}$/.test(item))) return '硬信号类型只能是监测类型的编码，用逗号分隔'
+  for (const field of SIGNAL_PARAM_FIELDS) {
+    const value = form[field.key]
+    if (value == null) continue
+    if (!Number.isInteger(value) || value < field.min || value > field.max) {
+      return `${field.label}须为 ${field.min} 到 ${field.max} ${field.unit}的整数，留空用默认值`
+    }
+  }
+  if ((form.remark || '').length > 500) return '备注不能超过 500 个字符'
+  return ''
+}
+
+// ---- 信号源 ----
+
+export const SOURCE_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,31}$/
+/** 平台已有采集器的来源，不能删除，只能停用。 */
+export const BUILT_IN_SOURCES = ['ELK', 'XXL_JOB']
+
+export function emptySourceForm(): SignalSourcePayload {
+  return { sourceName: '', signalType: 'LOG', collectMode: 'SCHEDULED', defaultIntervalSeconds: 60, enabled: true, description: '' }
+}
+
+/** 信号源表单校验：返回第一条错误文案，通过时返回空串。 */
+export function validateSourceForm(code: string, form: SignalSourcePayload): string {
+  if (!SOURCE_CODE_PATTERN.test(code.trim().toUpperCase())) return '来源编码须是 1 到 32 位的大写字母、数字或下划线，并以字母开头'
+  if (!form.sourceName.trim() || form.sourceName.trim().length > 64) return '信号源名称长度须在 1 到 64 之间'
+  if (form.signalType !== 'LOG' && form.signalType !== 'STATE') return '请选择信号形态'
+  if (!COLLECT_MODES.some(mode => mode.code === form.collectMode)) return '请选择采集方式'
+  if (form.collectMode === 'SCHEDULED' && (form.defaultIntervalSeconds == null || !Number.isInteger(form.defaultIntervalSeconds) || form.defaultIntervalSeconds <= 0)) {
+    return '定时采集的信号源必须填写采集周期（秒）'
+  }
+  if (form.defaultIntervalSeconds != null && (!Number.isInteger(form.defaultIntervalSeconds) || form.defaultIntervalSeconds <= 0)) {
+    return '采集周期须是正整数（秒）'
+  }
+  return ''
+}
+
+// ---- 归并特例 ----
+
+export function emptyRuleForm(): SignalMergeRulePayload {
+  return { matchType: 'LOGGER', matchValue: '', extraReplacements: '', fixedTemplate: '', enabled: true, remark: '' }
+}
+
+/** 追加替换必须是 [[正则, 替换], ...] 形式的 JSON，且每个正则都能编译。返回第一条错误文案，通过时返回空串。 */
+export function validateExtraReplacements(text: string): string {
+  if (!text.trim()) return ''
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return '追加替换必须是 [[正则, 替换], ...] 形式的 JSON'
+  }
+  if (!Array.isArray(parsed)) return '追加替换必须是 [[正则, 替换], ...] 形式的 JSON'
+  for (const pair of parsed) {
+    if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'string' || !pair[0].trim()) {
+      return '追加替换的每一项都要是 [正则, 替换] 两个元素'
+    }
+    try {
+      new RegExp(pair[0])
+    } catch {
+      return `正则无效：${pair[0]}`
+    }
+  }
+  return ''
+}
+
+export function validateRuleForm(form: SignalMergeRulePayload): string {
+  if (form.matchType !== 'LOGGER' && form.matchType !== 'EXCEPTION') return '匹配类型只能是 LOGGER 或 EXCEPTION'
+  if (!form.matchValue.trim()) return '匹配值不能为空'
+  return validateExtraReplacements(form.extraReplacements)
+}
+
+export function ruleToForm(rule: { matchType: string; matchValue: string; extraReplacements: string | null; fixedTemplate: string | null; enabled: boolean; remark: string | null }): SignalMergeRulePayload {
+  return {
+    matchType: rule.matchType as SignalMergeRulePayload['matchType'],
+    matchValue: rule.matchValue,
+    extraReplacements: rule.extraReplacements || '',
+    fixedTemplate: rule.fixedTemplate || '',
+    enabled: rule.enabled,
+    remark: rule.remark || '',
+  }
+}
+
+/** 任务记录的可读范围：定时巡检有窗口，信号核实关联批次。 */
+export function taskScopeText(task: PatrolTask): string {
+  if (task.batchId != null) return `批次 #${task.batchId}`
+  if (task.windowStart && task.windowEnd) return `${formatUtc(task.windowStart)} 至 ${formatUtc(task.windowEnd)}`
+  return task.serviceName || '—'
+}
