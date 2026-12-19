@@ -11,15 +11,15 @@ import http from '@/api/http'
 interface Peer { differences?:{label:string;before:string;after:string;changed:boolean}[]; inspections?:{checkedAt:string;accepted:boolean;cardVersion:string}[]; id:string; teamId:string; alias:string; version:number; enabled:boolean; cardHash?:string; tenant:string; failures:number; reviewRequired:boolean; canRestore:boolean; endpointChanged:boolean; pendingCard?:string; protocolVersion:string }
 const titles:Record<string,string>={
   SUCCEEDED:'执行成功',FAILED:'执行失败',FINISH:'完成执行',CREATED:'已创建',DELIVERED:'已交付',WAITING:'待处理',DISPATCH:'派发',START:'开始执行',QUEUED:'已排队',CREATE_TEAM:'新建团队',UPDATE_TEAM:'变更团队',CREATE_ITEM:'派发事项',DIGEST:'生成日报',MANUAL:'转人工',TERMINAL_CONFLICT:'终态冲突',EXPORT:'导出',ASSIST_REQUEST:'申请协助',REVIEWED:'已复查',PEER_PAUSED:'暂停连接',FIVE_FAILURES:'连续失败五次',ZONE:'组织时区',READY:'已就绪',APPLIED:'已执行',CHANGE:'治理申请',CANCELED:'已取消',
-  MISSED:'漏检',WRONG_RETURN:'错误退回',EFFECTIVE:'有效补查',INSUFFICIENT:'证据不足',ACCEPTED:'通过',RETURNED:'退回',REVIEWS:'报告复查',REVIEW:'复查',NORMAL:'常规',GUARANTEED:'保障',RESERVE:'预留',SETTLE:'结算',RELEASE:'释放',ACTIVE:'办理中',OK:'完成',ASSIGN:'事项指派',ASSIST:'跨团队协助',REMOTE:'远端委派',REMOTE_SEND:'远端发送',PENDING:'待审批',APPROVED:'已批准',REJECTED:'已驳回',CONSUMED:'已执行',EXPIRED:'已过期',APPROVE:'批准',REJECT:'驳回'}
+  MISSED:'漏检',WRONG_RETURN:'错误退回',EFFECTIVE:'有效补查',INSUFFICIENT:'证据不足',ACCEPTED:'通过',RETURNED:'退回',REVIEWS:'报告复查',REVIEW:'复查',NORMAL:'常规',GUARANTEED:'保障',ACTIVE:'办理中',OK:'完成',ASSIGN:'事项指派',ASSIST:'跨团队协助',REMOTE:'远端委派',REMOTE_SEND:'远端发送',PENDING:'待审批',APPROVED:'已批准',REJECTED:'已驳回',CONSUMED:'已执行',EXPIRED:'已过期',APPROVE:'批准',REJECT:'驳回'}
 const person=(x:string)=>x.length>30?'成员 '+x.slice(0,8):x
 interface Approval { canDecide?:boolean;beforeText?:string;afterText?:string;reason?:string;currentVersion?:number; team:string;steps?:{actor:string;reason:string;decision:string;step_no:number}[]; id:string; version:number; levels:number; applicant:string; status:string; frozenHash:string; action:string; expiresAt:string }
 interface Quality { due:number; onTime:number; percent:number|null; median:number|null; p95:number|null; backlog:number[] }
 interface Sample { id:string; artifactId:string; itemId:string; version:number; stratum:string; decision:string|null }
 interface Impact {team_id:string;batch_id:string;stratum:string;chosen:number;candidates:number;reviewed:number;missed:number;effective:number;wrong_return:number;insufficient:number}
-const columns:Record<string,string>={id:'记录号',trace_id:'追踪号',item_id:'事项号',action_code:'操作',version:'版本',outcome:'结果',created_at:'记录时间',attempt_id:'执行号',period_key:'周期',entry_type:'类型',pool:'额度池',seconds:'秒数',amount:'金额',currency:'币种',price_version:'价格版本'}
+const columns:Record<string,string>={id:'记录号',trace_id:'追踪号',item_id:'事项号',action_code:'操作',version:'版本',outcome:'结果',created_at:'记录时间'}
 function cell(k:string,v:unknown) {
-  if(v==null) return k==='amount'?'未计价':'—'
+  if(v==null) return '—'
   const x=String(v)
   if(k==='created_at') return new Date(x).toLocaleString('zh-CN',{hour12:false})
   return (k==='id'||k.endsWith('_id'))?x.slice(0,8):titles[x] || x
@@ -28,12 +28,11 @@ interface Assist { requirements?:string[]; id:string; version:number; teamId:str
 const props = defineProps<{section:string;teams:Team[];operate:boolean}>()
 const emit = defineEmits<{ saved:[] }>()
 const quality = ref<Quality>()
-const teamId = ref(''), alias = ref(''), message = ref(''), report = ref('audit')
+const teamId = ref(''), alias = ref(''), message = ref('')
 const busy = ref(false)
 const sampleMonth=ref('')
 const sampleTeam=()=>props.teams.find(t=>t.id===teamId.value && t.myGrants.some(g=>g.actions.includes('SAMPLE') && g.actions.includes('GOVERN')))
 interface Policy { team_id:string; line_code:string; env_code:string; action_code:string; version:number; levels:number; valid_until:string }
-interface Quota { measured:number; period_key:string; pool:string; max_runs:number; used_runs:number; reserved_runs:number; max_seconds:number; used_seconds:number; reserved_seconds:number; priced:number }
 const policyAction=ref('ASSIST'), levels=ref(1), policyVersion=ref(0), policyUntil=ref<Date>()
 const grantIndex=ref<number>()
 const grants=()=>props.teams.find(t=>t.id===teamId.value)?.myGrants.filter(g=>g.actions.includes('GOVERN')) || []
@@ -46,10 +45,8 @@ async function publish() {
 const canExport = () => props.teams.some(t=>t.myGrants.some(g=>g.actions.includes('EXPORT') && g.actions.includes('AUDIT')))
 const approvalsList=usePortalPage<Approval>(()=>props.section==='governance' ? {path:'approvals'} : undefined)
 const approvals=approvalsList.rows
-const rowsList=usePortalPage<Record<string,unknown>>(()=>props.section==='governance' ? {path:report.value} : undefined)
+const rowsList=usePortalPage<Record<string,unknown>>(()=>props.section==='governance' ? {path:'audit'} : undefined)
 const rows=rowsList.rows
-const quotasList=usePortalPage<Quota>(()=>props.section==='governance' && teamId.value ? {path:'quotas',params:{teamId:teamId.value}} : undefined)
-const quotas=quotasList.rows
 const impactsList=usePortalPage<Impact>(()=>props.section==='governance' ? {path:'samples/impact'} : undefined)
 const impacts=impactsList.rows
 const policiesList=usePortalPage<Policy>(()=>props.section==='governance' ? {path:'policies'} : undefined)
@@ -109,13 +106,12 @@ async function judge(s:Sample,decision:string) {
 }
 async function download() {
   try {
-    const kind=report.value
     await ElMessageBox.confirm('导出当前有权查看的全部记录，下载将记入审计。','确认导出')
-    const res=await http.get('/agent-collaboration/'+kind,{params:{format:'csv'},responseType:'blob'})
+    const res=await http.get('/agent-collaboration/audit',{params:{format:'csv'},responseType:'blob'})
     if(!String(res.headers['content-type']).includes('text/csv')) throw new Error()
     const link=document.createElement('a')
     link.href=URL.createObjectURL(res.data)
-    link.download=kind+'.csv'
+    link.download='audit.csv'
     link.click()
     URL.revokeObjectURL(link.href)
   } catch(e) { if(typeof e!=='string') ElMessage.error('下载失败，请核对导出权限') }
@@ -208,18 +204,6 @@ async function download() {
     <h3>质量与时效</h3>
     <el-select style="max-width:280px" v-model="teamId" placeholder="选择团队"><el-option v-for="t in teams" :key="t.id" :value="t.id" :label="t.name"/></el-select>
     <p v-if="quality">按时 {{ quality.onTime }} / {{ quality.due }} · {{ quality.percent==null?'无数据':quality.percent.toFixed(1)+'%' }}　复查中位数 {{ quality.median??'无数据' }}　P95 {{ quality.p95??'无数据' }}　积压 {{ quality.backlog.length }} 项（分钟）</p>
-    <h3>团队额度</h3>
-    <p v-if="!quotas.length && !quotasList.loading.value && !quotasList.error.value">{{ teamId?'暂无可见额度':'请先选择团队' }}</p>
-    <article v-for="q in quotas" :key="q.period_key+q.pool">
-      <b>{{ q.period_key }} · {{ q.pool==='GUARANTEED'?'保障额度':'常规额度' }}</b>
-      <p>次数　已用 {{ q.used_runs }} · 预留 {{ q.reserved_runs }} · 可用 {{ q.max_runs-q.used_runs-q.reserved_runs }}</p>
-      <p>秒数　已用 {{ q.used_seconds }} · 预留 {{ q.reserved_seconds }} · 可用 {{ q.max_seconds-q.used_seconds-q.reserved_seconds }}</p>
-      <p>运行时长计量覆盖率　{{ q.measured }} / {{ q.used_runs+q.reserved_runs }}　{{ q.used_runs+q.reserved_runs?(100*q.measured/(q.used_runs+q.reserved_runs)).toFixed(1)+'%':'无数据' }}</p>
-      <p>已结算执行的计价覆盖率　{{ q.priced }} / {{ q.used_runs }}　{{ q.used_runs?(100*q.priced/q.used_runs).toFixed(1)+'%':'无数据' }}
-        <el-tag v-if="q.used_runs>q.priced" type="warning">{{q.used_runs-q.priced}} 次无有效价格或可信用量，未计价</el-tag></p>
-      <p>未结额度　{{q.reserved_runs}} 次 · {{q.reserved_seconds}} 秒</p>
-    </article>
-    <PortalPager :list="quotasList" label="团队额度"/>
     <h3>抽检裁决</h3>
     <article v-for="g in impacts" :key="g.batch_id+g.stratum">
       {{teams.find(t=>t.id===g.team_id)?.name}} · {{titles[g.stratum]}}层　入样 {{ g.chosen }}/{{g.candidates}}　已裁决 {{g.reviewed}}/{{g.chosen}}
@@ -242,7 +226,6 @@ async function download() {
     <PortalPager :list="samplesList" label="抽检样本"/>
     <h3>授权记录</h3>
     <div class="bar">
-      <el-radio-group v-model="report"><el-radio-button value="audit">审计</el-radio-button><el-radio-button value="usage">用量</el-radio-button></el-radio-group>
       <el-button v-if="canExport()" @click="download">导出 CSV</el-button>
     </div>
     <el-table :data="rows" empty-text="暂无数据">

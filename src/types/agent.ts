@@ -5,8 +5,6 @@ export interface AgentConfiguration {
   providerConfigId: number
   model: string | null
   scopes: AgentScope[]
-  maxSteps: number
-  maxRunSeconds: number
   maxConcurrentRuns: number
   alertLevel?: string
   alertChannels?: string[]

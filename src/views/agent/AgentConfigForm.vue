@@ -13,7 +13,7 @@ const error = ref('')
 const selectedScopes = ref<string[]>([])
 /** 预警企微机器人地址（员工级）：留空表示不配；保存时原样提交，后端加密落库。 */
 const alertWebhook = ref('')
-const form = reactive<AgentConfiguration>({ name: '', description: '', providerConfigId: 0, model: null, scopes: [], maxSteps: 40, maxRunSeconds: 900, maxConcurrentRuns: 1, alertLevel: 'P0', alertChannels: ['INBOX'] })
+const form = reactive<AgentConfiguration>({ name: '', description: '', providerConfigId: 0, model: null, scopes: [], maxConcurrentRuns: 1, alertLevel: 'P0', alertChannels: ['INBOX'] })
 const provider = computed(() => props.options.providers.find(item => item.id === form.providerConfigId))
 const scopeOptions = computed(() => props.options.scopes.flatMap(line => line.environments.map(environment => ({
   value: `${line.businessLineCode}/${environment}`, label: `${line.businessLineName} / ${environment}`,
@@ -24,7 +24,7 @@ function init() {
   error.value = ''
   alertWebhook.value = props.agent?.alertWebhook ?? ''
   Object.assign(form, props.agent ? { alertLevel: 'P0', alertChannels: ['INBOX'], ...JSON.parse(JSON.stringify(props.agent.configuration)) } : {
-    name: '', description: '', providerConfigId: 0, model: null, scopes: [], maxSteps: 40, maxRunSeconds: 900, maxConcurrentRuns: 1,
+    name: '', description: '', providerConfigId: 0, model: null, scopes: [], maxConcurrentRuns: 1,
     alertLevel: 'P0', alertChannels: ['INBOX'],
   })
   form.alertLevel = form.alertLevel || 'P0'
@@ -93,11 +93,7 @@ defineExpose({ submit, saving })
         <el-input v-model="alertWebhook" maxlength="600" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" />
         <p class="alert-hint">在企微群「添加群机器人」里复制 Webhook 地址；平台加密保存，留空则不推送企微。</p>
       </el-form-item>
-      <div class="limits">
-        <el-form-item label="行动上限"><el-input-number v-model="form.maxSteps" :min="1" :max="200" /></el-form-item>
-        <el-form-item label="时长（秒）"><el-input-number v-model="form.maxRunSeconds" :min="30" :max="14400" /></el-form-item>
-        <el-form-item label="并行轮次"><span>同一员工串行</span></el-form-item>
-      </div>
+      <el-form-item label="并行轮次"><span>同一员工串行</span></el-form-item>
     </el-form>
   </div>
 </template>
@@ -105,7 +101,5 @@ defineExpose({ submit, saving })
 <style scoped>
 .el-select { width: 100%; }
 .feedback { margin-bottom: 16px; }
-.limits { display: grid; grid-template-columns: repeat(2, 1fr); }
 .alert-hint { color: var(--el-text-color-secondary); font-size: 12px; margin: 4px 0 0; }
-@media (max-width: 700px) { .limits { grid-template-columns: 1fr; } }
 </style>
