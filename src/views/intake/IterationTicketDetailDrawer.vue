@@ -2,11 +2,19 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { acknowledgeIterationTicket, triggerIterationTicketAiStage, updateIterationTicket } from '@/api/iteration-ticket'
+import {
+  acknowledgeIterationTicket,
+  fetchIterationTicketRechecks,
+  proposeIterationTicketCheck,
+  triggerIterationTicketAiStage,
+  triggerIterationTicketRecheck,
+  updateIterationTicket,
+} from '@/api/iteration-ticket'
 import type {
   IterationTicket,
   IterationTicketAction,
   IterationTicketOptions,
+  TicketRecheckView,
 } from '@/types/iteration-ticket'
 import { localTime } from '@/views/agent/agentPresentation'
 import { ticketCollaborationLabel } from '@/views/agent/agentConversation'
@@ -22,6 +30,7 @@ import {
   TICKET_SOURCE_LABELS,
 } from './iterationTicket'
 import { canAcknowledge, escalationText, remainingText, showSlaSection, slaState } from './ticketSla'
+import { canProposeCheck, canTriggerRecheck, recheckResult, recheckStatusLabel, recheckStatusTone, recheckSummary, showRecheckSection, triggerLabel } from './ticketRecheck'
 
 import { readRows as readCollaboration } from '@/api/agentCollaboration'
 import { useAuthStore } from '@/stores/auth'
@@ -108,6 +117,61 @@ watch(()=>[props.modelValue,props.ticket?.id,props.ticket?.version,auth.hasPermi
     if(current) related.value=rows
   } catch { if(current) linkFailure.value=true }
 },{immediate:true})
+
+/** 复查情况（REQ-8537152e）：巡检自动建的工单打开时读取；读取失败只是这一块没有内容，不影响工单详情。 */
+const rechecks = ref<TicketRecheckView | null>(null)
+const recheckBusy = ref(false)
+watch(() => [props.modelValue, props.ticket?.id, props.ticket?.version, props.ticket?.status], async (_, __, cleanup) => {
+  let current = true
+  cleanup(() => { current = false })
+  rechecks.value = null
+  if (!props.modelValue || !props.ticket || !props.ticket.signature) return
+  try {
+    const view = await fetchIterationTicketRechecks(props.ticket.id)
+    if (current) rechecks.value = view
+  } catch { /* 读取失败只影响复查区块 */ }
+}, { immediate: true })
+const showRecheck = computed(() => showRecheckSection(props.ticket, rechecks.value))
+const canCreateCheck = computed(() => auth.hasAnyPermission(['ops:system-alert:create', 'ops:system-alert:manage']))
+
+/** 再发起一轮复查：上一回因为没有可用的巡检员工没起来的，配好之后可以再试。 */
+async function triggerRecheck() {
+  const ticket = props.ticket
+  if (!ticket || recheckBusy.value) return
+  recheckBusy.value = true
+  try {
+    await triggerIterationTicketRecheck(ticket.id)
+    ElMessage.success('已发起复查，结论出来后写回这里')
+    rechecks.value = await fetchIterationTicketRechecks(ticket.id)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '发起复查失败')
+  } finally {
+    recheckBusy.value = false
+  }
+}
+
+/** 基线回流：把工单的签名起草成应检项的提议，停用，等人在应检清单里确认。 */
+async function proposeCheck() {
+  const ticket = props.ticket
+  if (!ticket || recheckBusy.value) return
+  try {
+    await ElMessageBox.confirm(
+      '把这个问题的签名起草成一条应检项的提议吗？提议先停用，到「系统预警 → 信号事件 → 应检清单」里确认启用后，这条业务线的巡检任务都会检查它有没有再次出现。',
+      '沉淀为应检项', { type: 'info', confirmButtonText: '起草提议', cancelButtonText: '取消' })
+  } catch {
+    return
+  }
+  recheckBusy.value = true
+  try {
+    await proposeIterationTicketCheck(ticket.id)
+    ElMessage.success('已起草提议，待确认')
+    rechecks.value = await fetchIterationTicketRechecks(ticket.id)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '起草提议失败')
+  } finally {
+    recheckBusy.value = false
+  }
+}
 
 const activeStep = computed(() => (props.ticket ? stageStepIndex(props.ticket.status) : 0))
 
@@ -340,6 +404,46 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
         </div>
       </section>
 
+      <!-- 复查（REQ-8537152e）：进入待上线、已上线时自动各起一轮，结论写回；结案后可把签名沉淀为应检项 -->
+      <section v-if="showRecheck" class="card-section">
+        <h4>复查</h4>
+        <div class="meta-grid">
+          <div>
+            <span class="k">复查情况：</span>{{ recheckSummary(rechecks) }}
+            <span class="muted">（已上线是终态：上线后的复查通过即结案）</span>
+          </div>
+          <div v-if="rechecks?.recoveredAt"><span class="k">恢复时间：</span>{{ localTime(rechecks.recoveredAt) }}</div>
+        </div>
+        <el-table v-if="rechecks && rechecks.items.length > 0" :data="rechecks.items" size="small" class="recheck-table">
+          <el-table-column label="触发点" width="84">
+            <template #default="{ row }">{{ triggerLabel(row.triggerStatus) }}</template>
+          </el-table-column>
+          <el-table-column label="状态" width="104">
+            <template #default="{ row }"><el-tag :type="recheckStatusTone(row.status)" size="small">{{ recheckStatusLabel(row.status) }}</el-tag></template>
+          </el-table-column>
+          <el-table-column label="结论" min-width="260" show-overflow-tooltip>
+            <template #default="{ row }">{{ recheckResult(row) }}</template>
+          </el-table-column>
+          <el-table-column label="时间" width="168">
+            <template #default="{ row }">{{ localTime(row.finishedAt || row.startedAt) }}</template>
+          </el-table-column>
+          <el-table-column label="会话" width="64">
+            <template #default="{ row }">
+              <el-button v-if="row.agentId && row.conversationId && auth.hasPermission('agent:view')" link type="primary" size="small"
+                @click="openConversation(row.agentId, row.conversationId)">查看</el-button>
+              <span v-else>—</span>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div class="recheck-actions">
+          <el-button v-if="canTriggerRecheck(ticket, rechecks, canOperate)" size="small" :loading="recheckBusy" @click="triggerRecheck">发起复查</el-button>
+          <el-button v-if="canProposeCheck(ticket, rechecks, canCreateCheck)" size="small" :loading="recheckBusy" @click="proposeCheck">沉淀为应检项</el-button>
+          <span v-if="rechecks?.backflowProposed" class="muted">
+            已起草应检项提议（停用）：到「系统预警 → 信号事件 → 应检清单」里确认后生效
+          </span>
+        </div>
+      </section>
+
       <!-- 巡检与责任人（v2.2）：发现次数、疑似引入人、提交时间、关联需求与核实状态 -->
       <section v-if="showPatrolSection" class="card-section">
         <h4>巡检与责任人</h4>
@@ -544,6 +648,8 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
 .card-section { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px; background: #fff; }
 .card-section h4 { margin: 0 0 10px; font-size: 14px; color: #0f172a; }
 .section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.recheck-table { margin: 8px 0 4px; }
+.recheck-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .section-head h4 { margin: 0; }
 .meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; font-size: 13px; color: #334155; }
 .meta-grid .span-2 { grid-column: 1 / -1; }

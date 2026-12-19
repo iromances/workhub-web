@@ -44,6 +44,39 @@ export interface IterationTicketIntroducer {
   matchedDisplayName: string | null
 }
 
+/** 工单的一轮复查（REQ-8537152e）：进入待上线、已上线时各自动起一轮；status 为 QUEUED、RUNNING、RESOLVED、UNRESOLVED、FAILED。 */
+export interface TicketRecheck {
+  id: number
+  ticketId: number
+  /** 触发点：工单当时进入的状态（PENDING_RELEASE、RELEASED）。 */
+  triggerStatus: string
+  runId: string | null
+  agentId: string | null
+  conversationId: string | null
+  status: string
+  /** 复查结论：报告里那条发现的标题与分析。 */
+  summary: string | null
+  failureReason: string | null
+  startedAt: string
+  /** 判为已解决时就是复查通过时间。 */
+  finishedAt: string | null
+  /** 判为未解决或没有完成时通知责任人的时间。 */
+  notifiedAt: string | null
+  createdAt: string
+}
+
+/** 一张工单的复查情况；backflowProposed 表示它的签名已经起草成应检项的提议（停用，等人确认）。 */
+export interface TicketRecheckView {
+  ticketId: number
+  count: number
+  /** 最近一次复查通过的时间。 */
+  passedAt: string | null
+  /** 第一次复查通过（恢复）的时间。 */
+  recoveredAt: string | null
+  backflowProposed: boolean
+  items: TicketRecheck[]
+}
+
 /** 工单闭环信息（REQ-8537152e）：没有配置通报策略的工单没有到期时间，升级级别恒为 0。 */
 export interface IterationTicketSla {
   acknowledgedAt: string | null
