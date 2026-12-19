@@ -192,13 +192,13 @@ AI 接入弹框中的 CLI 通道从后端 `/manage/system/ai-provider/codex-mode
 
 2026-12-11 起数字员工只有对话一种形态（对话 / 记忆 / 配置）：运行即对话轮次，必属于一个会话和一条消息；旧的“员工 → 任务 → 运行 → 固定报告”任务模式连同「历史」子页、任务成果与执行设置面板、候选变更、发布计划、复查与对账面板一并删除。本节只描述现行形态，后文带日期的条目是历史记录。
 
-- 列表页 `/agents`（agent:view）：配置多个数字员工、选择已有 AI；行内「进入 / 记忆 / 配置 / 停用 / 删除」（记忆需要 `agent:task:view`），头部「工单中心」入口。删除须已停用、无启用中的定时、无未结束的轮次。
+- 列表页 `/agents`（agent:view）：配置多个数字员工、选择已有 AI；行内「进入 / 记忆 / 配置 / 停用 / 删除」（记忆需要 `agent:task:view`），头部「工单中心」入口。删除须已停用、无启用中的定时、无未结束的轮次。2026-12-19 起（REQ-16c4487d）菜单挂在「Agent团队」目录下，与「组织关系」并列。
 - 工作台 `/agents/:agentId/{conversations|memory|settings}`（会话子路由带 `:conversationId?`，默认重定向对话页）。`AgentWorkspaceView` 是外壳：读取员工并 provide 员工与归属人状态，按子页选外框——对话页直接透传（自带整屏外框），记忆、配置用浅色页面外框。工位里没有子导航：记忆、配置从列表页行内进入，两个子页占满宽度，页头只有「返回列表」。
 - 对话页是一张与其他页面一致的白色圆角卡片，排版按 ZCode Web 的会话界面复刻（2026-12-11/12/13，见文末 REQ-a94537c5 记录），高度正好占满主区，会话列表与消息区在卡片内各自滚动。左侧 `AgentConversationList`：员工名与启用状态、新建会话、搜索、按「对话 / 系统会话」分组（条目为状态图标 + 标题 + 来源 + 相对时间，悬停或选中时出现删除），可收起成窄条（不放底部账号行）。右侧 `AgentChatView` / `AgentChatMessages` / `AgentChatActivityPanel`：标题栏（会话标题、来源、更多菜单里的导出与删除）、消息流（使用者消息是右对齐浅青绿气泡，带复制与「编辑后重发」回填输入框发成新消息；员工消息左对齐不带气泡，正文上方在有思维链时显示可折叠「思考」区块——思考中默认展开、有正文或结束后默认收起为「思考 持续了 X 秒」并从 `CHAT_THINKING` 持久化回填；过程明细收成一行带边框的摘要，排队等待中的消息显示「排队中」与「取消排队」）、贴底输入框（Enter 发送，回复中可直接继续输入并 Enter 排队发送；CLI 接入的员工右下角可弹出选择当前会话的模型与推理强度，`GET /api/agents/{id}/model-options` 按需拉取、`PUT /api/agents/{id}/conversations/{cid}/model` 保存并对后续消息生效，API 接入或只读权限保持只读；空闲时为发送按钮，回复中同时提供停止与排队发送按钮）。流式与降级逻辑：SSE fetch 流解析 snapshot/delta/thinking/activity/done/error 与心跳注释，10 秒无事件看门狗降级 3 秒轮询，一轮结束后若同会话仍有排队消息自动接续下一轮；回复中显示本轮计时与「处理中」小胶囊（附排队数）。定时、需求 AI 开发、问题修复的系统会话也在同一列表里并标出来源，同样可以追问。
 - 对话页的配色集中在 `agentChat.css` 的变量上（浅色、青绿主色，与 WorkHub 其他页面一致；首版是深色，2026-12-12 按用户意见改回），只挂在 `.agent-chat` 上；回复正文沿用 `agentReport.css`，与下载的 HTML 报告相同。
 - 正式报告：模型在对话里调用 `submit_report` 后，后端在员工消息上给出 `reportAvailable`；前端只对这些轮次调用 `GET /api/agents/{agentId}/runs/{runId}/report`，由 `AgentReportCard` 以 `structuredAgentReport.ts` 的转义渲染展示并提供 HTML 下载。回复正文与报告卡片的 `.agent-report` 样式由 `AgentChatMessages` 引入 `agentReport.css`，不依赖其他页面。
 - 过程明细：按 `GET /api/agents/{agentId}/runs/{runId}` 取事件，页内折叠展示；中断消息的「查看运行详情」直接展开它，本轮跑过业务监测正式批次时附规则结果表（`AgentMonitorResults`）。停止走 `POST /api/agents/{agentId}/runs/{runId}/cancel`，版本以最新详情为准并重试。
-- 配置页 `AgentSettingsView` + `AgentConfigForm`：名称、描述、AI 接入、模型、业务范围、预警级别与方式、企微机器人 Webhook 地址（员工级，后端加密落库，`AgentDefinition.alertWebhook` 明文回显）。「定时」区块只展示并支持暂停/恢复（`GET/PUT /api/agents/{agentId}/schedule`，以定时版本做乐观锁）；周期与定时指令由数字员工在对话里经 `update_schedule` 设置。「组织关系」区块（REQ-2f35ccc2）维护员工之间的上下级关系：添加下属、解除关系、查看上级与近期组织任务，校验与权限在服务端。
+- 配置页 `AgentSettingsView` + `AgentConfigForm`：名称、描述、AI 接入、模型、业务范围、预警级别与方式、企微机器人 Webhook 地址（员工级，后端加密落库，`AgentDefinition.alertWebhook` 明文回显）。「定时」区块只展示并支持暂停/恢复（`GET/PUT /api/agents/{agentId}/schedule`，以定时版本做乐观锁）；周期与定时指令由数字员工在对话里经 `update_schedule` 设置。组织关系（REQ-2f35ccc2）自 2026-12-19 起移到独立页面 `/agents/organization`（REQ-16c4487d），配置页只保留「维护组织关系」入口并带上该员工。
 - 工单中心 `/agent-issues`：勾选同一数字员工的工单「发起修复」（`POST /api/agent-issues/fix`）会新开修复会话并排队一轮，工单上的「修复对话」跳回该会话；审核与测试确认是人工流程，平台只记录结论。
 - 提测页「AI 分支开发」区块由任务标识改为「查看对话」链接（`agentConversationId`）。
 - 类型与 API 分别位于 `src/types/agent.ts`、`src/api/agent.ts`；页面放在 `src/views/agent/`。表单及选择状态留在页面，不新增全局 store。写入携带版本；重发/重试沿用请求标识。
@@ -309,6 +309,8 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 
 ## 2026-12-18 数字员工组织关系（REQ-2f35ccc2）
 
+2026-12-19 起，「组织关系」区块移到独立菜单页面，配置页只留入口，见下文「2026-12-19 Agent团队菜单与组织关系独立页面」；本节保留当时的记录，其中接口、类型、纯逻辑与校验口径仍然有效。
+
 组织关系说明员工之间的责任分工（例如巡检负责人负责几条业务线的巡检员工），由管理员或员工归属人在配置页维护，不进入鉴权链路。前端只负责收集与展示，关系的权限、成环与层级、数量上限等校验都在服务端。
 
 - 配置页 `AgentSettingsView` 新增「组织关系」区块：「下属」列表（对方名称、停用标签、有效范围、职责说明、解除）与添加表单（选择员工 → 可选业务线 → 职责说明，最多 200 字）；「上级」列表只展示和解除，上级关系在上级员工的配置页里添加；「近期组织任务」列出最近 10 条发出或收到的任务（方向、对方、标题、范围、状态、逾期、结果摘要），标题可跳到对应会话。
@@ -316,6 +318,15 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 - 纯逻辑放在 `agentOrganization.ts`（业务线选项由所选员工的授权范围推出、候选下属排除自己、范围文案、任务文案），测试在 `tests/agent-organization.test.mjs`。
 - 会话来源新增 `ORG_TASK`（上级派发）与 `ORG_REPORT`（下属汇报），在会话列表里带标签并归入「系统会话」；首条消息由平台写入，之后同样可以追问。汇报会话只读，其中不能再派发或汇报。
 - 读取失败时显示服务端返回的原因，不显示成「没有关系」；非归属人且无 `agent:manage` 时整块只读。
+
+## 2026-12-19 Agent团队菜单与组织关系独立页面（REQ-16c4487d）
+
+侧边栏新增目录「Agent团队」（`agent-team:view`），位置在「工作台」与「需求管理」之间。数字员工（`agent:view`，`/agents`）从顶层菜单挂到这个目录下，页面、路由和它下面的按钮权限都不变；组织关系（REQ-2f35ccc2）从员工配置页移出来，成为与数字员工并列的第二个菜单「组织关系」（`agent:org:view`，`/agents/organization`）。目录与菜单由后端迁移 `V20261219_200000__agent_team_menu.sql` 写入，前端只加带 `meta.permission` 的路由，不维护第二份菜单；迁移给已拥有 `agent:view` 的角色补上两个新编码，之后可以在权限管理里分别授权。
+
+- 组织关系页 `AgentOrganizationView.vue`：页头是标题、说明、员工下拉（取前 100 名可见员工，后端已按归属人加 `agent:manage` 过滤）和刷新；下面是该员工的「下属」（列表与添加表单）、「上级」、「近期组织任务」，模板与处理函数从配置页原样迁入。地址带 `?agentId=` 且该员工在列表里时选中它，否则选列表第一个，选中结果用 `router.replace` 写回地址；员工详情在可见列表就绪后才读取，地址里的员工无效时不对它发请求；切换员工时丢弃上一名员工迟到的响应，刷新同一员工时不清空当前显示和正在填写的表单；`KeepAlive` 重新激活时重读列表与当前员工的关系。
+- 配置页 `AgentSettingsView` 删除组织关系区块，原位置留入口区块：持 `agent:org:view` 时显示「维护组织关系」，跳到组织关系页并带上该员工；员工读取完成前入口不出现。
+- 权限：`agent:org:view` 只决定菜单是否出现和页面能否进入（路由守卫）。关系数据能否读取、添加、解除仍由服务端按员工判定（归属人或 `agent:manage`）；非归属人且无 `agent:manage` 时页面只显示只读提示，不发起组织关系读取。业务线选项读取失败不影响查看关系，只提示添加下属时暂只能选不限业务线。
+- 纯逻辑：`agentOrganization.ts` 的 `initialOrganizationAgent`（进入页面时选哪名员工），测试在 `tests/agent-organization.test.mjs`；菜单树的夹具与期望同步到新结构（`tests/menu-tree.test.mjs`）。
 
 ## 2026-12-19 数字员工巡检团队问题发现与通报闭环 · 阶段 1（REQ-8537152e）
 

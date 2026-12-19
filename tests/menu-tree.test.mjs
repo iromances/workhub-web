@@ -3,13 +3,17 @@ import test from 'node:test'
 
 import { MCP_MENU_PATH, buildSidebarMenus, flattenMenuLeaves } from '../src/layouts/menuTree.ts'
 
-// 迁移后超管拿到的菜单树：与改造前写死的侧边栏一一对应，系统管理多出「权限管理」。
+// 超管拿到的菜单树：REQ-7d8d38e3 之后与改造前写死的侧边栏一一对应，系统管理多出「权限管理」；
+// REQ-16c4487d 起数字员工不再是顶层菜单，和组织关系并列挂在「Agent团队」目录下。
 // 工作项（work-item:view）不进侧边栏，后端在下发时已经去掉。
 const anything = () => true
 const menu = (key, label, path, children) => ({ key, label, ...(path ? { path } : {}), children: children ?? [] })
 const migratedTree = [
   menu('dashboard:view', '工作台', '/dashboard'),
-  menu('agent:view', '数字员工', '/agents'),
+  menu('agent-team:view', 'Agent团队', null, [
+    menu('agent:view', '数字员工', '/agents'),
+    menu('agent:org:view', '组织关系', '/agents/organization'),
+  ]),
   menu('intake:view', '需求管理', null, [
     menu('intake:record:view', '需求清单', '/demands/list'),
     menu('intake:board:view', '需求看板', '/demands/board'),
@@ -47,11 +51,11 @@ function labels(items) {
   return items.map((item) => item.children?.length ? [item.label, labels(item.children)] : item.label)
 }
 
-test('迁移后的菜单树与改造前的侧边栏一一对应，系统管理多出权限管理', () => {
+test('迁移后的菜单树与改造前的侧边栏一一对应，数字员工与组织关系挂在 Agent团队下，系统管理多出权限管理', () => {
   const sidebar = buildSidebarMenus(migratedTree, (path) => knownPaths.has(path), false)
   assert.deepEqual(labels(sidebar), [
     '工作台',
-    '数字员工',
+    ['Agent团队', ['数字员工', '组织关系']],
     ['需求管理', ['需求清单', '需求看板', '工单中心']],
     ['运维', ['服务监测', '业务监测', '系统预警']],
     ['项目管理', ['项目列表', '业务线', '中台系统管理', '团队', '支付配置']],
@@ -68,11 +72,17 @@ test('前端没有对应路由的菜单不显示，空目录随之去掉', () =>
   const sidebar = buildSidebarMenus(migratedTree, hasRoute, false)
   assert.deepEqual(labels(sidebar), [
     '工作台',
-    '数字员工',
+    ['Agent团队', ['数字员工', '组织关系']],
     ['需求管理', ['需求清单', '需求看板', '工单中心']],
     ['项目管理', ['项目列表', '业务线', '中台系统管理', '团队', '支付配置']],
     ['系统管理', ['系统配置', 'AI配置', '账号管理', '权限管理', '角色管理', '权限审计', '系统集成', 'Job 管理', 'MCP', 'Function Call']],
   ])
+})
+
+test('组织关系未授权时后端不下发它，Agent团队目录下只剩数字员工，目录仍然保留', () => {
+  const agentsOnly = migratedTree.map((item) => item.key !== 'agent-team:view' ? item
+    : { ...item, children: item.children.filter((child) => child.key !== 'agent:org:view') })
+  assert.deepEqual(labels(buildSidebarMenus(agentsOnly, anything, false))[1], ['Agent团队', ['数字员工']])
 })
 
 test('只有 MCP 自助资格时补 MCP 入口，树里已有 MCP 时不重复', () => {

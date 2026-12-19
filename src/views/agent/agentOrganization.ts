@@ -47,3 +47,9 @@ export const orgTaskDirectionLabels: Record<AgentOrgTaskView['direction'], strin
 export function orgTaskSubject(task: Pick<AgentOrgTaskView, 'direction' | 'kind'>): string {
   return `${orgTaskDirectionLabels[task.direction]}的${task.kind === 'REPORT' ? '汇报' : '任务'}`
 }
+
+/** 组织关系页进入时展示的员工：地址带 agentId 且在可见列表里就用它，否则用列表第一个；没有可选员工时为空。 */
+export function initialOrganizationAgent<T extends Pick<AgentDefinition, 'id'>>(agents: T[], requested?: string | null): string {
+  if (requested && agents.some(agent => agent.id === requested)) return requested
+  return agents[0]?.id ?? ''
+}

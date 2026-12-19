@@ -75,3 +75,13 @@ test('上级派发与下属汇报两种会话来源有文案并归入系统会�
   const groups = conversation.groupConversations([item('u', 'USER'), item('t', 'ORG_TASK'), item('r', 'ORG_REPORT')])
   assert.deepEqual(groups.map(group => [group.label, group.items.map(entry => entry.id)]), [['对话', ['u']], ['系统会话', ['t', 'r']]])
 })
+
+test('组织关系页先展示地址里的员工，它不在可见列表里或没带时取第一个，没有员工时为空', () => {
+  const agents = [employee('lead', '巡检负责人', []), employee('w1', '保费巡检员', []), employee('w2', '研发巡检员', [], false)]
+  assert.equal(organization.initialOrganizationAgent(agents, 'w2'), 'w2', '已停用的员工仍在列表里，照样可以选中')
+  assert.equal(organization.initialOrganizationAgent(agents, 'gone'), 'lead', '地址里的员工不在可见列表里（已删除或无权查看）')
+  assert.equal(organization.initialOrganizationAgent(agents, ''), 'lead')
+  assert.equal(organization.initialOrganizationAgent(agents), 'lead')
+  assert.equal(organization.initialOrganizationAgent(agents, null), 'lead')
+  assert.equal(organization.initialOrganizationAgent([], 'w1'), '')
+})
