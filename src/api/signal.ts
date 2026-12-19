@@ -113,7 +113,7 @@ export const deleteSignalSource = (code: string) =>
 
 // ---- 应检清单与巡检对账 ----
 
-/** pendingOnly 为真时只看从已关闭工单回流、等人确认的提议。 */
+/** pendingOnly 为真时只看从已结案工单回流、等人确认的提议。 */
 export const fetchPatrolChecks = (query: { businessLineCode?: string; environmentCode?: string; pendingOnly?: boolean }) =>
   unwrap(http.get<ApiResponse<PatrolRequiredCheck[]>>('/ops/patrol-checks', { params: query }))
 

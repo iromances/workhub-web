@@ -53,7 +53,7 @@ test('回流的提议：停用且记了提议人才算待确认；启用后就�
   assert.equal(patrol.checkStateText({ enabled: false, origin: 'INCIDENT', proposedBy: 'boss-1' }), '待确认')
   assert.equal(patrol.checkStateText({ enabled: false, origin: 'MANUAL', proposedBy: null }), '停用')
   assert.equal(patrol.checkStateText({ enabled: true, origin: 'MANUAL', proposedBy: null }), '启用')
-  assert.equal(patrol.checkSourceText({ origin: 'INCIDENT', sourceTicketId: 88, proposedBy: 'boss-1' }), '工单 #88 关闭后回流，boss-1 提议')
+  assert.equal(patrol.checkSourceText({ origin: 'INCIDENT', sourceTicketId: 88, proposedBy: 'boss-1' }), '工单 #88 结案后回流，boss-1 提议')
   assert.equal(patrol.checkSourceText({ origin: 'MANUAL', sourceTicketId: null, proposedBy: null }), '手工维护')
 })
 

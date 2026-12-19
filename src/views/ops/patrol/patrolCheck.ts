@@ -39,7 +39,7 @@ export function missingText(missing: MissingCheck[] | null | undefined): string 
   return missing.map(item => `${item.code} ${item.title}（${missingReasonLabel(item.reason)}）`).join('、')
 }
 
-/** 从已关闭工单回流、还没确认的提议：停用且记了提议人。 */
+/** 从已结案工单回流、还没确认的提议：停用且记了提议人。 */
 export function isPendingProposal(check: Pick<PatrolRequiredCheck, 'enabled' | 'origin' | 'proposedBy'>): boolean {
   return !check.enabled && check.origin === 'INCIDENT' && !!check.proposedBy
 }
@@ -50,7 +50,8 @@ export function checkStateText(check: Pick<PatrolRequiredCheck, 'enabled' | 'ori
 }
 
 export function checkSourceText(check: Pick<PatrolRequiredCheck, 'origin' | 'sourceTicketId' | 'proposedBy'>): string {
-  if (check.origin === 'INCIDENT') return `工单 #${check.sourceTicketId ?? '—'} 关闭后回流，${check.proposedBy || '—'} 提议`
+  // 已关闭的工单在关闭时回流，已上线的工单在上线后的复查通过时回流：两种都叫结案
+  if (check.origin === 'INCIDENT') return `工单 #${check.sourceTicketId ?? '—'} 结案后回流，${check.proposedBy || '—'} 提议`
   return '手工维护'
 }
 

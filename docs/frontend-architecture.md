@@ -331,3 +331,16 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 - 接口：类型在 `src/types/patrol.ts` 与 `src/types/iteration-ticket.ts`（`IterationTicket.sla`），调用在 `src/api/patrol.ts` 与 `src/api/iteration-ticket.ts`（`acknowledgeIterationTicket`）：`/api/ops/oncall-roster`、`/api/ops/notify-policy`、`/api/iteration-tickets/dashboard/overview`、`/api/iteration-tickets/dashboard/trend`、`POST /api/iteration-tickets/{id}/acknowledge`（带 `expectedVersion`）。
 - 纯逻辑：`src/views/ops/patrol/patrolConfig.ts`（环境与级别归一化、时限与静默期文案、两份表单的校验与默认级别）、`src/views/intake/ticketSla.ts`（时限状态、升级文案、剩余时间、能否确认）、`src/views/intake/patrolDashboard.ts`（趋势序列、纵轴上限与刻度、折线路径与坐标、下钻参数）。测试在 `tests/patrol-config.test.mjs`、`tests/ticket-sla.test.mjs`、`tests/patrol-dashboard.test.mjs`，共 21 项。
 - 验证：`npm run build`（TypeScript 检查与 Vite 构建）通过；`node --test tests/*.test.mjs` 在 Node 22.22.0 下 155 项全部通过，在默认的 Node 18.20.8 下仍是原先那 8 个直接引用 `.ts` 的文件无法加载，与本次无关。页面交互（两个面板的增改删、驾驶舱的筛选与悬停、抽屉里的确认）尚未在运行环境里验证。发布顺序为后端（含迁移）先行，再发布前端。
+
+## 2026-12-19 数字员工巡检团队问题发现与通报闭环 · 阶段 2 到 4（REQ-8537152e）
+
+目标：阶段 2 把平台归并出的事件、批次和信号配置搬到页面上；阶段 3 加应检清单与巡检负责人的对账；阶段 4 在工单详情里显示复查，并提供「沉淀为应检项」的入口。页面只做配置与展示：归并、攒批、会话位、缺项计算、对账、复查触发都在服务端，页面不改判定。权限沿用系统预警与工单的权限码，没有新增。
+
+- 系统预警页再增两个页签（`src/views/ops/patrol/`）：
+  - 「信号事件」`SignalIncidentPanel`：内含事件、批次、任务、对账、应检清单、指纹字典、归并特例七个子页签。事件按业务线、环境、状态、原因、关键字筛选，详情显示代表性日志、原始信号行和同指纹在其他业务线的出现，可标噪声、可提交合并或拆分的反馈；批次列出巡检员工、值班会话、状态与结果；任务列出触发方式（定时、信号核实、即时派发）、应检与缺项、截止时间、轮次与报告、例外回报；对账选定负责人后按业务线列出应检项、已交报告、缺项、失败或超时、未结束的事件与工单，紧急程度分正常、需关注、需要处理；应检清单按业务线与环境维护，工单回流来的提议显示为「待确认」，确认后才启用；指纹字典可改归类（未知、噪声、已知问题）与处置说明；归并特例按 logger 或异常类追加替换规则或固定模板。
+  - 「信号配置」`SignalConfigPanel`：「业务线配置」维护是否启用、巡检员工、直通通报、硬信号类型和分流、分发用的全部参数，留空取全局默认值（页面顶部列出），保存后下一轮归并扫描生效；「信号源」登记来源编码、形态（日志类、状态类）、采集方式与频率。
+- 数字员工会话的来源文案新增「信号核实」「工单复查」（`src/views/agent/agentConversation.ts`，类型在 `src/types/agent.ts`）。工单复查是平台发起的核查，不算工单流转的交接阶段。
+- 工单详情抽屉新增「复查」区块：带签名的巡检工单显示复查情况（已起几轮、通过几轮）、恢复时间，以及每一轮的触发点、状态、结论与会话链接。「发起复查」需要 `demand:ticket:operate`，只在工单处于待上线或已上线、这个触发点还没起过、或上一回没有可用的巡检员工没起来时可用。「沉淀为应检项」把已上线或已关闭的巡检工单的签名起草成一条应检项提议（需要 `ops:system-alert:create`），到「信号事件 → 应检清单」里确认后生效。
+- 接口：类型在 `src/types/signal.ts` 与 `src/types/iteration-ticket.ts`（`TicketRecheck`、`TicketRecheckView`），调用在 `src/api/signal.ts` 与 `src/api/iteration-ticket.ts`：`/api/ops/signal-incidents`（含 `/{id}/dismiss`、`/{id}/feedback`、`/batches`、`/tasks`、`/fingerprints`、`/merge-rules`、`/transitions`）、`/api/ops/signal-config`、`/api/ops/signal-sources`、`/api/ops/patrol-checks`（含 `/{id}/confirm`）、`/api/ops/patrol-tasks/superiors`、`/api/ops/patrol-tasks/reconcile`、`/api/iteration-tickets/{id}/rechecks`、`/api/iteration-tickets/{id}/propose-check`。
+- 纯逻辑：`signalConfig.ts`（状态、原因、采集方式的文案与 UTC 时间格式、事件与批次的一行摘要、信号配置表单的校验）、`patrolCheck.ts`（任务状态与缺项原因文案、应检清单表单校验与互转、超时判定、对账的紧急程度与摘要）、`src/views/intake/ticketRecheck.ts`（复查状态文案、复查情况一句话、能否再发起、能否沉淀为应检项）。测试在 `tests/signal-config.test.mjs`、`tests/agent-conversation.test.mjs`（新增 1 项）、`tests/patrol-check.test.mjs`、`tests/ticket-recheck.test.mjs`，三个阶段共新增 25 项，全量 180 项。
+- 联调实测（2026-12-19，功能分支的联调实例，接开发库）：登录后系统预警页的八个页签都能用真实数据渲染；「值班与责任表」的停用与启用、「信号配置」的编辑与保存（保存后生效参数立即变化，审计记下旧值与新值）在页面上操作通过；「信号事件」的事件、批次、任务、对账四个子页签显示了联调产生的真实批次与任务。之后又实测了工单中心的搜索与详情抽屉（「时限与升级」区块、带超时升级的流转记录）、问题驾驶舱的卡片、30 天与 90 天切换、每日新增切换与点卡片下钻、站内信对话框里的三类通知、任务子页签的「例外回报」列（后端修正后，没有回报过的任务显示「—」）、应检清单的列表与确认回流提议。应检清单的新增与编辑表单、指纹字典改归类、归并特例的增改、工单详情抽屉里的「发起复查」「沉淀为应检项」按钮尚未在页面上逐项操作。

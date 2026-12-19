@@ -325,7 +325,7 @@ export interface PatrolTask {
   exceptionReportedAt: string | null
 }
 
-/** 应检清单：每条业务线在每个环境下必须检查的项目。origin 为 INCIDENT 的是从已关闭工单回流的提议，默认停用，确认后启用。 */
+/** 应检清单：每条业务线在每个环境下必须检查的项目。origin 为 INCIDENT 的是从已结案工单回流的提议，默认停用，确认后启用。 */
 export interface PatrolRequiredCheck {
   id: number
   businessLineCode: string
