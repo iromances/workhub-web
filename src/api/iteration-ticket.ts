@@ -41,5 +41,9 @@ export const transitionIterationTicket = (id: number, payload: IterationTicketTr
 export const runIterationTicketSubmitTestReview = (id: number, expectedVersion: number) =>
   unwrap(http.post<ApiResponse<IterationTicket>>(`/iteration-tickets/${id}/submit-test/review`, { expectedVersion }))
 
+/** 确认工单（REQ-8537152e）：不改变主状态，只记录确认人与时间，响应超时的升级到此为止。 */
+export const acknowledgeIterationTicket = (id: number, expectedVersion: number) =>
+  unwrap(http.post<ApiResponse<IterationTicket>>(`/iteration-tickets/${id}/acknowledge`, { expectedVersion }))
+
 export const triggerIterationTicketAiStage = (id: number, payload: IterationTicketAiTriggerPayload) =>
   unwrap(http.post<ApiResponse<IterationTicket>>(`/iteration-tickets/${id}/ai-trigger`, payload))

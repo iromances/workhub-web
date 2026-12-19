@@ -44,6 +44,20 @@ export interface IterationTicketIntroducer {
   matchedDisplayName: string | null
 }
 
+/** 工单闭环信息（REQ-8537152e）：没有配置通报策略的工单没有到期时间，升级级别恒为 0。 */
+export interface IterationTicketSla {
+  acknowledgedAt: string | null
+  acknowledgedBy: string | null
+  /** 响应时限到期时间（UTC）：到期仍未确认即升级到备值班与业务负责人。 */
+  respondDueAt: string | null
+  /** 解决时限到期时间（UTC）：到期仍未解决即升级到平台负责人。 */
+  resolveDueAt: string | null
+  /** 0 未升级；1 响应超时；2 解决超时。 */
+  escalationLevel: number
+  lastEscalatedAt: string | null
+  closedAt: string | null
+}
+
 export interface IterationTicketLog {
   id: number
   actionType: string
@@ -131,6 +145,7 @@ export interface IterationTicket {
   introducer: IterationTicketIntroducer | null
   allowedActions: IterationTicketAction[]
   logs: IterationTicketLog[]
+  sla: IterationTicketSla
 }
 
 export interface IterationTicketPage {

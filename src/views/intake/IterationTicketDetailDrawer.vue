@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { triggerIterationTicketAiStage, updateIterationTicket } from '@/api/iteration-ticket'
+import { acknowledgeIterationTicket, triggerIterationTicketAiStage, updateIterationTicket } from '@/api/iteration-ticket'
 import type {
   IterationTicket,
   IterationTicketAction,
@@ -21,6 +21,7 @@ import {
   TICKET_LOG_LABELS,
   TICKET_SOURCE_LABELS,
 } from './iterationTicket'
+import { canAcknowledge, escalationText, remainingText, showSlaSection, slaState } from './ticketSla'
 
 import { readRows as readCollaboration } from '@/api/agentCollaboration'
 import { useAuthStore } from '@/stores/auth'
@@ -42,6 +43,7 @@ const router = useRouter()
 const editing = ref(false)
 const saving = ref(false)
 const aiTriggering = ref(false)
+const acknowledging = ref(false)
 
 const editForm = ref({
   title: '',
@@ -155,6 +157,26 @@ const introducerLocation = computed(() => {
   return [introducer.repository, file].filter(Boolean).join(' / ')
 })
 
+/** 时限状态：已关闭、未设计划时限、待确认、已确认、响应超时、解决超时。 */
+const slaView = computed(() => (props.ticket ? slaState(props.ticket) : { state: 'none', label: '未设计划时限', tagType: 'info' as const }))
+const escalation = computed(() => escalationText(props.ticket?.sla))
+
+/** 确认工单（REQ-8537152e）：记录确认人与时间，响应超时的升级到此为止；不改主状态。 */
+async function acknowledge() {
+  const ticket = props.ticket
+  if (!ticket || acknowledging.value) return
+  acknowledging.value = true
+  try {
+    const updated = await acknowledgeIterationTicket(ticket.id, ticket.version)
+    ElMessage.success('已确认工单')
+    emit('updated', updated)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '确认失败，请刷新后重试')
+  } finally {
+    acknowledging.value = false
+  }
+}
+
 function openConversation(agentId: string | null, conversationId: string | null) {
   if (!agentId || !conversationId) return
   emit('update:modelValue', false)
@@ -254,6 +276,14 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
           </el-button>
         </div>
         <div class="action-group">
+          <el-button
+            v-if="canAcknowledge(ticket)"
+            size="small"
+            type="success"
+            plain
+            :loading="acknowledging"
+            @click="acknowledge"
+          >确认工单</el-button>
           <el-button v-if="ticket.status !== 'RELEASED' && !editing" size="small" @click="editing = true">编辑信息</el-button>
           <template v-else-if="editing">
             <el-button size="small" @click="editing = false">取消</el-button>
@@ -282,6 +312,31 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
           <div><span class="k">来源：</span>{{ sourceText }}</div>
           <div><span class="k">创建人：</span>{{ ticket.createdBy }} · {{ localTime(ticket.createdAt) }}</div>
           <div><span class="k">四阶段负责人：</span>研 {{ ticket.devOwner || '—' }} / 测 {{ ticket.testOwner || '—' }} / 验 {{ ticket.acceptanceOwner || '—' }} / 线 {{ ticket.releaseOwner || '—' }}</div>
+        </div>
+      </section>
+
+      <!-- 时限与升级（REQ-8537152e）：响应与解决到期时间、确认记录、升级记录、关闭时间 -->
+      <section v-if="showSlaSection(ticket)" class="card-section">
+        <h4>时限与升级</h4>
+        <div class="meta-grid">
+          <div>
+            <span class="k">时限状态：</span>
+            <el-tag :type="slaView.tagType" size="small">{{ slaView.label }}</el-tag>
+            <span v-if="ticket.status !== 'CLOSED' && !ticket.sla.acknowledgedAt && !canOperate" class="muted">（由有办理权限的人确认）</span>
+          </div>
+          <div v-if="ticket.sla.respondDueAt">
+            <span class="k">响应时限：</span>{{ localTime(ticket.sla.respondDueAt) }}
+            <span v-if="ticket.status !== 'CLOSED'" class="muted">（{{ remainingText(ticket.sla.respondDueAt) }}）</span>
+          </div>
+          <div v-if="ticket.sla.resolveDueAt">
+            <span class="k">解决时限：</span>{{ localTime(ticket.sla.resolveDueAt) }}
+            <span v-if="ticket.status !== 'CLOSED'" class="muted">（{{ remainingText(ticket.sla.resolveDueAt) }}）</span>
+          </div>
+          <div v-if="ticket.sla.acknowledgedAt">
+            <span class="k">确认：</span>{{ ticket.sla.acknowledgedBy || '—' }} · {{ localTime(ticket.sla.acknowledgedAt) }}
+          </div>
+          <div v-if="escalation"><span class="k">升级：</span>{{ escalation }}</div>
+          <div v-if="ticket.sla.closedAt"><span class="k">关闭时间：</span>{{ localTime(ticket.sla.closedAt) }}</div>
         </div>
       </section>
 
