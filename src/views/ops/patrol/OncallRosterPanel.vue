@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * 值班与责任表（REQ-8537152e）：每条业务线可按环境配置主值班、备值班、开发负责人、业务负责人。
- * 系统预警页的一个页签，权限沿用系统预警，不新增权限码。通报时的路由、超时后的升级都在后端。
+ * 值班与责任表（REQ-8537152e）：每条业务线（或全部业务线）可按环境（或全部环境）配置主值班、备值班、开发负责人、业务负责人。
+ * v1.4 起是「Agent团队」下的独立菜单（AgentOncallView）；读接口另接受菜单的权限码，增改删仍用系统预警的权限码。
+ * 通报时的路由、超时后的升级都在后端：业务线自己配了某个角色就用它的，没配的退到全部业务线的。
  */
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -15,9 +16,14 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import type { OncallRosterEntry, OncallRosterPayload, PatrolConfigOptions } from '@/types/patrol'
 import {
+  ALL_BUSINESS_LINES,
+  ALL_BUSINESS_LINES_LABEL,
   ALL_ENVIRONMENTS,
   ONCALL_ROLES,
+  businessLineChoices,
+  businessLineLabel,
   emptyRosterForm,
+  environmentChoices as environmentChoiceList,
   environmentLabel,
   roleDescription,
   validateRosterForm,
@@ -37,24 +43,17 @@ const dialogVisible = ref(false)
 const editingId = ref<number | null>(null)
 const form = ref<OncallRosterPayload>(emptyRosterForm())
 
-/** 下拉里既要有启用的业务线，也要有表里已配置但后来停用的业务线，否则筛选时看不到旧数据。 */
-const lineChoices = computed(() => {
-  const choices = new Map<string, string>()
-  for (const line of options.value.businessLines) choices.set(line.code, line.name)
-  for (const row of rows.value) if (!choices.has(row.businessLineCode)) choices.set(row.businessLineCode, row.businessLineName)
-  return [...choices.entries()].map(([code, name]) => ({ value: code, label: name === code ? code : `${name}（${code}）` }))
-})
+/** 筛选：全部业务线（只看对全部业务线生效的记录）、启用的业务线，加上表里已配置但后来停用的业务线。 */
+const lineChoices = computed(() => businessLineChoices(options.value.businessLines, rows.value))
+
+/** 新增时的业务线下拉：第一项是全部业务线，其后是启用的业务线。 */
+const formLineChoices = computed(() => [{ code: ALL_BUSINESS_LINES, name: ALL_BUSINESS_LINES_LABEL }, ...options.value.businessLines])
 
 const selectedLine = computed(() => options.value.businessLines.find(line => line.code === form.value.businessLineCode))
+const forAllLines = computed(() => form.value.businessLineCode === ALL_BUSINESS_LINES)
 
-/** 环境下拉：全部环境 + 该业务线支持的环境；已保存的旧值不在支持范围内时也要能显示。 */
-const environmentChoices = computed(() => {
-  const list = (selectedLine.value?.environments || []).map(code => ({ value: code, label: code }))
-  if (form.value.environmentCode && !list.some(item => item.value === form.value.environmentCode)) {
-    list.push({ value: form.value.environmentCode, label: `${form.value.environmentCode}（当前值）` })
-  }
-  return [{ value: ALL_ENVIRONMENTS, label: '全部环境' }, ...list]
-})
+/** 环境下拉：全部环境 + 该业务线支持的环境；已保存的旧值不在支持范围内时也要能显示。选了全部业务线时只有全部环境。 */
+const environmentChoices = computed(() => environmentChoiceList(selectedLine.value?.environments, form.value.environmentCode))
 
 const userChoices = computed(() => options.value.users.map(user => ({
   value: user.userName,
@@ -66,7 +65,7 @@ function userText(row: OncallRosterEntry): string {
 }
 
 function lineText(code: string, name: string): string {
-  return name && name !== code ? `${name}（${code}）` : code
+  return businessLineLabel(code, name)
 }
 
 async function loadOptions() {
@@ -177,11 +176,12 @@ onMounted(async () => {
     <p class="panel-desc">
       数字员工巡检发现 P0、P1 问题时，第一时间通报给该业务线在该环境下的主值班；工单响应超时后升级给备值班与业务负责人。
       没有配置具体环境的，按「全部环境」处理；主值班都没配置时，通报给业务线全体成员。
+      业务线选「全部业务线」的记录对所有业务线生效：某个角色这条业务线自己配了就用它的，没配的用全部业务线的。
     </p>
 
     <el-form inline class="filter-form" @submit.prevent="load">
       <el-form-item label="业务线">
-        <el-select v-model="filterLine" placeholder="全部业务线" clearable filterable class="line-select" @change="load">
+        <el-select v-model="filterLine" placeholder="不限业务线" clearable filterable class="line-select" @change="load">
           <el-option v-for="line in lineChoices" :key="line.value" :label="line.label" :value="line.value" />
         </el-select>
       </el-form-item>
@@ -224,15 +224,16 @@ onMounted(async () => {
         <el-form-item label="业务线">
           <el-select v-model="form.businessLineCode" :disabled="editingId != null" filterable placeholder="请选择业务线" @change="onLineChange">
             <el-option
-              v-for="line in (editingId == null ? options.businessLines : [{ code: form.businessLineCode, name: rows.find(item => item.id === editingId)?.businessLineName || form.businessLineCode }])"
+              v-for="line in (editingId == null ? formLineChoices : [{ code: form.businessLineCode, name: rows.find(item => item.id === editingId)?.businessLineName || form.businessLineCode }])"
               :key="line.code"
-              :label="lineText(line.code, line.name)"
+              :label="businessLineLabel(line.code, line.name)"
               :value="line.code"
             />
           </el-select>
+          <span v-if="forAllLines" class="field-hint">对所有业务线生效；某条业务线自己配了这个角色就用它的</span>
         </el-form-item>
         <el-form-item label="环境">
-          <el-select v-model="form.environmentCode" :disabled="editingId != null">
+          <el-select v-model="form.environmentCode" :empty-values="[null, undefined]" :disabled="editingId != null">
             <el-option v-for="item in environmentChoices" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
@@ -270,4 +271,5 @@ onMounted(async () => {
 .filter-form { margin-bottom: 0; }
 .line-select { width: 260px; }
 .option-hint { float: right; color: var(--el-text-color-secondary); font-size: 12px; }
+.field-hint { margin-left: 10px; color: var(--el-text-color-secondary); font-size: 12px; }
 </style>

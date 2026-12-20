@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * 应检清单（REQ-8537152e）：每条业务线在每个环境下必须检查的项目。巡检任务创建时做成快照附给巡检员工，报告提交后平台按快照逐项对照，
- * 没提到或结论未验证的记为缺项；从已结案工单回流的提议默认停用，在这里确认启用后才计入。
- * 信号事件页签下的一块，权限沿用系统预警，不新增权限码。校验在后端，这里只做表单与列表。
+ * 应检清单（REQ-8537152e）：每条业务线（或全部业务线）在每个环境（或全部环境）下必须检查的项目。巡检任务创建时做成快照附给巡检员工，
+ * 报告提交后平台按快照逐项对照，没提到或结论未验证的记为缺项；从已结案工单回流的提议默认停用，在这里确认启用后才计入。
+ * 信号事件页下的一块；校验在后端，这里只做表单与列表。业务线自己配过清单就只用它那一份，没配过用全部业务线那一份。
  */
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -10,6 +10,7 @@ import { confirmPatrolCheck, createPatrolCheck, deletePatrolCheck, fetchPatrolCh
 import { useAuthStore } from '@/stores/auth'
 import type { PatrolCheckPayload, PatrolRequiredCheck } from '@/types/signal'
 import { formatUtc } from './signalConfig'
+import { ALL_BUSINESS_LINES, ALL_BUSINESS_LINES_LABEL, businessLineLabel, environmentChoices as environmentChoiceList, environmentLabel } from './patrolConfig'
 import { SEVERITIES, checkSourceText, checkStateText, checkToForm, emptyCheckForm, isPendingProposal, validateCheckForm } from './patrolCheck'
 
 const props = defineProps<{ lines: { code: string; name: string; environments: string[] }[] }>()
@@ -34,11 +35,18 @@ const visible = computed(() => rows.value.filter(row =>
   && (!query.value.pendingOnly || isPendingProposal(row))))
 const pendingCount = computed(() => rows.value.filter(isPendingProposal).length)
 const queryEnvironments = computed(() => props.lines.find(line => line.code === query.value.businessLineCode)?.environments ?? [])
-const formEnvironments = computed(() => props.lines.find(line => line.code === form.value.businessLineCode)?.environments ?? [])
+const formLine = computed(() => props.lines.find(line => line.code === form.value.businessLineCode))
+const formEnvironments = computed(() => formLine.value?.environments ?? [])
+const forAllLines = computed(() => form.value.businessLineCode === ALL_BUSINESS_LINES)
+
+/** 业务线下拉（筛选与表单共用）：第一项是全部业务线，其后是启用的业务线。 */
+const scopeLines = computed(() => [{ code: ALL_BUSINESS_LINES, name: ALL_BUSINESS_LINES_LABEL }, ...props.lines])
+
+/** 环境下拉：全部环境 + 这条业务线支持的环境；编辑时已保存的旧值不在支持范围内也要能显示。选了全部业务线时只有全部环境。 */
+const formEnvironmentChoices = computed(() => environmentChoiceList(formEnvironments.value, form.value.environmentCode))
 
 function lineText(code: string): string {
-  const line = props.lines.find(item => item.code === code)
-  return line && line.name !== code ? `${line.name}（${code}）` : code
+  return businessLineLabel(code, props.lines.find(item => item.code === code)?.name)
 }
 
 function severityTone(severity: string): 'danger' | 'warning' | 'info' {
@@ -146,12 +154,13 @@ onMounted(load)
     <p class="panel-desc">
       应检清单是每条业务线在每个环境下必须检查的项目：巡检任务创建时做成快照附给巡检员工，报告提交后平台逐项对照，没提到或结论未验证的记为缺项，
       缺项与超时由巡检负责人在对账里看到。从已结案工单回流的提议默认停用，确认启用后才计入。
+      业务线选「全部业务线」的清单对所有业务线生效；某条业务线自己配过清单（这个环境，或它的全部环境）就只用它那一份，不再叠加全部业务线的。
     </p>
 
     <el-form inline class="filter-form" @submit.prevent>
       <el-form-item label="业务线">
-        <el-select v-model="query.businessLineCode" placeholder="全部业务线" clearable filterable class="line-select" @change="query.environmentCode = ''">
-          <el-option v-for="line in lines" :key="line.code" :label="lineText(line.code)" :value="line.code" />
+        <el-select v-model="query.businessLineCode" placeholder="不限业务线" clearable filterable class="line-select" @change="query.environmentCode = ''">
+          <el-option v-for="line in scopeLines" :key="line.code" :label="lineText(line.code)" :value="line.code" />
         </el-select>
       </el-form-item>
       <el-form-item label="环境">
@@ -171,7 +180,7 @@ onMounted(load)
 
     <el-table v-loading="loading" :data="visible" row-key="id">
       <el-table-column label="业务线 / 环境" min-width="180" show-overflow-tooltip>
-        <template #default="{ row }">{{ lineText(row.businessLineCode) }} / {{ row.environmentCode }}</template>
+        <template #default="{ row }">{{ lineText(row.businessLineCode) }} / {{ environmentLabel(row.environmentCode) }}</template>
       </el-table-column>
       <el-table-column label="编号" min-width="170" show-overflow-tooltip>
         <template #default="{ row }"><span class="mono">{{ row.checkCode }}</span></template>
@@ -220,12 +229,13 @@ onMounted(load)
       <el-form :model="form" label-width="110px">
         <el-form-item label="业务线" required>
           <el-select v-model="form.businessLineCode" :disabled="editingId != null" filterable placeholder="请选择业务线" class="grow" @change="form.environmentCode = ''">
-            <el-option v-for="line in lines" :key="line.code" :label="lineText(line.code)" :value="line.code" />
+            <el-option v-for="line in scopeLines" :key="line.code" :label="lineText(line.code)" :value="line.code" />
           </el-select>
+          <span v-if="forAllLines" class="field-hint">对所有业务线生效；某条业务线自己配过清单就只用它那一份</span>
         </el-form-item>
         <el-form-item label="环境" required>
-          <el-select v-model="form.environmentCode" :disabled="editingId != null" placeholder="请选择环境" class="grow">
-            <el-option v-for="env in formEnvironments" :key="env" :label="env" :value="env" />
+          <el-select v-model="form.environmentCode" :empty-values="[null, undefined]" :disabled="editingId != null" placeholder="请选择环境" class="grow">
+            <el-option v-for="item in formEnvironmentChoices" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
         <el-form-item label="编号" required>

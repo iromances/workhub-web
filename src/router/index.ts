@@ -61,6 +61,32 @@ const router = createRouter({
           component: () => import('@/views/agent/AgentOrganizationView.vue'),
           meta: { title: '组织关系', activeMenu: '/agents/organization', permission: 'agent:org:view' },
         },
+        // REQ-8537152e v1.4：数字员工巡检团队的四项配置从「系统预警」的页签移到「Agent团队」下的独立菜单。
+        // 四条都写在 agents/:agentId 之前，否则会被它当成员工 ID。
+        {
+          path: 'agents/oncall',
+          name: 'agent-oncall',
+          component: () => import('@/views/agent/AgentOncallView.vue'),
+          meta: { title: '值班与责任表', activeMenu: '/agents/oncall', permission: 'agent:oncall:view' },
+        },
+        {
+          path: 'agents/notify-policy',
+          name: 'agent-notify-policy',
+          component: () => import('@/views/agent/AgentNotifyPolicyView.vue'),
+          meta: { title: '通报策略', activeMenu: '/agents/notify-policy', permission: 'agent:notify-policy:view' },
+        },
+        {
+          path: 'agents/signal-incidents',
+          name: 'agent-signal-incidents',
+          component: () => import('@/views/agent/AgentSignalIncidentView.vue'),
+          meta: { title: '信号事件', activeMenu: '/agents/signal-incidents', permission: 'agent:signal-incident:view' },
+        },
+        {
+          path: 'agents/signal-config',
+          name: 'agent-signal-config',
+          component: () => import('@/views/agent/AgentSignalConfigView.vue'),
+          meta: { title: '信号配置', activeMenu: '/agents/signal-config', permission: 'agent:signal-config:view' },
+        },
         {
           path: 'agents/:agentId',
           component: () => import('@/views/agent/AgentWorkspaceView.vue'),

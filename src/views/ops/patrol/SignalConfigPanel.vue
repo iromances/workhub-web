@@ -1,8 +1,10 @@
 <script setup lang="ts">
 /**
- * 信号配置（REQ-8537152e）：按业务线与环境决定平台要不要把事件派给巡检员工、派给谁，以及分流与分发用到的全部参数；
- * 没单独设置的参数取全局默认值（随下拉选项下发）。下面还有信号源登记：哪些来源参与归并、以什么方式采集。
- * 系统预警页的一个页签，权限沿用系统预警，不新增权限码。判定与分发都在后端。
+ * 信号配置（REQ-8537152e）：按业务线（或全部业务线）与环境（或全部环境）决定平台要不要把事件派给巡检员工、派给谁，
+ * 以及分流与分发用到的全部参数；没单独设置的参数先取更宽的配置行，再取全局默认值（随下拉选项下发）。
+ * 下面还有信号源登记：哪些来源参与归并、以什么方式采集。
+ * v1.4 起是「Agent团队」下的独立菜单（AgentSignalConfigView）；读接口另接受菜单的权限码，增改删仍用系统预警的权限码。
+ * 判定与分发都在后端。
  */
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -41,6 +43,14 @@ import {
   validateSignalConfigForm,
   validateSourceForm,
 } from './signalConfig'
+import {
+  ALL_BUSINESS_LINES,
+  ALL_BUSINESS_LINES_LABEL,
+  ALL_ENVIRONMENTS,
+  businessLineLabel,
+  environmentChoices as environmentChoiceList,
+  environmentLabel,
+} from './patrolConfig'
 
 const auth = useAuthStore()
 const canCreate = computed(() => auth.hasAnyPermission(['ops:system-alert:create', 'ops:system-alert:manage']))
@@ -67,7 +77,7 @@ const editingId = ref<number | null>(null)
 const form = ref<SignalConfigPayload>(emptySignalConfigForm())
 
 function lineText(code: string, name: string | null): string {
-  return name && name !== code ? `${name}（${code}）` : code
+  return businessLineLabel(code, name)
 }
 
 function defaultOf(field: (typeof SIGNAL_PARAM_FIELDS)[number]['key']): string {
@@ -108,26 +118,29 @@ async function load() {
 }
 
 const selectedLine = computed(() => options.value.businessLines.find(line => line.code === form.value.businessLineCode))
+const forAllLines = computed(() => form.value.businessLineCode === ALL_BUSINESS_LINES)
 
-const environmentChoices = computed(() => {
-  const list = (selectedLine.value?.environments || []).map(code => ({ value: code, label: code }))
-  if (form.value.environmentCode && !list.some(item => item.value === form.value.environmentCode)) {
-    list.push({ value: form.value.environmentCode, label: `${form.value.environmentCode}（当前值）` })
-  }
-  return list
-})
+/** 新增时的业务线下拉：第一项是全部业务线，其后是启用的业务线。 */
+const formLineChoices = computed(() => [{ code: ALL_BUSINESS_LINES, name: ALL_BUSINESS_LINES_LABEL }, ...options.value.businessLines])
 
-/** 这名员工能否接收该业务线该环境的批次：按它的授权范围判断，提示用；最终以后端校验为准。 */
+/** 环境下拉：全部环境 + 该业务线支持的环境；已保存的旧值不在支持范围内时也要能显示。选了全部业务线时只有全部环境。 */
+const environmentChoices = computed(() => environmentChoiceList(selectedLine.value?.environments, form.value.environmentCode))
+
+/**
+ * 这名员工能否接收该业务线该环境的批次：按它的授权范围判断，提示用；最终以后端校验为准。
+ * 全部业务线的配置不按某一条业务线校验，全部环境的配置只要求员工服务这条业务线：都在派发时再按具体范围校验。
+ */
 function agentUnavailableReason(agentId: string | null): string {
   if (!agentId) return ''
   const agent = options.value.agents.find(item => item.id === agentId)
   if (!agent) return '巡检员工不存在'
   if (!agent.enabled) return '巡检员工已停用'
-  const scope = { businessLineCode: form.value.businessLineCode, environmentCode: form.value.environmentCode }
-  if (!agent.scopes.some(item => item.businessLineCode === scope.businessLineCode && item.environmentCode === scope.environmentCode)) {
-    return '该员工没有这条业务线这个环境的授权，保存时会被拒绝'
-  }
-  return ''
+  if (forAllLines.value) return ''
+  const line = form.value.businessLineCode
+  const environment = form.value.environmentCode
+  const serves = agent.scopes.length === 0 || agent.scopes.some(item =>
+    item.businessLineCode === line && (environment === ALL_ENVIRONMENTS || item.environmentCode === environment))
+  return serves ? '' : '该员工没有这条业务线这个环境的授权，保存时会被拒绝'
 }
 
 const agentOptions = computed(() => options.value.agents.map(agent => ({
@@ -138,7 +151,7 @@ const agentOptions = computed(() => options.value.agents.map(agent => ({
 function openCreate() {
   editingId.value = null
   const line = options.value.businessLines[0]
-  const draft = emptySignalConfigForm(line?.code || '', line?.environments[0] || '')
+  const draft = emptySignalConfigForm(line?.code || '', ALL_ENVIRONMENTS)
   draft.hardSignalTypes = normalizeTypeList(options.value.defaults.hardSignalTypes.join(','))
   form.value = draft
   dialogVisible.value = true
@@ -183,7 +196,7 @@ async function submit() {
 async function remove(row: SignalConfig) {
   try {
     await ElMessageBox.confirm(
-      `确定删除 ${lineText(row.businessLineCode, row.businessLineName)} 在「${row.environmentCode}」的信号配置吗？删除后该线的事件照常归并，但不再派给巡检员工。`,
+      `确定删除 ${lineText(row.businessLineCode, row.businessLineName)} 在「${environmentLabel(row.environmentCode)}」的信号配置吗？删除后这些业务线的事件照常归并，但不再派给巡检员工。`,
       '删除信号配置',
       { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
     )
@@ -300,7 +313,8 @@ onMounted(async () => {
   <div class="signal-config-panel">
     <p class="panel-desc">
       平台持续监控各业务线的事件，但只有在这里启用的业务线才会把需要核实的事件派给巡检员工；没启用的线照常算指纹、记事件，只是不派人。
-      留空的参数取全局默认值，修改后下一轮归并扫描生效，不用重启。
+      业务线选「全部业务线」的配置对所有业务线、各自的全部环境生效：某条业务线自己配了，启不启用、直不直通以它自己的为准，
+      留空的参数依次取全部业务线的配置、全局默认值。修改后下一轮归并扫描生效，不用重启。
     </p>
 
     <el-tabs v-model="section" class="section-tabs">
@@ -322,7 +336,7 @@ onMounted(async () => {
           <template #default="{ row }">{{ lineText(row.businessLineCode, row.businessLineName) }}</template>
         </el-table-column>
         <el-table-column label="环境" width="90">
-          <template #default="{ row }">{{ row.environmentCode }}</template>
+          <template #default="{ row }">{{ environmentLabel(row.environmentCode) }}</template>
         </el-table-column>
         <el-table-column label="启用" width="80">
           <template #default="{ row }">
@@ -408,27 +422,29 @@ onMounted(async () => {
         <el-form-item label="业务线">
           <el-select v-model="form.businessLineCode" :disabled="editingId != null" filterable placeholder="请选择业务线" class="grow" @change="form.environmentCode = ''">
             <el-option
-              v-for="line in (editingId == null ? options.businessLines : [{ code: form.businessLineCode, name: rows.find(item => item.id === editingId)?.businessLineName || form.businessLineCode }])"
+              v-for="line in (editingId == null ? formLineChoices : [{ code: form.businessLineCode, name: rows.find(item => item.id === editingId)?.businessLineName || form.businessLineCode }])"
               :key="line.code"
-              :label="lineText(line.code, line.name)"
+              :label="businessLineLabel(line.code, line.name)"
               :value="line.code"
             />
           </el-select>
+          <span v-if="forAllLines" class="field-hint">对所有业务线、各自的全部环境生效；某条业务线自己配了就用它自己的</span>
         </el-form-item>
         <el-form-item label="环境">
-          <el-select v-model="form.environmentCode" :disabled="editingId != null" placeholder="请选择环境" class="grow">
+          <el-select v-model="form.environmentCode" :empty-values="[null, undefined]" :disabled="editingId != null" placeholder="请选择环境" class="grow">
             <el-option v-for="item in environmentChoices" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
         <el-form-item label="启用">
           <el-switch v-model="form.enabled" />
-          <span class="field-hint">启用后，这条线需要核实的事件才会派给巡检员工</span>
+          <span class="field-hint">{{ forAllLines ? '启用后，各业务线需要核实的事件才会派给巡检员工' : '启用后，这条线需要核实的事件才会派给巡检员工' }}</span>
         </el-form-item>
         <el-form-item label="巡检员工">
           <el-select v-model="form.agentId" clearable filterable placeholder="留空则取组织关系里负责这条线的下属" class="grow">
             <el-option v-for="agent in agentOptions" :key="agent.value" :label="agent.label" :value="agent.value" />
           </el-select>
           <span v-if="agentUnavailableReason(form.agentId)" class="field-error">{{ agentUnavailableReason(form.agentId) }}</span>
+          <span v-else-if="forAllLines && form.agentId" class="field-hint">全部业务线的配置不按某一条业务线校验授权；派发时对每个业务线与环境分别校验，员工没有授权的范围走兜底通报</span>
         </el-form-item>
         <el-form-item label="直通通报">
           <el-switch v-model="form.directNotifyEnabled" />

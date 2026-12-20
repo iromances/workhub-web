@@ -57,7 +57,7 @@
 - 支付配置管理页
 - AI 配置页
 - 业务监测页
-- 系统预警页（`/ops/system-alerts`）。2026-12-19 起新增「值班与责任表」「通报策略」两个页签，见下文「数字员工巡检团队问题发现与通报闭环 · 阶段 1」。
+- 系统预警页（`/ops/system-alerts`）。2026-12-19 日起「值班与责任表」「通报策略」「信号事件」「信号配置」不再放在这里的页签里，移到「Agent团队」目录下各成一个菜单，见下文「巡检团队的全局配置与独立菜单（REQ-8537152e v1.4）」。
 - 问题驾驶舱（`/demands/tickets/dashboard`，`demand:ticket:view`）。入口在工单中心页头，不单独占菜单，菜单高亮仍落在工单中心。
 - 系统管理 → MCP（`/system/mcp-resources`）。拥有资源查看权限的用户进入原管理页，个人访问令牌有单独页签。仅获 MCP 工具授权或有本人令牌记录的用户，进入后只挂载个人访问令牌面板。无工作台权限时，默认登录走 MCP 入口校验，保留站内指定回跳。
 - 系统管理 → 权限管理（`/system/permissions`）。角色与权限点的授权矩阵，以及菜单、按钮的维护，见下文「角色与权限管理」。
@@ -355,3 +355,15 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 - 接口：类型在 `src/types/signal.ts` 与 `src/types/iteration-ticket.ts`（`TicketRecheck`、`TicketRecheckView`），调用在 `src/api/signal.ts` 与 `src/api/iteration-ticket.ts`：`/api/ops/signal-incidents`（含 `/{id}/dismiss`、`/{id}/feedback`、`/batches`、`/tasks`、`/fingerprints`、`/merge-rules`、`/transitions`）、`/api/ops/signal-config`、`/api/ops/signal-sources`、`/api/ops/patrol-checks`（含 `/{id}/confirm`）、`/api/ops/patrol-tasks/superiors`、`/api/ops/patrol-tasks/reconcile`、`/api/iteration-tickets/{id}/rechecks`、`/api/iteration-tickets/{id}/propose-check`。
 - 纯逻辑：`signalConfig.ts`（状态、原因、采集方式的文案与 UTC 时间格式、事件与批次的一行摘要、信号配置表单的校验）、`patrolCheck.ts`（任务状态与缺项原因文案、应检清单表单校验与互转、超时判定、对账的紧急程度与摘要）、`src/views/intake/ticketRecheck.ts`（复查状态文案、复查情况一句话、能否再发起、能否沉淀为应检项）。测试在 `tests/signal-config.test.mjs`、`tests/agent-conversation.test.mjs`（新增 1 项）、`tests/patrol-check.test.mjs`、`tests/ticket-recheck.test.mjs`，三个阶段共新增 25 项，全量 180 项。
 - 联调实测（2026-12-19，功能分支的联调实例，接开发库）：登录后系统预警页的八个页签都能用真实数据渲染；「值班与责任表」的停用与启用、「信号配置」的编辑与保存（保存后生效参数立即变化，审计记下旧值与新值）在页面上操作通过；「信号事件」的事件、批次、任务、对账四个子页签显示了联调产生的真实批次与任务。之后又实测了工单中心的搜索与详情抽屉（「时限与升级」区块、带超时升级的流转记录）、问题驾驶舱的卡片、30 天与 90 天切换、每日新增切换与点卡片下钻、站内信对话框里的三类通知、任务子页签的「例外回报」列（后端修正后，没有回报过的任务显示「—」）、应检清单的列表与确认回流提议。应检清单的新增与编辑表单、指纹字典改归类、归并特例的增改、工单详情抽屉里的「发起复查」「沉淀为应检项」按钮尚未在页面上逐项操作。
+
+## 2026-12-19 巡检团队的全局配置与独立菜单（REQ-8537152e v1.4）
+
+值班与责任表、通报策略、信号事件、信号配置从系统预警页的页签移到「Agent团队」目录下，各是一个独立菜单；四项配置都支持「全部业务线」，应检清单与信号配置还支持「全部环境」，某条业务线自己配了就优先用它的。面板原样复用，页面只多一层外壳；回退顺序、全局范围的展开与校验都在服务端，没有新增依赖。
+
+- 菜单与路由：后端迁移 `V20261219_210000__patrol_agent_team_menus.sql` 写入四个菜单（`agent:oncall:view` `/agents/oncall`、`agent:notify-policy:view` `/agents/notify-policy`、`agent:signal-incident:view` `/agents/signal-incidents`、`agent:signal-config:view` `/agents/signal-config`），并给现在拥有 `ops:system-alert:view` 的角色补上四个编码；前端加四条带 `meta.permission` 的路由，写在 `agents/:agentId` 之前。后端先发布、前端还没发布的窗口期里这四个菜单没有对应路由，侧边栏不显示、目录随之去掉。
+- 页面：`AgentOncallView.vue`、`AgentNotifyPolicyView.vue`、`AgentSignalIncidentView.vue`、`AgentSignalConfigView.vue`，分别渲染 `views/ops/patrol/` 下的 `OncallRosterPanel`、`NotifyPolicyPanel`、`SignalIncidentPanel`、`SignalConfigPanel`。`SystemAlertView` 删除这四个页签，剩最近系统异常事件、慢 SQL、关注业务线、过滤规则；工单详情抽屉里「沉淀为应检项」的指引改指「Agent团队 → 信号事件 → 应检清单」。v1.3 没有任何页面深链到这四个页签，搬走不断链。
+- 权限：菜单权限码决定菜单与页面入口（路由守卫），对应资源的读接口在系统预警的权限之外另接受它；增、改、删仍用 `ops:system-alert:create` / `update` / `delete`（有 `manage` 的都可以）。只拥有系统预警查看权限的角色（如 DEV）迁移后「Agent团队」目录下只有这四个菜单，数字员工与组织关系照旧不显示。
+- 表单与列表：业务线下拉第一项是「全部业务线」（值 `*`），其后是启用的业务线；环境下拉第一项是「全部环境」（值空串），选了全部业务线时只有全部环境，旁边一句话说明它对哪些范围生效。列表与删除确认里 `*` 显示为「全部业务线」、空串显示为「全部环境」；筛选下拉的占位改为「不限业务线」，另有一项「全部业务线」只看对全部业务线生效的记录。环境下拉加了 `:empty-values="[null, undefined]"`，留空时显示「全部环境」而不是占位符（v1.3 的值班表与通报策略表单里留空显示的是「请选择」）。
+- 信号配置列表的「生效参数」：具体到业务线加环境的那一行显示沿四档范围合并后的值（留空的取自更宽的配置行），带通配的行只显示自己设置的值与系统默认值。
+- 纯逻辑：`patrolConfig.ts` 新增 `ALL_BUSINESS_LINES`、`businessLineLabel`、`scopeLabel`、`businessLineChoices`、`environmentChoices`，三份表单校验接受全局范围、重复提示按范围措辞；`signalConfig.ts`、`patrolCheck.ts` 从 `patrolConfig` 取常量与文案。`SignalConfigPanel` 的员工授权提示与服务端一致：全部业务线不按某一条业务线校验，全部环境只要求员工服务这条业务线，不限授权范围的员工不误报。
+- 测试：新增 `tests/load-ts-module.mjs`（纯逻辑模块连同相对导入的依赖一起转译拼接后加载，替代原来按具体导入语句拼接的写法）与 `tests/agent-patrol-pages.test.mjs`（路由与页面的静态结构）；`tests/patrol-config.test.mjs`、`tests/signal-config.test.mjs`、`tests/patrol-check.test.mjs` 覆盖全局范围，`tests/menu-tree.test.mjs` 的夹具与期望同步到新结构。全量 `node --test` 在 Node 22.22.0 下 186 项通过，TypeScript 检查与 Vite 构建通过。
