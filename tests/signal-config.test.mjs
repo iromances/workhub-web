@@ -25,16 +25,40 @@ test('事件的状态、原因、核实结论与批次状态都有文案，未�
   assert.equal(config.triggerTypeLabel('SOMETHING'), 'SOMETHING')
 })
 
-test('事件标题：状态类取监测类型与对象，日志类依次取异常类、模板、logger、代表日志', () => {
+test('事件标题：状态类取监测类型与对象，日志类依次取消息模板、代表日志的第一行、异常类、logger', () => {
   const base = { signalType: 'LOG', monitorType: null, objectKey: null, exceptionClass: null, messageTemplate: null, representativeMessage: null, loggerName: null }
   assert.equal(config.incidentTitle({ ...base, signalType: 'STATE', monitorType: 'XXL_JOB', objectKey: 'job-1' }), 'XXL_JOB job-1')
+  // 有模板时用模板：异常类常常是 BizException 这种看不出内容的
+  assert.equal(config.incidentTitle({ ...base, exceptionClass: 'com.demo.BizException', messageTemplate: '银行卡未签约/签约状态异常' }), '银行卡未签约/签约状态异常')
+  // 模板是 MyBatis 的包装头时，只留最里层异常的说明
+  assert.equal(
+    config.incidentTitle({ ...base, exceptionClass: 'com.mysql.cj.jdbc.exceptions.MysqlDataTruncation', messageTemplate: "### Error updating database. Cause: com.mysql.cj.jdbc.exceptions.MysqlDataTruncation: Data truncation: Data too long for column 'ch_serial_no' at row <N>" }),
+    "Data truncation: Data too long for column 'ch_serial_no' at row <N>",
+  )
+  // 没有模板才退到代表日志的第一行，再去掉日志占位符剩下的 {}
+  assert.equal(config.incidentTitle({ ...base, exceptionClass: 'com.demo.WxErrorException', representativeMessage: '微信服务号消息推送异常：{}' }), '微信服务号消息推送异常')
   assert.equal(config.incidentTitle({ ...base, exceptionClass: 'java.lang.IllegalStateException' }), 'IllegalStateException')
   assert.equal(config.incidentTitle({ ...base, messageTemplate: '订单 <N> 扣款失败' }), '订单 <N> 扣款失败')
   assert.equal(config.incidentTitle({ ...base, loggerName: 'cn.demo.PayService' }), 'cn.demo.PayService')
   assert.equal(config.incidentTitle({ ...base, representativeMessage: '\n  第一行  \n第二行' }), '第一行')
   assert.equal(config.incidentTitle(null), '—')
+  assert.equal(config.exceptionShortName('java.lang.IllegalStateException'), 'IllegalStateException')
+  assert.equal(config.exceptionShortName(null), '')
   assert.equal(config.firstLine(''), '')
   assert.equal(config.firstLine(null), '')
+})
+
+test('事件标题：正文里的 Cause: 与 ### 不动，只有 MyBatis 包装头才拆', () => {
+  assert.equal(config.headlineText('下单失败，Cause: 余额不足'), '下单失败，Cause: 余额不足')
+  assert.equal(config.headlineText('### 绑卡申请异常,{}'), '绑卡申请异常')
+  assert.equal(config.headlineText('### Error querying database. Cause: java.lang.NullPointerException'), 'NullPointerException')
+  assert.equal(config.headlineText("### Error updating database. Cause: com.demo.LockedException: 账户已锁定，稍后再试\n### The error may exist in file [X]"), '账户已锁定，稍后再试')
+  // 服务端把多行拼成一行时，后面的定位段落不进标题
+  assert.equal(
+    config.headlineText("### Error updating database. Cause: com.mysql.cj.jdbc.exceptions.MysqlDataTruncation: Data too long for column 'ch_serial_no' at row <N> ### The error may exist in <PATH> (best guess) ### SQL: INSERT INTO t (a) VALUES (?)"),
+    "Data too long for column 'ch_serial_no' at row <N>",
+  )
+  assert.equal(config.headlineText(null), '')
 })
 
 test('时间：后端 UTC 时间按浏览器时区显示，采集时的本地时间原样显示', () => {

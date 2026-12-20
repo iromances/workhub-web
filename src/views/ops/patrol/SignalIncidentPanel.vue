@@ -47,6 +47,7 @@ import {
   categoryLabel,
   dutyGeneration,
   emptyRuleForm,
+  exceptionShortName,
   firstLine,
   formatLocal,
   formatUtc,
@@ -468,13 +469,15 @@ onMounted(async () => {
       </el-form>
 
       <el-table v-loading="incidentLoading" :data="incidents" row-key="id" @row-click="(row: SignalIncident) => openDetail(row)">
-        <el-table-column label="事件" min-width="260" show-overflow-tooltip>
+        <el-table-column label="事件" min-width="300">
           <template #default="{ row }">
             <div class="incident-title">
               <el-tag v-if="row.reason === 'HARD_SIGNAL'" type="danger" size="small" effect="dark">硬</el-tag>
-              {{ incidentTitle(row) }}
+              <span class="incident-headline" :title="incidentTitle(row)">{{ incidentTitle(row) }}</span>
             </div>
-            <div class="incident-sub">{{ row.serviceName }}<span v-if="row.monitorType"> · {{ row.monitorType }}</span></div>
+            <div class="incident-sub">
+              {{ row.serviceName }}<span v-if="row.monitorType"> · {{ row.monitorType }}</span><span v-if="row.exceptionClass"> · {{ exceptionShortName(row.exceptionClass) }}</span>
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="业务线 / 环境" min-width="170" show-overflow-tooltip>
@@ -1066,7 +1069,9 @@ onMounted(async () => {
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pager { justify-content: flex-end; }
 .incident-title { display: flex; align-items: center; gap: 6px; }
-.incident-sub { color: var(--el-text-color-secondary); font-size: 12px; }
+/* 主行是消息模板，可能很长：单行省略，完整内容放在 title 里 */
+.incident-headline { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.incident-sub { color: var(--el-text-color-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .muted { color: var(--el-text-color-secondary); font-size: 12px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .summary { margin-left: 6px; color: var(--el-text-color-regular); }
