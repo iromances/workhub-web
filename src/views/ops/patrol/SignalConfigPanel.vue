@@ -318,7 +318,8 @@ async function removeSource(source: SignalSource) {
 
 onMounted(async () => {
   await loadOptions()
-  await load()
+  // 两个页签的数据一并加载：信号源原先只在登记、修改、删除之后才取，页面刚打开时切到「信号源」是空的
+  await Promise.all([load(), loadSources()])
 })
 </script>
 
