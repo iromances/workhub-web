@@ -151,7 +151,6 @@ watch(businessLineDemandType, () => {
       <div>
         <!-- 页标题只在枢纽风格下显示 -->
         <h1 v-if="uiStyle.isHub" class="ui-page-title">工作台</h1>
-        <p class="page-desc">按需求阶段和业务线快速查看未启动、开发中、测试中、待上线和已暂停的事项。</p>
       </div>
       <el-button
         type="primary"

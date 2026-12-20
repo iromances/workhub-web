@@ -487,13 +487,8 @@ watch(() => route.fullPath, openLinkedSystem)
 
 <template>
   <div class="page-card table-card">
-    <div class="page-header">
-      <div>
-        <p class="page-desc">
-          查看外部系统接入能力，在详情中维护禅道、Jenkins 和 GitLab 的连接配置及 GitLab 仓库策略。
-        </p>
-      </div>
-      <el-button v-if="canCreate" type="primary" @click="openCreate">新增系统</el-button>
+    <div v-if="canCreate" class="page-header page-header-end">
+      <el-button type="primary" @click="openCreate">新增系统</el-button>
     </div>
 
     <el-table v-loading="loading" :data="systems">

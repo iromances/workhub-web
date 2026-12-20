@@ -7,10 +7,6 @@ html[data-style='hub'] .dashboard-page .page-header {
   margin-bottom: 24px;
 }
 
-html[data-style='hub'] .dashboard-page .ui-page-title + .page-desc {
-  margin-top: 6px;
-}
-
 /* 卡片标题 */
 html[data-style='hub'] .dashboard-page .content-card h3 {
   color: var(--wh-text-1);
