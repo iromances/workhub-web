@@ -237,12 +237,17 @@ export function normalizeTypeList(value: string): string {
 }
 
 /**
- * 信号配置表单校验：业务线可以选「全部业务线」，环境可以选「全部环境」；留空的参数沿四档范围取更宽的配置，再取系统默认值（在后端）。
- * 返回第一条错误文案，通过时返回空串。
+ * 信号配置表单校验：业务线可以选「全部业务线」，环境可以选「全部环境」；改到的范围里业务线必须在启用列表里，没改的范围可以已经停用。
+ * 留空的参数沿四档范围取更宽的配置，再取系统默认值（在后端）。返回第一条错误文案，通过时返回空串。
  */
 export function validateSignalConfigForm(form: SignalConfigPayload, options: { businessLineCodes: string[]; configs: SignalConfig[]; editingId: number | null; agentIds: string[] }): string {
   if (!form.businessLineCode) return '请选择业务线'
-  if (form.businessLineCode !== ALL_BUSINESS_LINES && !options.businessLineCodes.includes(form.businessLineCode)) return '该业务线不存在或未启用'
+  const editing = options.configs.find(config => config.id === options.editingId)
+  // 业务线与环境都没改就不要求业务线仍启用：配置所在的那条业务线后来停用了，参数照常能改（后端同样的口径）
+  const scopeUnchanged = form.businessLineCode === editing?.businessLineCode && form.environmentCode === editing?.environmentCode
+  if (form.businessLineCode !== ALL_BUSINESS_LINES && !options.businessLineCodes.includes(form.businessLineCode) && !scopeUnchanged) {
+    return '该业务线不存在或未启用'
+  }
   const duplicated = options.configs.find(config =>
     config.id !== options.editingId
     && config.businessLineCode === form.businessLineCode

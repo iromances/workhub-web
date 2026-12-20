@@ -17,15 +17,17 @@ import { useAuthStore } from '@/stores/auth'
 import type { OncallRosterEntry, OncallRosterPayload, PatrolConfigOptions } from '@/types/patrol'
 import {
   ALL_BUSINESS_LINES,
-  ALL_BUSINESS_LINES_LABEL,
-  ALL_ENVIRONMENTS,
   ONCALL_ROLES,
   businessLineChoices,
+  businessLineFormChoices,
   businessLineLabel,
   emptyRosterForm,
+  environmentAfterLineChange,
   environmentChoices as environmentChoiceList,
   environmentLabel,
+  failureMessage,
   roleDescription,
+  scopeEnvironments,
   validateRosterForm,
 } from './patrolConfig'
 
@@ -46,14 +48,18 @@ const form = ref<OncallRosterPayload>(emptyRosterForm())
 /** 筛选：全部业务线（只看对全部业务线生效的记录）、启用的业务线，加上表里已配置但后来停用的业务线。 */
 const lineChoices = computed(() => businessLineChoices(options.value.businessLines, rows.value))
 
-/** 新增时的业务线下拉：第一项是全部业务线，其后是启用的业务线。 */
-const formLineChoices = computed(() => [{ code: ALL_BUSINESS_LINES, name: ALL_BUSINESS_LINES_LABEL }, ...options.value.businessLines])
+const editingRow = computed(() => rows.value.find(item => item.id === editingId.value))
 
-const selectedLine = computed(() => options.value.businessLines.find(line => line.code === form.value.businessLineCode))
+/** 表单的业务线下拉：全部业务线、启用的业务线；编辑时这条记录原来所在的、后来停用的业务线也在。 */
+const formLineChoices = computed(() => businessLineFormChoices(options.value.businessLines, editingRow.value))
+
 const forAllLines = computed(() => form.value.businessLineCode === ALL_BUSINESS_LINES)
 
-/** 环境下拉：全部环境 + 该业务线支持的环境；已保存的旧值不在支持范围内时也要能显示。选了全部业务线时只有全部环境。 */
-const environmentChoices = computed(() => environmentChoiceList(selectedLine.value?.environments, form.value.environmentCode))
+/** 环境下拉：全部环境 + 这个范围能选的环境（全部业务线是各业务线支持环境的并集）；这条记录原来的环境始终可选。 */
+const environmentChoices = computed(() => environmentChoiceList(
+  scopeEnvironments(options.value.businessLines, form.value.businessLineCode, editingRow.value),
+  form.value.environmentCode,
+))
 
 const userChoices = computed(() => options.value.users.map(user => ({
   value: user.userName,
@@ -79,7 +85,7 @@ async function load() {
   try {
     rows.value = await fetchOncallRoster(filterLine.value || undefined)
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载值班与责任表失败')
+    ElMessage.error(failureMessage(err, '加载值班与责任表失败'))
   } finally {
     loading.value = false
   }
@@ -87,10 +93,8 @@ async function load() {
 
 /** 切换业务线：原环境不在新业务线支持范围内时退回「全部环境」。 */
 function onLineChange() {
-  if (form.value.environmentCode !== ALL_ENVIRONMENTS
-    && !selectedLine.value?.environments.includes(form.value.environmentCode)) {
-    form.value.environmentCode = ALL_ENVIRONMENTS
-  }
+  form.value.environmentCode = environmentAfterLineChange(
+    options.value.businessLines, form.value.businessLineCode, form.value.environmentCode, editingRow.value)
 }
 
 function openCreate() {
@@ -99,7 +103,7 @@ function openCreate() {
   dialogVisible.value = true
 }
 
-/** 业务线、环境、角色、用户是唯一键，编辑只能改是否启用与备注。 */
+/** 编辑时六项都能改；业务线、环境、角色、用户是唯一键，改成与另一条记录都相同会被后端拒绝。 */
 function openEdit(row: OncallRosterEntry) {
   editingId.value = row.id
   form.value = {
@@ -114,7 +118,7 @@ function openEdit(row: OncallRosterEntry) {
 }
 
 async function submit() {
-  const error = validateRosterForm(form.value)
+  const error = validateRosterForm(form.value, { rosters: rows.value, editingId: editingId.value })
   if (error) {
     ElMessage.warning(error)
     return
@@ -125,13 +129,13 @@ async function submit() {
       await createOncallRoster(form.value)
       ElMessage.success('已新增值班人')
     } else {
-      await updateOncallRoster(editingId.value, { enabled: form.value.enabled, remark: form.value.remark.trim() })
+      await updateOncallRoster(editingId.value, { ...form.value, remark: form.value.remark.trim() })
       ElMessage.success('已保存')
     }
     dialogVisible.value = false
     await load()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '保存失败')
+    ElMessage.error(failureMessage(err, '保存失败'))
   } finally {
     submitting.value = false
   }
@@ -139,10 +143,17 @@ async function submit() {
 
 async function toggleEnabled(row: OncallRosterEntry) {
   try {
-    await updateOncallRoster(row.id, { enabled: !row.enabled, remark: row.remark || '' })
+    await updateOncallRoster(row.id, {
+      businessLineCode: row.businessLineCode,
+      environmentCode: row.environmentCode,
+      role: row.role,
+      userName: row.userName,
+      enabled: !row.enabled,
+      remark: row.remark || '',
+    })
     await load()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '操作失败')
+    ElMessage.error(failureMessage(err, '操作失败'))
   }
 }
 
@@ -161,7 +172,7 @@ async function remove(row: OncallRosterEntry) {
     ElMessage.success('已删除')
     await load()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '删除失败')
+    ElMessage.error(failureMessage(err, '删除失败'))
   }
 }
 
@@ -222,23 +233,23 @@ onMounted(async () => {
     <el-dialog v-model="dialogVisible" :title="editingId == null ? '新增值班人' : '编辑值班人'" width="560px" destroy-on-close>
       <el-form ref="formRef" :model="form" label-width="90px">
         <el-form-item label="业务线">
-          <el-select v-model="form.businessLineCode" :disabled="editingId != null" filterable placeholder="请选择业务线" @change="onLineChange">
+          <el-select v-model="form.businessLineCode" filterable placeholder="请选择业务线" @change="onLineChange">
             <el-option
-              v-for="line in (editingId == null ? formLineChoices : [{ code: form.businessLineCode, name: rows.find(item => item.id === editingId)?.businessLineName || form.businessLineCode }])"
+              v-for="line in formLineChoices"
               :key="line.code"
               :label="businessLineLabel(line.code, line.name)"
               :value="line.code"
             />
           </el-select>
-          <span v-if="forAllLines" class="field-hint">对所有业务线生效；某条业务线自己配了这个角色就用它的</span>
+          <span v-if="forAllLines" class="field-hint">对所有业务线生效，可以再限定一个环境；某条业务线自己配了这个角色就用它的</span>
         </el-form-item>
         <el-form-item label="环境">
-          <el-select v-model="form.environmentCode" :empty-values="[null, undefined]" :disabled="editingId != null">
+          <el-select v-model="form.environmentCode" :empty-values="[null, undefined]">
             <el-option v-for="item in environmentChoices" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
         <el-form-item label="角色">
-          <el-select v-model="form.role" :disabled="editingId != null" placeholder="请选择角色">
+          <el-select v-model="form.role" placeholder="请选择角色">
             <el-option v-for="role in ONCALL_ROLES" :key="role.code" :label="role.label" :value="role.code">
               <span>{{ role.label }}</span>
               <span class="option-hint">{{ role.description }}</span>
@@ -246,7 +257,7 @@ onMounted(async () => {
           </el-select>
         </el-form-item>
         <el-form-item label="人员">
-          <el-select v-model="form.userName" :disabled="editingId != null" filterable placeholder="请选择平台用户">
+          <el-select v-model="form.userName" filterable placeholder="请选择平台用户">
             <el-option v-for="user in userChoices" :key="user.value" :label="user.label" :value="user.value" />
           </el-select>
         </el-form-item>

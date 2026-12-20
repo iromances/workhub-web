@@ -333,8 +333,8 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 目标：数字员工巡检各业务线，发现问题后第一时间通报给人，并由人处理到关闭。阶段 1 做四件事：巡检通报按值班表与通报策略发到人；工单有时限、能确认、超时自动升级；驾驶舱看三个级别的当前问题数与历史趋势；值班表与通报策略可维护。后端业务开关 `workhub.patrol.notify-routing.enabled` 与 `workhub.patrol.ticket-sla.enabled` 默认关闭，关闭时各链路与现状一致。页面只做配置与展示；收件人路由、静默期去重、级别上升重报、恢复通知、到期与升级的判定全部在服务端。
 
 - 系统预警页新增两个页签，内容各自成面板（`src/views/ops/patrol/`），权限沿用系统预警，不新增权限码：读用 `ops:system-alert:view`，增、改、删分别用 `ops:system-alert:create` / `update` / `delete`（有 `manage` 的都可以）。
-  - 「值班与责任表」`OncallRosterPanel`：按业务线（可按环境，空表示全部环境）配置主值班、备值班、开发负责人、业务负责人；列表可按业务线筛选，行内启用/停用、编辑（只能改是否启用与备注）、删除。
-  - 「通报策略」`NotifyPolicyPanel`：按业务线、环境、级别配置通报渠道（站内信、企微机器人）、响应与解决时限（分钟，留空表示不检查）、静默期（小时，留空用服务端默认值）；三项范围是唯一键，编辑时原样带回。
+  - 「值班与责任表」`OncallRosterPanel`：按业务线（可按环境，空表示全部环境）配置主值班、备值班、开发负责人、业务负责人；列表可按业务线筛选，行内启用/停用、编辑、删除（v1.3 时编辑只能改是否启用与备注，v1.8 起六项都能改）。
+  - 「通报策略」`NotifyPolicyPanel`：按业务线、环境、级别配置通报渠道（站内信、企微机器人）、响应与解决时限（分钟，留空表示不检查）、静默期（小时，留空用服务端默认值）；三项范围是唯一键（v1.3 时编辑不能改这三项，v1.8 起可以改）。
   - 两个面板的下拉（启用的业务线及其环境、平台活跃用户、默认静默小时数）来自 `GET /api/ops/oncall-roster/options`，不依赖工单或项目模块的权限。
 - 问题驾驶舱 `PatrolDashboardView`：三张级别卡片（当前未关闭的工单数，副数字是响应超时、解决超时）加合计卡，点击卡片带当前筛选与级别下钻到工单中心；筛选（业务线、环境、来源、是否把已上线算作未关闭）同时作用于卡片与趋势。趋势近 30 天或 90 天，可切「每日新增 / 每日关闭 / 日末未关闭」，按级别画三条折线。项目没有图表库，也没有引入：折线用页面内 SVG 直接画，坐标计算在 `patrolDashboard.ts`，鼠标悬停显示当天的三个值。
 - 工单中心：页头新增「问题驾驶舱」入口；接收驾驶舱下钻的路由参数 `severity`、`businessLineCode`、`sourceType` 并套用到筛选栏（列表没有「未关闭」这一项，下钻后是该级别全部状态的工单）。
@@ -363,10 +363,21 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 - 菜单与路由：后端迁移 `V20261219_210000__patrol_agent_team_menus.sql` 写入四个菜单（`agent:oncall:view` `/agents/oncall`、`agent:notify-policy:view` `/agents/notify-policy`、`agent:signal-incident:view` `/agents/signal-incidents`、`agent:signal-config:view` `/agents/signal-config`），并给现在拥有 `ops:system-alert:view` 的角色补上四个编码；前端加四条带 `meta.permission` 的路由，写在 `agents/:agentId` 之前。后端先发布、前端还没发布的窗口期里这四个菜单没有对应路由，侧边栏不显示、目录随之去掉。
 - 页面：`AgentOncallView.vue`、`AgentNotifyPolicyView.vue`、`AgentSignalIncidentView.vue`、`AgentSignalConfigView.vue`，分别渲染 `views/ops/patrol/` 下的 `OncallRosterPanel`、`NotifyPolicyPanel`、`SignalIncidentPanel`、`SignalConfigPanel`。`SystemAlertView` 删除这四个页签，剩最近系统异常事件、慢 SQL、关注业务线、过滤规则；工单详情抽屉里「沉淀为应检项」的指引改指「Agent团队 → 信号事件 → 应检清单」。v1.3 没有任何页面深链到这四个页签，搬走不断链。
 - 权限：菜单权限码决定菜单与页面入口（路由守卫），对应资源的读接口在系统预警的权限之外另接受它；增、改、删仍用 `ops:system-alert:create` / `update` / `delete`（有 `manage` 的都可以）。只拥有系统预警查看权限的角色（如 DEV）迁移后「Agent团队」目录下只有这四个菜单，数字员工与组织关系照旧不显示。
-- 表单与列表：业务线下拉第一项是「全部业务线」（值 `*`），其后是启用的业务线；环境下拉第一项是「全部环境」（值空串），选了全部业务线时只有全部环境，旁边一句话说明它对哪些范围生效。列表与删除确认里 `*` 显示为「全部业务线」、空串显示为「全部环境」；筛选下拉的占位改为「不限业务线」，另有一项「全部业务线」只看对全部业务线生效的记录。环境下拉加了 `:empty-values="[null, undefined]"`，留空时显示「全部环境」而不是占位符（v1.3 的值班表与通报策略表单里留空显示的是「请选择」）。
+- 表单与列表：业务线下拉第一项是「全部业务线」（值 `*`），其后是启用的业务线；环境下拉第一项是「全部环境」（值空串），v1.4 时选了全部业务线只有全部环境，旁边一句话说明它对哪些范围生效。列表与删除确认里 `*` 显示为「全部业务线」、空串显示为「全部环境」；筛选下拉的占位改为「不限业务线」，另有一项「全部业务线」只看对全部业务线生效的记录。环境下拉加了 `:empty-values="[null, undefined]"`，留空时显示「全部环境」而不是占位符（v1.3 的值班表与通报策略表单里留空显示的是「请选择」）。
 - 信号配置列表的「生效参数」：具体到业务线加环境的那一行显示沿四档范围合并后的值（留空的取自更宽的配置行），带通配的行只显示自己设置的值与系统默认值。
 - 纯逻辑：`patrolConfig.ts` 新增 `ALL_BUSINESS_LINES`、`businessLineLabel`、`scopeLabel`、`businessLineChoices`、`environmentChoices`，三份表单校验接受全局范围、重复提示按范围措辞；`signalConfig.ts`、`patrolCheck.ts` 从 `patrolConfig` 取常量与文案。`SignalConfigPanel` 的员工授权提示与服务端一致：全部业务线不按某一条业务线校验，全部环境只要求员工服务这条业务线，不限授权范围的员工不误报。
 - 测试：新增 `tests/load-ts-module.mjs`（纯逻辑模块连同相对导入的依赖一起转译拼接后加载，替代原来按具体导入语句拼接的写法）与 `tests/agent-patrol-pages.test.mjs`（路由与页面的静态结构）；`tests/patrol-config.test.mjs`、`tests/signal-config.test.mjs`、`tests/patrol-check.test.mjs` 覆盖全局范围，`tests/menu-tree.test.mjs` 的夹具与期望同步到新结构。全量 `node --test` 在 Node 22.22.0 下 186 项通过，TypeScript 检查与 Vite 构建通过。
+
+## 2026-12-20 巡检配置可以改范围，全部业务线可以再限定环境（REQ-8537152e v1.8）
+
+需求发起人在页面上发现「全部业务线」选不了环境、值班人编辑时字段是灰的，要求通报策略一并检查、巡检这一块类似的问题都查一遍，并指示页面放开编辑、校验保留（改错了有校验拦着）。校验口径、接口与证据见后端仓库 REQ-8537152e 的 Design §12，这里只记前端。
+
+- 全部业务线可以再限定环境：选「全部业务线」时，环境下拉是「全部环境」加各启用业务线支持环境的并集，可以再选一个环境。纯函数 `scopeEnvironments`（`patrolConfig.ts`）给出某个范围能选的环境，四个面板的表单与应检清单的筛选都用它。
+- 编辑放开范围字段：值班表的业务线、环境、角色、人员，通报策略的业务线、环境、级别，信号配置与应检清单的业务线、环境（应检清单还有编号）在编辑时都能改，保存发出的请求带整行。值班表的 `updateOncallRoster` 入参由「是否启用、备注」两项改为与新增相同的 `OncallRosterPayload`，列表里的启用/停用也带整行。
+- 下拉的三处细节（纯函数都在 `patrolConfig.ts`）：编辑时业务线下拉带上这条记录原来所在的、后来停用的业务线（`businessLineFormChoices`），别的停用业务线不给选；环境候选里始终带着这条记录原来的环境，业务线停用或主数据改过环境时改掉了还能选回去；换业务线后新范围仍支持原环境就保留、不支持才退回「全部环境」（`environmentAfterLineChange`），四个面板口径统一（原来信号配置与应检清单是换业务线就重置环境）。
+- 表单校验与服务端同一口径：业务线或环境没改就不要求业务线仍启用，通报策略、信号配置、应检清单在业务线后来停用后照常能改内容。值班表的表单增加唯一键的重复校验（原来只有服务端校验）；通报策略编辑时改环境不再自动换级别，只在新增时带出还没配的级别。
+- 操作失败的提示：四个面板统一走 `failureMessage`，服务端校验不通过（400）时显示响应体里的原因；原来取的是请求库的错误文案（`Request failed with status code 400`）。信号事件、对账两个面板还是原来的写法，没有改。
+- 测试：`tests/patrol-config.test.mjs`、`tests/patrol-check.test.mjs`、`tests/signal-config.test.mjs` 新增 4 项、改写 2 项，全量 `node --test` 在 Node 22.24.0 下 198 项通过，TypeScript 检查与 Vite 构建通过。页面实测用一个临时测试页把四个面板挂起来、接口在页面内模拟，在内置浏览器里逐项操作通过（新增「全部业务线 / PROD」的值班人、编辑停用业务线上的记录、重复被表单拦住、服务端拒绝的原因能显示、换业务线保留环境等），测完已删除测试页；没有连真实后端联调。发布时前端要随后端一起发：旧页面在值班表上启用/停用的请求不带整行，新后端会按参数校验拒绝，刷新后恢复。
 
 ## 2026-12-20 登录后页面枢纽风格与经典风格切换（REQ-447e8c6a）
 

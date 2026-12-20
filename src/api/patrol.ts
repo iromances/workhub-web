@@ -30,7 +30,8 @@ export const fetchOncallRoster = (businessLineCode?: string) =>
 export const createOncallRoster = (payload: OncallRosterPayload) =>
   unwrap(http.post<ApiResponse<OncallRosterEntry>>('/ops/oncall-roster', payload))
 
-export const updateOncallRoster = (id: number, payload: Pick<OncallRosterPayload, 'enabled' | 'remark'>) =>
+/** 六项都可以改；业务线、环境、角色、用户是唯一键，改成与另一条记录都相同会被后端拒绝。 */
+export const updateOncallRoster = (id: number, payload: OncallRosterPayload) =>
   unwrap(http.put<ApiResponse<OncallRosterEntry>>(`/ops/oncall-roster/${id}`, payload))
 
 export const deleteOncallRoster = (id: number) =>
@@ -42,7 +43,7 @@ export const fetchNotifyPolicies = (businessLineCode?: string) =>
 export const createNotifyPolicy = (payload: NotifyPolicyPayload) =>
   unwrap(http.post<ApiResponse<NotifyPolicy>>('/ops/notify-policy', payload))
 
-/** 业务线、环境、级别是唯一键，修改时原样带回，只能改渠道与时限。 */
+/** 业务线、环境、级别也可以改，它们是唯一键，改成与另一条策略都相同会被后端拒绝。 */
 export const updateNotifyPolicy = (id: number, payload: NotifyPolicyPayload) =>
   unwrap(http.put<ApiResponse<NotifyPolicy>>(`/ops/notify-policy/${id}`, payload))
 
