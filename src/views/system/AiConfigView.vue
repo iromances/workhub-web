@@ -1320,7 +1320,7 @@ onMounted(async () => {
               </el-form-item>
             </div>
             <div v-if="isZCode" class="form-grid two-grid">
-              <el-form-item label="Node 程序（CJS 分发）"><el-input v-model="providerForm.cli.cliRuntimeCommand" @input="invalidateCliCatalog" @change="loadCliCatalog()" placeholder="留空取 PATH 上的 node，或由本机环境变量 WORKHUB_ZCODE_NODE 指定；也可填写兼容版本的程序路径" /></el-form-item>
+              <el-form-item label="Node 程序（CJS 分发）"><el-input v-model="providerForm.cli.cliRuntimeCommand" @input="invalidateCliCatalog" @change="loadCliCatalog()" placeholder="留空取 PATH 上的 node，须为 22.5 以上；也可填写兼容版本的程序路径" /></el-form-item>
               <el-form-item label="内置 Provider 定义"><el-input v-model="providerForm.cli.cliBuiltinConfigPath" @input="invalidateCliCatalog" @change="loadCliCatalog()" placeholder="留空时按 zcode.cjs 的位置取已安装分发包中的 zcode-builtin.json；也可填写其绝对路径" /></el-form-item>
               <el-form-item label="个人 Provider 配置"><el-input v-model="providerForm.cli.cliPersonalConfigPath" @input="invalidateCliCatalog" @change="loadCliCatalog()" placeholder="留空使用服务用户 ~/.zcode/v2/provider_config.json" /></el-form-item>
             </div>
