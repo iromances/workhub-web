@@ -349,7 +349,7 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 
 - 系统预警页再增两个页签（`src/views/ops/patrol/`）：
   - 「信号事件」`SignalIncidentPanel`：内含事件、批次、任务、对账、应检清单、指纹字典、归并特例七个子页签。事件按业务线、环境、状态、原因、关键字筛选，详情显示代表性日志、原始信号行和同指纹在其他业务线的出现，可标噪声、可提交合并或拆分的反馈；批次列出巡检员工、值班会话、状态与结果；任务列出触发方式（定时、信号核实、即时派发）、应检与缺项、截止时间、轮次与报告、例外回报；对账选定负责人后按业务线列出应检项、已交报告、缺项、失败或超时、未结束的事件与工单，紧急程度分正常、需关注、需要处理；应检清单按业务线与环境维护，工单回流来的提议显示为「待确认」，确认后才启用；指纹字典可改归类（未知、噪声、已知问题）与处置说明；归并特例按 logger 或异常类追加替换规则或固定模板。
-  - 「信号配置」`SignalConfigPanel`：「业务线配置」维护是否启用、巡检员工、直通通报、硬信号类型和分流、分发用的全部参数，留空取全局默认值（页面顶部列出），保存后下一轮归并扫描生效；「信号源」登记来源编码、形态（日志类、状态类）、采集方式与频率。
+  - 「信号配置」`SignalConfigPanel`：「业务线配置」维护是否启用、巡检员工、直通通报、硬信号类型和分流、分发用的全部参数，留空取全局默认值（页面顶部列出），保存后下一轮归并扫描生效；「信号源」登记来源编码、形态（日志类、状态类）、采集方式与频率；平台已有采集器的来源（`ELK`、`ELK_SLOW_SQL`、`XXL_JOB`）不能删除、只能停用，其中「慢 SQL」（`ELK_SLOW_SQL`）默认停用，慢 SQL 只留在系统预警、不参与巡检，要参与就在这里编辑并启用（REQ-8537152e v1.9）。
 - 数字员工会话的来源文案新增「信号核实」「工单复查」（`src/views/agent/agentConversation.ts`，类型在 `src/types/agent.ts`）。工单复查是平台发起的核查，不算工单流转的交接阶段。
 - 工单详情抽屉新增「复查」区块：带签名的巡检工单显示复查情况（已起几轮、通过几轮）、恢复时间，以及每一轮的触发点、状态、结论与会话链接。「发起复查」需要 `demand:ticket:operate`，只在工单处于待上线或已上线、这个触发点还没起过、或上一回没有可用的巡检员工没起来时可用。「沉淀为应检项」把已上线或已关闭的巡检工单的签名起草成一条应检项提议（需要 `ops:system-alert:create`），到「信号事件 → 应检清单」里确认后生效。
 - 接口：类型在 `src/types/signal.ts` 与 `src/types/iteration-ticket.ts`（`TicketRecheck`、`TicketRecheckView`），调用在 `src/api/signal.ts` 与 `src/api/iteration-ticket.ts`：`/api/ops/signal-incidents`（含 `/{id}/dismiss`、`/{id}/feedback`、`/batches`、`/tasks`、`/fingerprints`、`/merge-rules`、`/transitions`）、`/api/ops/signal-config`、`/api/ops/signal-sources`、`/api/ops/patrol-checks`（含 `/{id}/confirm`）、`/api/ops/patrol-tasks/superiors`、`/api/ops/patrol-tasks/reconcile`、`/api/iteration-tickets/{id}/rechecks`、`/api/iteration-tickets/{id}/propose-check`。

@@ -127,7 +127,7 @@ test('信号源表单：编码、名称、形态、采集方式与周期', () =>
   assert.equal(config.validateSourceForm('NEW', { ...form, defaultIntervalSeconds: null }), '定时采集的信号源必须填写采集周期（秒）')
   assert.equal(config.validateSourceForm('NEW', { ...form, collectMode: 'PUSH', defaultIntervalSeconds: null }), '')
   assert.equal(config.validateSourceForm('NEW', { ...form, collectMode: 'PUSH', defaultIntervalSeconds: -1 }), '采集周期须是正整数（秒）')
-  assert.deepEqual(config.BUILT_IN_SOURCES, ['ELK', 'XXL_JOB'])
+  assert.deepEqual(config.BUILT_IN_SOURCES, ['ELK', 'ELK_SLOW_SQL', 'XXL_JOB'])
 })
 
 test('归并特例：追加替换的 JSON 形态与正则可编译', () => {
