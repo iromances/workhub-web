@@ -58,6 +58,7 @@ import {
 import { fetchProjectGroups, fetchSelectableProjectInvolvedSystems } from '@/api/project'
 import { fetchDeveloperOptions } from '@/api/system-config'
 import { useAuthStore } from '@/stores/auth'
+import { useUiStyleStore } from '@/stores/uiStyle'
 import type { DevelopmentAnalysisResponse, DevelopmentWorkItemDraft, IntakeAiDevelopment, IntakeAttachment, IntakeClarificationAnalysisResponse, IntakeClarificationItem, IntakeDetail, IntakeSubmitTestReview, IntakeSummary, IntakeTodo, ProjectGroup, ProjectInvolvedSystem, UserOption } from '@/types/work-item'
 import { buildAcceptanceDateDisplay, buildReleaseDateDisplay, buildTestingDateDisplay } from './intakeDateColumns'
 import {
@@ -96,6 +97,7 @@ async function onProcessInfoSaved(id: number) {
 }
 
 const authStore = useAuthStore()
+const uiStyle = useUiStyleStore()
 
 const loading = ref(false)
 const detailLoading = ref(false)
@@ -229,6 +231,15 @@ const pagination = reactive({
   page: 1,
   pageSize: 10,
 })
+
+// 枢纽风格：加载失败用页内错误面板加重试（经典风格仍是消息提示）；筛选没有结果时给出清空筛选的出口
+const listLoadError = ref(false)
+const hasActiveFilters = computed(() =>
+  Object.values(filters).some((value) => (Array.isArray(value) ? value.length > 0 : Boolean(value))),
+)
+const showNoResult = computed(() =>
+  uiStyle.isHub && !loading.value && !listLoadError.value && total.value === 0 && hasActiveFilters.value,
+)
 
 const createForm = reactive({
   senderName: '',
@@ -448,6 +459,7 @@ async function loadProjectGroups() {
 
 async function loadIntakeRecords() {
   loading.value = true
+  listLoadError.value = false
   try {
     const releasedDateRange = Array.isArray(filters.releasedDateRange) ? filters.releasedDateRange : []
     const response = await fetchIntakeRecords({
@@ -465,11 +477,29 @@ async function loadIntakeRecords() {
     intakeRecords.value = response.items
     total.value = response.total
   } catch (error) {
-    ElMessage.error('加载需求管理列表失败')
+    // 枢纽风格用页内错误面板加重试，经典风格维持消息提示
+    if (uiStyle.isHub) {
+      listLoadError.value = true
+    } else {
+      ElMessage.error('加载需求管理列表失败')
+    }
     console.error(error)
   } finally {
     loading.value = false
   }
+}
+
+/** 枢纽风格下「没有符合条件的需求」时的出口：清空筛选条件，页码回到第一页 */
+function clearFilters() {
+  filters.approvalCode = ''
+  filters.proposerName = ''
+  filters.requirementName = ''
+  filters.businessLine = ''
+  filters.requirementType = ''
+  filters.demandStatus = ''
+  filters.releasedDateRange = []
+  pagination.page = 1
+  loadIntakeRecords()
 }
 
 function handleSearch() {
@@ -3844,7 +3874,12 @@ onMounted(loadBaseData)
 </script>
 
 <template>
-  <div class="page-card table-card">
+  <!-- 页标题只在枢纽风格下显示 -->
+  <div v-if="uiStyle.isHub" class="ui-page-head">
+    <h1 class="ui-page-title">需求清单</h1>
+  </div>
+
+  <div class="page-card table-card intake-list-page">
     <el-form inline class="filter-form" @submit.prevent="handleSearch">
       <el-form-item label="需求编号">
         <el-input
@@ -3928,8 +3963,26 @@ onMounted(loadBaseData)
       </el-form-item>
     </el-form>
 
+    <!-- 枢纽风格：加载失败用页内错误面板加重试；筛选没有结果时给出清空筛选的出口 -->
+    <div v-if="uiStyle.isHub && listLoadError" class="ui-load-error" role="alert">
+      <span class="ui-load-error__icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" focusable="false"><path d="M12 6.5v6M12 16.4v.1" /></svg>
+      </span>
+      <div class="ui-load-error__body">
+        <p class="ui-load-error__title">需求清单加载失败</p>
+        <p class="ui-load-error__text">服务暂时不可用，请稍后重试；筛选条件已保留。</p>
+      </div>
+      <el-button type="primary" @click="loadIntakeRecords">重试</el-button>
+    </div>
+    <div v-else-if="showNoResult" class="ui-noresult">
+      <span>没有符合当前筛选条件的需求</span>
+      <el-button link type="primary" @click="clearFilters">清空筛选</el-button>
+    </div>
+
     <el-table
+      v-show="!(uiStyle.isHub && listLoadError)"
       v-loading="loading"
+      :element-loading-text="uiStyle.isHub ? '加载中…' : undefined"
       :data="intakeRecords"
       class="intake-table"
       :row-class-name="resolveIntakeRowClassName"
@@ -4150,7 +4203,7 @@ onMounted(loadBaseData)
       </el-table-column>
     </el-table>
 
-    <div class="pagination-wrap">
+    <div v-show="!(uiStyle.isHub && listLoadError)" class="pagination-wrap">
       <el-pagination
         :current-page="pagination.page"
         :page-size="pagination.pageSize"

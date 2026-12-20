@@ -1,0 +1,284 @@
+/*
+ * 枢纽风格 · 基础层（REQ-447e8c6a）。
+ * 经典风格就是仓库原有的样式，一条不改。枢纽的每条规则都以 html[data-style='hub'] 开头：
+ * <html> 没有这个属性时（经典风格，或登录页这类独立页面）全部不命中。
+ * 令牌取自登录页的色板（src/views/auth/LoginView.vue 的 --login-*）；
+ * 设计稿在 workhub-server 仓库的 原型/WorkHub登录后页面-设计稿.html。
+ */
+html[data-style='hub'] {
+  --wh-accent: #0f766e;
+  --wh-accent-bright: #2dd4bf;
+  --wh-accent-hover: #12857c;
+  --wh-accent-active: #0c5e58;
+
+  --wh-canvas-bg: #f3f6f5;
+  --wh-canvas-text: #13201d;
+  --wh-surface: #ffffff;
+  --wh-card-line: rgba(19, 32, 29, 0.12);
+  --wh-card-radius: 12px;
+
+  --wh-text-1: #13201d;
+  --wh-text-2: #2a3a36;
+  --wh-text-3: #566662;
+  --wh-text-4: #66756f;
+
+  --wh-ctl-line: rgba(20, 37, 33, 0.42);
+  --wh-ctl-line-strong: #13201d;
+  --wh-ctl-radius: 8px;
+
+  --wh-grid-line: rgba(19, 32, 29, 0.1);
+  --wh-th-text: #566662;
+  --wh-row-hover: #f3f6f5;
+
+  --wh-stage: #0f1a18;
+  --wh-stage-fg: #edf3f1;
+  --wh-stage-line: rgba(237, 243, 241, 0.12);
+  --wh-stage-muted: rgba(237, 243, 241, 0.54);
+  --wh-stage-text: rgba(237, 243, 241, 0.72);
+
+  /* 需求阶段：文字与描边同色，底透明。同一个阶段在指标卡、标签、时间线里是同一个颜色 */
+  --wh-tone-idle: #475569;
+  --wh-tone-developing: #1d4ed8;
+  --wh-tone-testing: #0f766e;
+  --wh-tone-release: #c2410c;
+  --wh-tone-paused: #6d28d9;
+  --wh-tone-warn: #8a4b00;
+  --wh-prio-high: #f56c6c;
+  --wh-prio-mid: #e6a23c;
+  --wh-prio-low: #909399;
+  --wh-todo-bg: rgba(245, 158, 11, 0.08);
+  --wh-todo-bar: #f59e0b;
+  --wh-todo-text: #9a5b00;
+  --wh-danger: #b42318;
+
+  --wh-font-display: 'Avenir Next', 'SF Pro Display', 'Helvetica Neue', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --wh-dur: 150ms;
+  --wh-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Element Plus 整包引入，变量默认声明在 :root。这里覆盖基础变量，组件和传送到 body 下的浮层都跟着变 */
+  --el-color-primary: var(--wh-accent);
+  --el-color-primary-rgb: 15, 118, 110;
+  --el-color-primary-light-3: #579f9a;
+  --el-color-primary-light-5: #87bbb7;
+  --el-color-primary-light-7: #b7d6d4;
+  --el-color-primary-light-8: #cfe4e2;
+  --el-color-primary-light-9: #e7f1f0;
+  --el-color-primary-dark-2: var(--wh-accent-active);
+
+  /* 危险色：校验出错的边线和文字、红点、危险按钮用同一个红 */
+  --el-color-danger: var(--wh-danger);
+  --el-color-danger-rgb: 180, 35, 24;
+  --el-color-danger-light-3: #cb655d;
+  --el-color-danger-light-5: #da918c;
+  --el-color-danger-light-7: #e9bdba;
+  --el-color-danger-light-8: #f0d3d1;
+  --el-color-danger-light-9: #f8e9e8;
+  --el-color-danger-dark-2: #901c13;
+
+  --el-text-color-primary: var(--wh-text-1);
+  --el-text-color-regular: var(--wh-text-2);
+  --el-text-color-secondary: var(--wh-text-3);
+  --el-text-color-placeholder: var(--wh-text-3);
+  --el-text-color-disabled: #a3aeaa;
+
+  --el-border-color-darker: rgba(19, 32, 29, 0.5);
+  --el-border-color-dark: rgba(19, 32, 29, 0.4);
+  --el-border-color: rgba(19, 32, 29, 0.3);
+  --el-border-color-hover: rgba(19, 32, 29, 0.55);
+  --el-border-color-light: rgba(19, 32, 29, 0.22);
+  --el-border-color-lighter: rgba(19, 32, 29, 0.14);
+  --el-border-color-extra-light: rgba(19, 32, 29, 0.08);
+
+  --el-fill-color-darker: #cfd9d6;
+  --el-fill-color-dark: #dde5e3;
+  --el-fill-color: #e9efed;
+  --el-fill-color-light: var(--wh-canvas-bg);
+  --el-fill-color-lighter: #fafcfb;
+  --el-fill-color-extra-light: #fcfdfd;
+  --el-fill-color-blank: var(--wh-surface);
+
+  --el-bg-color: var(--wh-surface);
+  --el-bg-color-page: var(--wh-canvas-bg);
+  --el-bg-color-overlay: var(--wh-surface);
+
+  --el-box-shadow: 0 12px 32px rgba(19, 32, 29, 0.16), 0 2px 8px rgba(19, 32, 29, 0.08);
+  --el-box-shadow-light: 0 12px 32px rgba(19, 32, 29, 0.14), 0 2px 8px rgba(19, 32, 29, 0.06);
+  --el-box-shadow-lighter: 0 0 0 1px rgba(19, 32, 29, 0.06);
+  --el-box-shadow-dark: 0 16px 48px rgba(19, 32, 29, 0.24), 0 4px 12px rgba(19, 32, 29, 0.12);
+
+  --el-border-radius-base: var(--wh-ctl-radius);
+  --el-border-radius-small: 6px;
+  --el-popper-border-radius: 10px;
+  --el-dialog-border-radius: var(--wh-card-radius);
+
+  --el-overlay-color: rgba(15, 26, 24, 0.6);
+  --el-overlay-color-light: rgba(15, 26, 24, 0.56);
+  --el-overlay-color-lighter: rgba(15, 26, 24, 0.48);
+  --el-mask-color: rgba(255, 255, 255, 0.84);
+}
+
+/* 页面底色改成纯色，去掉经典的渐变 */
+html[data-style='hub'] body {
+  background: var(--wh-canvas-bg);
+  color: var(--wh-canvas-text);
+}
+
+/* 全局卡片类（src/assets/main.css）：白底细边，无阴影 */
+html[data-style='hub'] .page-card {
+  border: 1px solid var(--wh-card-line);
+  border-radius: var(--wh-card-radius);
+  background: var(--wh-surface);
+  box-shadow: none;
+}
+
+html[data-style='hub'] .page-desc {
+  color: var(--wh-text-3);
+}
+
+/* 枢纽下才渲染的页标题，放在各页的页头里 */
+html[data-style='hub'] .ui-page-title {
+  margin: 0;
+  color: var(--wh-text-1);
+  font-family: var(--wh-font-display);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+}
+
+html[data-style='hub'] .ui-page-title + .page-desc {
+  margin-top: 6px;
+}
+
+/* 页面自己没有页头时（需求清单），标题单独占一行放在卡片上方 */
+html[data-style='hub'] .ui-page-head {
+  margin-bottom: 20px;
+}
+
+/* 输入类控件的边线与焦点环：墨色，不用强调色（强调色只留给主动作） */
+html[data-style='hub'] :is(.el-input, .el-textarea, .el-select, .el-date-editor, .el-input-number) {
+  --el-input-border-color: rgba(19, 32, 29, 0.36);
+  --el-input-hover-border-color: var(--wh-ctl-line-strong);
+  --el-input-focus-border-color: var(--wh-ctl-line-strong);
+  --el-input-border-radius: var(--wh-ctl-radius);
+}
+
+/* 下拉框的外框不走 el-input 的变量，Element Plus 给聚焦态写死了主色，这里直接改成墨色 */
+html[data-style='hub'] .el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--wh-ctl-line-strong) inset;
+}
+
+html[data-style='hub'] .el-button {
+  --el-button-outline-color: var(--wh-ctl-line-strong);
+  font-weight: 500;
+}
+
+/* 小标签改成胶囊形，和状态标签一致 */
+html[data-style='hub'] .el-tag {
+  border-radius: 999px;
+  font-weight: 500;
+}
+
+html[data-style='hub'] .el-button--primary {
+  --el-button-hover-bg-color: var(--wh-accent-hover);
+  --el-button-hover-border-color: var(--wh-accent-hover);
+  --el-button-active-bg-color: var(--wh-accent-active);
+  --el-button-active-border-color: var(--wh-accent-active);
+}
+
+/* 加载遮罩里的转圈用墨色；转圈下方的「加载中…」（各页通过 element-loading-text 传入）用次要文字色 */
+html[data-style='hub'] .el-loading-spinner .path {
+  stroke: var(--wh-ctl-line-strong);
+}
+
+html[data-style='hub'] .el-loading-text {
+  color: var(--wh-text-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* ---------- 两个页面共用的枢纽专有组件（模板里都只在枢纽下渲染） ---------- */
+
+/* 加载失败：说清发生了什么、能做什么，保留重试 */
+html[data-style='hub'] .ui-load-error {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 18px;
+  padding: 20px 24px;
+  border: 1px solid var(--wh-card-line);
+  border-radius: var(--wh-card-radius);
+  background: var(--wh-surface);
+}
+
+html[data-style='hub'] .ui-load-error__icon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1.5px solid var(--wh-danger);
+  border-radius: 50%;
+  color: var(--wh-danger);
+}
+
+html[data-style='hub'] .ui-load-error__icon svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.7;
+}
+
+html[data-style='hub'] .ui-load-error__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+html[data-style='hub'] .ui-load-error__title {
+  margin: 0;
+  color: var(--wh-text-1);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+html[data-style='hub'] .ui-load-error__text {
+  margin: 4px 0 0;
+  color: var(--wh-text-3);
+}
+
+html[data-style='hub'] .ui-load-error .el-button {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+/* 筛选没有结果：给出下一步 */
+html[data-style='hub'] .ui-noresult {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px dashed rgba(19, 32, 29, 0.24);
+  border-radius: var(--wh-ctl-radius);
+  color: var(--wh-text-3);
+}
+
+html[data-style='hub'] .ui-noresult .el-button {
+  margin-left: auto;
+}
+
+/* 系统开了「减少动效」：枢纽页面里的过渡和动画基本不动（与设计稿一致） */
+@media (prefers-reduced-motion: reduce) {
+  html[data-style='hub'] *,
+  html[data-style='hub'] *::before,
+  html[data-style='hub'] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

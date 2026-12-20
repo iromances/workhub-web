@@ -1,0 +1,177 @@
+/*
+ * 枢纽风格 · 浮层（REQ-447e8c6a）：站内信抽屉、对话框（个人信息、修改密码以及各页面自己的弹窗）、消息提示。
+ * 规则只挂在 <html data-style="hub"> 下，经典外观不受影响。
+ * 抽屉和对话框默认渲染在外壳里面，消息提示和下拉面板传送到 body 之下——两种位置的元素都是 <html> 的后代，规则都命中。
+ */
+
+/* ---------- 站内信抽屉 ---------- */
+html[data-style='hub'] .el-drawer {
+  border-left: 1px solid var(--wh-card-line);
+  background: var(--wh-surface);
+  box-shadow: -16px 0 40px rgba(19, 32, 29, 0.12), -2px 0 8px rgba(19, 32, 29, 0.06);
+}
+
+html[data-style='hub'] .el-drawer__header {
+  margin-bottom: 0;
+  padding: 18px 16px 14px 24px;
+  border-bottom: 1px solid var(--wh-grid-line);
+  color: var(--wh-text-1);
+}
+
+html[data-style='hub'] .el-drawer__title {
+  color: var(--wh-text-1);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+html[data-style='hub'] .el-drawer__body {
+  padding: 16px 24px 24px;
+}
+
+html[data-style='hub'] .el-drawer__close-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  color: var(--wh-text-3);
+}
+
+html[data-style='hub'] .el-drawer__close-btn:hover,
+html[data-style='hub'] .el-drawer__close-btn:focus-visible {
+  background: rgba(19, 32, 29, 0.06);
+}
+
+html[data-style='hub'] .el-drawer__close-btn:hover .el-drawer__close,
+html[data-style='hub'] .el-drawer__close-btn:focus-visible .el-drawer__close {
+  color: var(--wh-text-1);
+}
+
+/* 未读：不再整卡变色，标题前加一个红点 */
+html[data-style='hub'] .notification-item {
+  gap: 6px;
+  padding: 14px 16px;
+  border-color: var(--wh-card-line);
+  border-radius: 10px;
+  background: var(--wh-surface);
+  color: var(--wh-text-1);
+}
+
+html[data-style='hub'] .notification-item.is-unread {
+  border-color: var(--wh-card-line);
+  background: var(--wh-surface);
+}
+
+html[data-style='hub'] .notification-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--wh-text-1);
+  font-weight: 600;
+}
+
+html[data-style='hub'] .notification-item.is-unread .notification-title::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wh-danger);
+}
+
+html[data-style='hub'] .notification-meta {
+  color: var(--wh-text-4);
+}
+
+html[data-style='hub'] .notification-content {
+  color: var(--wh-text-2);
+  font-size: 14px;
+}
+
+/* ---------- 对话框 ---------- */
+html[data-style='hub'] .el-dialog {
+  padding: 20px 24px;
+  border: 1px solid var(--wh-card-line);
+  border-radius: var(--wh-card-radius);
+  box-shadow: var(--el-box-shadow);
+}
+
+html[data-style='hub'] .el-dialog__header {
+  padding-bottom: 12px;
+}
+
+html[data-style='hub'] .el-dialog__title {
+  color: var(--wh-text-1);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 24px;
+}
+
+html[data-style='hub'] .el-dialog__headerbtn {
+  top: 10px;
+  right: 10px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+html[data-style='hub'] .el-dialog__headerbtn:hover .el-dialog__close,
+html[data-style='hub'] .el-dialog__headerbtn:focus-visible .el-dialog__close {
+  color: var(--wh-text-1);
+}
+
+html[data-style='hub'] .el-dialog__headerbtn:hover,
+html[data-style='hub'] .el-dialog__headerbtn:focus-visible {
+  background: rgba(19, 32, 29, 0.06);
+}
+
+html[data-style='hub'] .el-dialog__footer {
+  padding-top: 12px;
+}
+
+/* 外壳里的两个弹窗（个人信息、修改密码）比经典宽 20px；宽度是 Element Plus 写在行内样式上的变量，这里直接改 width */
+html[data-style='hub'] .el-dialog.ui-shell-dialog {
+  width: 440px;
+}
+
+/* 个人信息里的头像占位 */
+html[data-style='hub'] .profile-avatar-placeholder {
+  border: 1px solid var(--wh-ctl-line);
+  background: transparent;
+  color: var(--wh-text-1);
+  font-weight: 600;
+}
+
+html[data-style='hub'] .profile-avatar-meta {
+  color: var(--wh-text-3);
+}
+
+/* 表单校验的就地提示（模板里只在枢纽下渲染），写在出错的字段下面 */
+html[data-style='hub'] .ui-field-error {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  color: var(--wh-danger);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+/* ---------- 消息提示：墨色文字，类型只留在图标上 ---------- */
+html[data-style='hub'] .el-message {
+  gap: 10px;
+  padding: 11px 12px 11px 16px;
+  border-color: var(--wh-card-line);
+  border-radius: 10px;
+  background-color: var(--wh-surface);
+  box-shadow: var(--el-box-shadow-light);
+  color: var(--wh-text-1);
+  font-weight: 500;
+}
+
+html[data-style='hub'] .el-message .el-message__content {
+  color: var(--wh-text-1);
+}
+
+html[data-style='hub'] .el-message .el-message__icon {
+  color: var(--el-message-text-color);
+}

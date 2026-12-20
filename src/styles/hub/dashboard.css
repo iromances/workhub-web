@@ -1,0 +1,286 @@
+/*
+ * 枢纽风格 · 工作台（REQ-447e8c6a）。对应 src/views/dashboard/DashboardView.vue，
+ * 规则限定在页面的根节点 .dashboard-page 之内，不影响别的页面。
+ */
+/* 页头 */
+html[data-style='hub'] .dashboard-page .page-header {
+  margin-bottom: 24px;
+}
+
+html[data-style='hub'] .dashboard-page .ui-page-title + .page-desc {
+  margin-top: 6px;
+}
+
+/* 卡片标题 */
+html[data-style='hub'] .dashboard-page .content-card h3 {
+  color: var(--wh-text-1);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+html[data-style='hub'] .dashboard-page .section-header span {
+  color: var(--wh-text-3);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* ---------- 指标卡：白卡加细线，阶段色只留在左上角的节点和底部的比例线上 ---------- */
+/* 首次加载时还没有卡片，留出高度让转圈和「加载中…」居中 */
+html[data-style='hub'] .dashboard-page .metric-card-row--first-load {
+  min-height: 220px;
+}
+
+html[data-style='hub'] .dashboard-page .metric-card {
+  padding: 18px 20px 16px;
+  border-color: var(--wh-card-line);
+  background: var(--wh-surface);
+  box-shadow: none;
+}
+
+html[data-style='hub'] .dashboard-page .metric-card--idle {
+  --metric-tone: var(--wh-tone-idle);
+}
+
+html[data-style='hub'] .dashboard-page .metric-card--developing {
+  --metric-tone: var(--wh-tone-developing);
+}
+
+html[data-style='hub'] .dashboard-page .metric-card--testing {
+  --metric-tone: var(--wh-tone-testing);
+}
+
+html[data-style='hub'] .dashboard-page .metric-card--release {
+  --metric-tone: var(--wh-tone-release);
+}
+
+html[data-style='hub'] .dashboard-page .metric-card--paused {
+  --metric-tone: var(--wh-tone-paused);
+}
+
+html[data-style='hub'] .dashboard-page .metric-card::after {
+  content: none;
+}
+
+html[data-style='hub'] .dashboard-page .metric-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--wh-text-3);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+}
+
+html[data-style='hub'] .dashboard-page .metric-label::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--metric-tone, var(--wh-text-4));
+  border-radius: 50%;
+  background: var(--wh-surface);
+}
+
+html[data-style='hub'] .dashboard-page .metric-value {
+  margin-top: 8px;
+  color: var(--wh-text-1);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+html[data-style='hub'] .dashboard-page .metric-note {
+  margin-top: 8px;
+  color: var(--wh-text-3);
+  font-size: 12px;
+}
+
+html[data-style='hub'] .dashboard-page .metric-statuses {
+  margin-top: 6px;
+  color: var(--wh-text-4);
+  font-size: 12px;
+}
+
+/* 比例线：模板里只在枢纽下渲染 */
+html[data-style='hub'] .dashboard-page .metric-bar {
+  height: 2px;
+  margin-top: 14px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--wh-grid-line);
+}
+
+html[data-style='hub'] .dashboard-page .metric-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--metric-tone, var(--wh-text-4));
+}
+
+/* ---------- 分段单选：选中态用墨色，强调色只给主动作 ---------- */
+html[data-style='hub'] .dashboard-page .stats-filter.el-radio-group {
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--wh-ctl-line);
+  border-radius: var(--wh-ctl-radius);
+}
+
+html[data-style='hub'] .dashboard-page .stats-filter .el-radio-button__inner {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wh-text-3);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 22px;
+  box-shadow: none;
+}
+
+html[data-style='hub'] .dashboard-page .stats-filter .el-radio-button:first-child .el-radio-button__inner,
+html[data-style='hub'] .dashboard-page .stats-filter .el-radio-button:last-child .el-radio-button__inner {
+  border-left: 0;
+  border-radius: 6px;
+}
+
+html[data-style='hub'] .dashboard-page .stats-filter .el-radio-button__inner:hover {
+  color: var(--wh-text-1);
+}
+
+html[data-style='hub'] .dashboard-page .stats-filter .el-radio-button__original-radio:checked + .el-radio-button__inner {
+  border-color: transparent;
+  background: var(--wh-text-1);
+  color: var(--wh-canvas-bg);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+html[data-style='hub'] .dashboard-page .stats-filter .el-radio-button__original-radio:focus-visible + .el-radio-button__inner {
+  outline: 2px solid var(--wh-ctl-line-strong);
+  outline-offset: 1px;
+}
+
+/* ---------- 统计表：表头灰字、行间细线，去掉竖线与斑马纹 ---------- */
+html[data-style='hub'] .dashboard-page .el-table {
+  --el-table-border-color: var(--wh-grid-line);
+  --el-table-header-bg-color: var(--wh-canvas-bg);
+  --el-table-header-text-color: var(--wh-th-text);
+  --el-table-row-hover-bg-color: var(--wh-row-hover);
+  --el-table-text-color: var(--wh-text-2);
+}
+
+html[data-style='hub'] .dashboard-page .el-table th.el-table__cell {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+html[data-style='hub'] .dashboard-page .el-table--border {
+  border-radius: var(--wh-ctl-radius);
+}
+
+html[data-style='hub'] .dashboard-page .el-table--border .el-table__cell {
+  border-right: 0;
+}
+
+html[data-style='hub'] .dashboard-page .el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
+  background: transparent;
+}
+
+/* ---------- 时间线：节点跟着阶段变色，标签一律空心描边 ---------- */
+html[data-style='hub'] .dashboard-page .el-timeline-item__tail {
+  left: 5px;
+  border-left: 1px solid var(--wh-grid-line);
+}
+
+html[data-style='hub'] .dashboard-page .el-timeline-item__node {
+  top: 4px;
+  left: 0;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--metric-tone, var(--wh-grid-line));
+  background: var(--wh-surface);
+}
+
+html[data-style='hub'] .dashboard-page .el-timeline-item.ui-stage--idle {
+  --metric-tone: var(--wh-tone-idle);
+}
+
+html[data-style='hub'] .dashboard-page .el-timeline-item.ui-stage--developing {
+  --metric-tone: var(--wh-tone-developing);
+}
+
+html[data-style='hub'] .dashboard-page .el-timeline-item.ui-stage--testing {
+  --metric-tone: var(--wh-tone-testing);
+}
+
+html[data-style='hub'] .dashboard-page .el-timeline-item.ui-stage--release {
+  --metric-tone: var(--wh-tone-release);
+}
+
+html[data-style='hub'] .dashboard-page .el-timeline-item.ui-stage--paused {
+  --metric-tone: var(--wh-tone-paused);
+}
+
+html[data-style='hub'] .dashboard-page .el-timeline-item__timestamp {
+  color: var(--wh-text-4);
+  font-size: 12px;
+}
+
+html[data-style='hub'] .dashboard-page .demand-title {
+  color: var(--wh-text-1);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+html[data-style='hub'] .dashboard-page .stage-tag {
+  min-height: 24px;
+  padding: 0 9px;
+  border-color: var(--metric-tone, var(--wh-text-4));
+  background: transparent;
+  color: var(--metric-tone, var(--wh-text-4));
+  font-weight: 500;
+}
+
+html[data-style='hub'] .dashboard-page .stage-tag--idle {
+  --metric-tone: var(--wh-tone-idle);
+}
+
+html[data-style='hub'] .dashboard-page .stage-tag--developing {
+  --metric-tone: var(--wh-tone-developing);
+}
+
+html[data-style='hub'] .dashboard-page .stage-tag--testing {
+  --metric-tone: var(--wh-tone-testing);
+}
+
+html[data-style='hub'] .dashboard-page .stage-tag--release {
+  --metric-tone: var(--wh-tone-release);
+}
+
+html[data-style='hub'] .dashboard-page .stage-tag--paused {
+  --metric-tone: var(--wh-tone-paused);
+}
+
+html[data-style='hub'] .dashboard-page .stage-tag--status {
+  --metric-tone: var(--wh-text-3);
+}
+
+html[data-style='hub'] .dashboard-page .demand-meta {
+  margin-top: 8px;
+  color: var(--wh-text-3);
+  font-size: 14px;
+}
+
+html[data-style='hub'] .dashboard-page .demand-note {
+  margin-top: 8px;
+  color: var(--wh-text-2);
+}
+
+/* 空态 */
+html[data-style='hub'] .dashboard-page .el-empty__description p {
+  color: var(--wh-text-3);
+}

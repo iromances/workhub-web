@@ -1,0 +1,443 @@
+/*
+ * 枢纽风格 · 外壳（REQ-447e8c6a）：侧边栏、顶栏、页签、切换控件、铃铛、用户按钮，以及传送到 body 下的用户下拉菜单。
+ * 对应 src/layouts/AppLayout.vue。经典外观是该组件 scoped 样式块里的规则，这里一条不改，只在 <html data-style="hub"> 下覆盖。
+ * 同一条选择器加上 html[data-style='hub'] 前缀后，特指度比 scoped 规则高一级，不需要 !important。
+ */
+
+/* ---------- 侧边栏：登录页那块舞台，菜单画成枢纽图 ---------- */
+html[data-style='hub'] .layout-aside {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--wh-stage-line);
+  background: var(--wh-stage);
+  color: var(--wh-stage-text);
+}
+
+html[data-style='hub'] .brand-box {
+  gap: 12px;
+  margin-bottom: 2px;
+  padding: 20px 20px 16px 24px;
+  border-bottom: 1px solid var(--wh-stage-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--wh-stage-fg);
+}
+
+html[data-style='hub'] .brand-badge {
+  display: none;
+}
+
+html[data-style='hub'] .brand-mark {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  overflow: visible;
+}
+
+html[data-style='hub'] .brand-mark circle {
+  fill: none;
+  stroke: var(--wh-stage-fg);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.55;
+}
+
+html[data-style='hub'] .brand-mark__core {
+  fill: var(--wh-accent-bright);
+  stroke: none;
+  opacity: 1;
+}
+
+html[data-style='hub'] .brand-title {
+  color: var(--wh-stage-fg);
+  font-family: var(--wh-font-display);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+html[data-style='hub'] .brand-subtitle {
+  margin-top: 2px;
+  color: var(--wh-stage-muted);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+
+/* 菜单自己滚动，品牌区留在顶部；背景里画那条竖向主干（跟着内容滚动） */
+html[data-style='hub'] .menu-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px 32px 24px;
+  border-right: none;
+  background-color: transparent;
+  background-image: linear-gradient(var(--wh-stage-line), var(--wh-stage-line));
+  background-size: 1px 100%;
+  background-position: 27px 0;
+  background-repeat: no-repeat;
+  background-attachment: local;
+  color: var(--wh-stage-text);
+  scrollbar-width: thin;
+  scrollbar-color: var(--wh-stage-line) transparent;
+}
+
+html[data-style='hub'] .menu-panel .el-sub-menu .el-menu {
+  background: transparent;
+}
+
+html[data-style='hub'] .menu-panel .el-menu-item,
+html[data-style='hub'] .menu-panel .el-sub-menu__title {
+  position: relative;
+  height: 34px;
+  margin: 0;
+  padding: 0 10px 0 44px;
+  border-radius: 0 8px 8px 0;
+  background: transparent;
+  color: var(--wh-stage-text);
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  line-height: 34px;
+}
+
+/* Element Plus 把左内边距写成按层级递增的 calc()，那条规则的特指度比上面高；
+   经典的 scoped 规则盖它也是用的 !important（AppLayout.vue 里的子菜单项），这里同样处理 */
+html[data-style='hub'] .menu-panel :is(.el-menu-item, .el-sub-menu__title) {
+  padding-left: 44px !important;
+}
+
+html[data-style='hub'] .menu-panel .el-sub-menu .el-menu-item {
+  height: 34px;
+  margin-left: 0;
+}
+
+html[data-style='hub'] .menu-panel .el-menu-item:hover,
+html[data-style='hub'] .menu-panel .el-sub-menu__title:hover,
+html[data-style='hub'] .menu-panel .el-menu-item:focus {
+  background: rgba(237, 243, 241, 0.05);
+  color: var(--wh-stage-fg);
+}
+
+html[data-style='hub'] .menu-panel .el-menu-item.is-active {
+  background: transparent;
+  color: var(--wh-stage-fg);
+  font-weight: 600;
+}
+
+/* 目录：小一号的分组标题，节点大一号 */
+html[data-style='hub'] .menu-panel .el-sub-menu__title {
+  height: 36px;
+  margin-top: 10px;
+  color: var(--wh-stage-muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  line-height: 36px;
+}
+
+html[data-style='hub'] .menu-panel .el-sub-menu__title:hover {
+  color: var(--wh-stage-fg);
+}
+
+/* 节点：目录是空心大节点，页面是小节点 */
+html[data-style='hub'] .menu-panel .el-menu-item::before,
+html[data-style='hub'] .menu-panel .el-sub-menu__title::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 22px;
+  width: 9px;
+  height: 9px;
+  margin-top: -5.5px;
+  border: 1px solid var(--wh-stage-line);
+  border-radius: 50%;
+  background: var(--wh-stage);
+  transition:
+    border-color var(--wh-dur) var(--wh-ease),
+    background-color var(--wh-dur) var(--wh-ease);
+}
+
+html[data-style='hub'] .menu-panel .el-sub-menu__title::before {
+  left: 21px;
+  width: 11px;
+  height: 11px;
+  margin-top: -6.5px;
+  border-color: rgba(237, 243, 241, 0.6);
+}
+
+/* 页面节点连到主干的那一小段线 */
+html[data-style='hub'] .menu-panel .el-menu-item::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 33px;
+  width: 7px;
+  height: 1px;
+  background: var(--wh-stage-line);
+  transition: background-color var(--wh-dur) var(--wh-ease);
+}
+
+html[data-style='hub'] .menu-panel .el-menu-item:hover::before {
+  border-color: var(--wh-stage-fg);
+}
+
+/* 当前页：节点填成青色，那段连线亮起 */
+html[data-style='hub'] .menu-panel .el-menu-item.is-active::before {
+  border-color: var(--wh-accent-bright);
+  background: var(--wh-accent-bright);
+}
+
+html[data-style='hub'] .menu-panel .el-menu-item.is-active::after {
+  background: var(--wh-accent-bright);
+}
+
+html[data-style='hub'] .menu-panel .el-sub-menu__icon-arrow {
+  right: 12px;
+  margin-top: -6px;
+  color: inherit;
+  opacity: 0.6;
+}
+
+html[data-style='hub'] .menu-panel .el-menu-item:focus-visible,
+html[data-style='hub'] .menu-panel .el-sub-menu__title:focus-visible {
+  outline: 2px solid var(--wh-stage-fg);
+  outline-offset: -2px;
+}
+
+/* ---------- 顶栏与页签 ---------- */
+html[data-style='hub'] .layout-header {
+  align-items: stretch;
+  padding-right: 24px;
+  border-bottom: 1px solid var(--wh-grid-line);
+  background: var(--wh-canvas-bg);
+  backdrop-filter: none;
+}
+
+html[data-style='hub'] .layout-header .header-actions {
+  align-self: center;
+}
+
+/* 下划线式页签：贴着顶栏的底线 */
+html[data-style='hub'] .layout-header .navigation-tabs {
+  gap: 4px;
+  margin-bottom: -1px;
+  scrollbar-width: none;
+}
+
+html[data-style='hub'] .layout-header .navigation-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-style='hub'] .layout-header .navigation-tab {
+  gap: 2px;
+  height: auto;
+  max-width: none;
+  padding: 0 4px 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--wh-text-3);
+  font-size: 14px;
+  letter-spacing: 0.02em;
+}
+
+html[data-style='hub'] .layout-header .navigation-tab:hover {
+  border-color: transparent;
+  background: none;
+  color: var(--wh-text-1);
+}
+
+html[data-style='hub'] .layout-header .navigation-tab.is-active {
+  border-color: var(--wh-text-1);
+  background: none;
+  color: var(--wh-text-1);
+  font-weight: 600;
+}
+
+html[data-style='hub'] .layout-header .navigation-tab-label {
+  padding: 4px 0;
+  font-size: 14px;
+  font-weight: inherit;
+  letter-spacing: inherit;
+}
+
+/* 关闭键常驻显示，和经典一致：不留给用户一个看不见却点得到的区域 */
+html[data-style='hub'] .layout-header .navigation-tab-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--wh-text-3);
+  font-size: 16px;
+  font-weight: 500;
+  transition:
+    background-color var(--wh-dur) var(--wh-ease),
+    color var(--wh-dur) var(--wh-ease);
+}
+
+html[data-style='hub'] .layout-header .navigation-tab-close:hover {
+  background: rgba(19, 32, 29, 0.08);
+  color: var(--wh-text-1);
+}
+
+html[data-style='hub'] .layout-header .navigation-tab-label:focus-visible,
+html[data-style='hub'] .layout-header .navigation-tab-close:focus-visible {
+  outline: 2px solid var(--wh-ctl-line-strong);
+  outline-offset: 2px;
+}
+
+/* ---------- 风格切换：枢纽下的配色（基础样式在 AppLayout.vue 里，两种皮肤共用） ---------- */
+html[data-style='hub'] .layout-header .ui-style-switch {
+  --ui-style-switch-bg: transparent;
+  --ui-style-switch-line: rgba(19, 32, 29, 0.2);
+  --ui-style-switch-text: var(--wh-text-3);
+  --ui-style-switch-hover-text: var(--wh-text-1);
+  --ui-style-switch-on-bg: var(--wh-text-1);
+  --ui-style-switch-on-text: var(--wh-canvas-bg);
+}
+
+html[data-style='hub'] .layout-header .ui-style-switch__opt[aria-pressed='true'] {
+  font-weight: 600;
+}
+
+html[data-style='hub'] .layout-header .ui-style-switch__opt:focus-visible {
+  outline-color: var(--wh-ctl-line-strong);
+}
+
+/* ---------- 铃铛与未读数 ---------- */
+html[data-style='hub'] .layout-header .notification-button.el-button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--wh-canvas-text);
+}
+
+html[data-style='hub'] .layout-header .notification-button.el-button:hover,
+html[data-style='hub'] .layout-header .notification-button.el-button:focus {
+  border: 0;
+  background: rgba(19, 32, 29, 0.06);
+  color: var(--wh-canvas-text);
+}
+
+/* 枢纽用线框铃铛（模板里只在枢纽下渲染），经典的实心图标藏起来 */
+html[data-style='hub'] .layout-header .notification-button .el-icon {
+  display: none;
+}
+
+html[data-style='hub'] .layout-header .notification-button .bell-line {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+html[data-style='hub'] .layout-header .el-badge__content {
+  right: 4px;
+  height: 16px;
+  min-width: 16px;
+  padding: 0 4px;
+  border: 2px solid var(--wh-canvas-bg);
+  border-radius: 8px;
+  background-color: var(--wh-danger);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 12px;
+  transform: translate(50%, -50%);
+}
+
+/* ---------- 用户按钮与下拉菜单 ---------- */
+html[data-style='hub'] .layout-header .user-menu-trigger {
+  gap: 8px;
+  height: 36px;
+  max-width: 240px;
+  padding: 0 12px 0 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--wh-canvas-text);
+  font-weight: 500;
+}
+
+html[data-style='hub'] .layout-header .user-menu-trigger:hover,
+html[data-style='hub'] .layout-header .user-menu-trigger:focus-visible {
+  border: 0;
+  background: rgba(19, 32, 29, 0.06);
+}
+
+html[data-style='hub'] .layout-header .user-menu-trigger:focus-visible {
+  outline: 2px solid var(--wh-ctl-line-strong);
+  outline-offset: 2px;
+}
+
+/* 没有头像图片时用首字头像（模板里只在枢纽下渲染） */
+html[data-style='hub'] .layout-header .user-menu-initials {
+  display: grid;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid var(--wh-ctl-line);
+  border-radius: 50%;
+  color: var(--wh-canvas-text);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+html[data-style='hub'] .layout-header .user-menu-avatar {
+  width: 28px;
+  height: 28px;
+  box-shadow: 0 0 0 1px var(--wh-ctl-line);
+}
+
+html[data-style='hub'] .layout-header .user-menu-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* 用户下拉菜单传送到 body 之下，不在外壳里，所以直接按 Element Plus 的类名覆盖 */
+html[data-style='hub'] .el-dropdown__popper.el-popper {
+  padding: 6px;
+  border: 1px solid rgba(19, 32, 29, 0.14);
+  border-radius: 10px;
+  box-shadow: 0 16px 40px rgba(19, 32, 29, 0.12), 0 2px 8px rgba(19, 32, 29, 0.06);
+}
+
+html[data-style='hub'] .el-dropdown__popper .el-popper__arrow::before {
+  border-color: rgba(19, 32, 29, 0.14) !important;
+}
+
+html[data-style='hub'] .el-dropdown-menu__item {
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 6px;
+  color: var(--wh-text-1);
+  font-weight: 500;
+  line-height: 34px;
+}
+
+html[data-style='hub'] .el-dropdown-menu__item:not(.is-disabled):hover,
+html[data-style='hub'] .el-dropdown-menu__item:not(.is-disabled):focus {
+  background: rgba(19, 32, 29, 0.06);
+  color: var(--wh-text-1);
+}
+
+html[data-style='hub'] .el-dropdown-menu__item--divided {
+  margin: 6px 0;
+}
+
+html[data-style='hub'] .el-dropdown-menu__item--divided::before {
+  border-top-color: rgba(19, 32, 29, 0.1);
+}

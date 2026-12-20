@@ -1,0 +1,189 @@
+/*
+ * 枢纽风格 · 需求清单（REQ-447e8c6a）。对应 src/views/intake/IntakeListView.vue 的列表部分：筛选表单、表格、分页。
+ * 规则限定在页面根节点的 .intake-list-page 之内；页面里的详情抽屉和各弹窗不在本需求的版面范围内，
+ * 只跟随 Element Plus 的基础皮肤。
+ */
+
+/* ---------- 筛选区 ---------- */
+html[data-style='hub'] .intake-list-page .filter-form .el-form-item {
+  margin: 0 24px 16px 0;
+}
+
+html[data-style='hub'] .intake-list-page .filter-form .el-form-item__label {
+  color: var(--wh-text-3);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 32px;
+}
+
+/* ---------- 表格：表头灰字、行间细线 ---------- */
+html[data-style='hub'] .intake-list-page .intake-table {
+  --el-table-border-color: var(--wh-grid-line);
+  --el-table-header-bg-color: var(--wh-surface);
+  --el-table-header-text-color: var(--wh-th-text);
+  --el-table-row-hover-bg-color: var(--wh-row-hover);
+  --el-table-text-color: var(--wh-text-2);
+}
+
+html[data-style='hub'] .intake-list-page .intake-table th.el-table__cell {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+html[data-style='hub'] .intake-list-page .intake-table .el-table__inner-wrapper::before {
+  background-color: var(--wh-grid-line);
+}
+
+html[data-style='hub'] .intake-list-page .intake-table .el-table__empty-text {
+  color: var(--wh-text-3);
+}
+
+html[data-style='hub'] .intake-list-page .intake-table .el-table-fixed-column--right.is-first-column::before {
+  box-shadow: -8px 0 10px -6px rgba(19, 32, 29, 0.1);
+}
+
+/* 需求列 */
+html[data-style='hub'] .intake-list-page .requirement-cell-title {
+  color: var(--wh-text-2);
+}
+
+html[data-style='hub'] .intake-list-page .requirement-cell-meta {
+  color: var(--wh-text-3);
+}
+
+/* 复制图标是文字动作，用墨色；强调色只留给「详情」 */
+html[data-style='hub'] .intake-list-page .requirement-copy-button {
+  --el-button-text-color: var(--wh-text-3);
+  --el-button-hover-link-text-color: var(--wh-text-1);
+  color: var(--wh-text-3);
+}
+
+html[data-style='hub'] .intake-list-page .table-action-buttons .el-dropdown .el-button.is-link {
+  --el-button-text-color: var(--wh-text-1);
+  --el-button-hover-link-text-color: var(--wh-text-1);
+}
+
+html[data-style='hub'] .intake-list-page .date-effort-cell small {
+  color: var(--wh-text-3);
+}
+
+/* 未完成待办：空心描边 */
+html[data-style='hub'] .intake-list-page .active-todo-badge {
+  min-width: 0;
+  border-color: var(--wh-todo-text);
+  background: transparent;
+  color: var(--wh-todo-text);
+  font-weight: 500;
+}
+
+/* 有未完成待办的需求行：整行淡琥珀色，最左一道细竖线。
+   固定在右侧的操作列要用不透明的底色，否则横向滚动时会透出底下的内容 */
+html[data-style='hub'] .intake-list-page .intake-table .el-table__body tr.intake-table-row--active-todo > td.el-table__cell {
+  background: var(--wh-todo-bg);
+}
+
+html[data-style='hub'] .intake-list-page .intake-table .el-table__body tr.intake-table-row--active-todo > td.el-table__cell:first-child {
+  box-shadow: inset 2px 0 0 var(--wh-todo-text);
+}
+
+html[data-style='hub'] .intake-list-page .intake-table .el-table__body tr.intake-table-row--active-todo:hover > td.el-table__cell {
+  background: rgba(245, 158, 11, 0.14);
+}
+
+html[data-style='hub'] .intake-list-page .intake-table .el-table__body tr.intake-table-row--active-todo > td.el-table-fixed-column--right {
+  background: #fdf7ec;
+}
+
+html[data-style='hub'] .intake-list-page .intake-table .el-table__body tr.intake-table-row--active-todo:hover > td.el-table-fixed-column--right {
+  background: #fbeedb;
+}
+
+/* 识别状态：第一列的小圆点改成空心，颜色按识别状态 */
+html[data-style='hub'] .intake-list-page .enrichment-dot {
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--wh-text-4);
+  background: transparent;
+}
+
+html[data-style='hub'] .intake-list-page .enrichment-dot::after {
+  content: none;
+}
+
+html[data-style='hub'] .intake-list-page .enrichment-dot--idle {
+  border-color: var(--wh-text-4);
+}
+
+html[data-style='hub'] .intake-list-page .enrichment-dot--pending {
+  border-color: var(--wh-tone-developing);
+}
+
+html[data-style='hub'] .intake-list-page .enrichment-dot--running {
+  border-color: #b7791f;
+}
+
+html[data-style='hub'] .intake-list-page .enrichment-dot--success {
+  border-color: var(--wh-tone-testing);
+}
+
+html[data-style='hub'] .intake-list-page .enrichment-dot--failed {
+  border-color: var(--wh-danger);
+}
+
+html[data-style='hub'] .intake-list-page .enrichment-dot--unverified {
+  border-color: var(--wh-todo-text);
+}
+
+/* 需求状态：文字颜色不变，改成空心描边 */
+html[data-style='hub'] .intake-list-page .demand-status-chip {
+  min-height: 24px;
+  padding: 0 9px;
+  border-color: currentColor;
+  background: transparent;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+/* ---------- 分页：当前页用墨色块 ---------- */
+html[data-style='hub'] .intake-list-page .el-pagination.is-background .btn-prev,
+html[data-style='hub'] .intake-list-page .el-pagination.is-background .btn-next,
+html[data-style='hub'] .intake-list-page .el-pagination.is-background .el-pager li {
+  border-radius: var(--wh-ctl-radius);
+  background-color: transparent;
+  color: var(--wh-text-1);
+  font-weight: 500;
+  min-width: 32px;
+}
+
+html[data-style='hub'] .intake-list-page .el-pagination.is-background .btn-prev:hover:not(:disabled),
+html[data-style='hub'] .intake-list-page .el-pagination.is-background .btn-next:hover:not(:disabled),
+html[data-style='hub'] .intake-list-page .el-pagination.is-background .el-pager li:hover {
+  color: var(--wh-text-1);
+}
+
+html[data-style='hub'] .intake-list-page .el-pagination.is-background .btn-prev:not(:disabled):hover,
+html[data-style='hub'] .intake-list-page .el-pagination.is-background .btn-next:not(:disabled):hover,
+html[data-style='hub'] .intake-list-page .el-pagination.is-background .el-pager li:not(.is-active):hover {
+  background-color: rgba(19, 32, 29, 0.06);
+}
+
+html[data-style='hub'] .intake-list-page .el-pagination.is-background .el-pager li.is-active {
+  background-color: var(--wh-text-1);
+  color: var(--wh-canvas-bg);
+  font-weight: 600;
+}
+
+html[data-style='hub'] .intake-list-page .el-pagination.is-background .btn-prev:disabled,
+html[data-style='hub'] .intake-list-page .el-pagination.is-background .btn-next:disabled {
+  color: var(--wh-text-4);
+}
+
+/* 分页的键盘焦点环和页面里其它控件一致：2px 墨色 */
+html[data-style='hub'] .intake-list-page .el-pagination .btn-prev:focus-visible,
+html[data-style='hub'] .intake-list-page .el-pagination .btn-next:focus-visible,
+html[data-style='hub'] .intake-list-page .el-pager li:focus-visible {
+  outline: 2px solid var(--wh-ctl-line-strong);
+  outline-offset: 1px;
+}

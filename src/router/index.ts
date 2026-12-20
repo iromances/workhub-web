@@ -34,6 +34,8 @@ const router = createRouter({
       path: '/',
       component: () => import('@/layouts/AppLayout.vue'),
       redirect: '/dashboard',
+      // 登录后的页面都挂在这条布局路由下；界面风格（src/uiStyle.ts）据此决定给不给 <html> 带上风格属性
+      meta: { shell: true },
       children: [
         {
           path: 'dashboard',
