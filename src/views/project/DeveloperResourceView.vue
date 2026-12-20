@@ -114,11 +114,6 @@ onMounted(loadDevelopers)
 
 <template>
   <div class="page-card table-card">
-    <div class="page-header">
-      <div>
-        <p class="page-desc">维护任务评估负责人下拉框的独立人员资源，不和项目或业务线绑定。</p>
-      </div>
-    </div>
 
     <el-form inline class="filter-form" @submit.prevent="loadDevelopers">
       <el-form-item label="关键字">

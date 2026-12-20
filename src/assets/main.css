@@ -45,8 +45,7 @@ body,
   margin-bottom: 20px;
 }
 
-.page-desc {
-  margin: 8px 0 0;
-  color: #475569;
-  font-size: 14px;
+/* 页头只有操作按钮、没有标题或说明时，按钮靠右 */
+.page-header-end {
+  justify-content: flex-end;
 }

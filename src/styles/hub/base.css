@@ -131,10 +131,6 @@ html[data-style='hub'] .page-card {
   box-shadow: none;
 }
 
-html[data-style='hub'] .page-desc {
-  color: var(--wh-text-3);
-}
-
 /* 枢纽下才渲染的页标题，放在各页的页头里 */
 html[data-style='hub'] .ui-page-title {
   margin: 0;
@@ -144,10 +140,6 @@ html[data-style='hub'] .ui-page-title {
   font-weight: 600;
   letter-spacing: 0.02em;
   line-height: 1.3;
-}
-
-html[data-style='hub'] .ui-page-title + .page-desc {
-  margin-top: 6px;
 }
 
 /* 页面自己没有页头时（需求清单），标题单独占一行放在卡片上方 */

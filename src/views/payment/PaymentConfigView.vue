@@ -1257,11 +1257,6 @@ onActivated(async () => {
 
 <template>
   <div class="page-card table-card">
-    <div class="page-header">
-      <div>
-        <p class="page-desc">统一管理支付渠道、商户账号、商户参数以及项目用途绑定。</p>
-      </div>
-    </div>
 
     <el-tabs v-model="activeTab">
       <el-tab-pane label="支付渠道" name="channels">

@@ -386,11 +386,8 @@ onMounted(async () => {
 
 <template>
   <div class="page-card table-card">
-    <div class="page-header">
-      <div>
-        <p class="page-desc">需求、缺陷、运维、任务统一在一个模型中流转。</p>
-      </div>
-      <el-button v-if="canCreate" type="primary" @click="openCreate">新建工作项</el-button>
+    <div v-if="canCreate" class="page-header page-header-end">
+      <el-button type="primary" @click="openCreate">新建工作项</el-button>
     </div>
 
     <el-form inline @submit.prevent="loadWorkItems">

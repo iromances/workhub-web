@@ -128,11 +128,6 @@ onMounted(() => {
 
 <template>
   <div class="page-card table-card">
-    <div class="page-header">
-      <div>
-        <p class="page-desc">管理系统参数。密码、Token、API Key 等敏感值仅脱敏展示。</p>
-      </div>
-    </div>
 
     <el-alert
       type="info"

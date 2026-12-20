@@ -606,12 +606,9 @@ onMounted(async () => {
 
 <template>
   <div v-if="currentSection === 'projects'" class="page-card table-card">
-    <div class="page-header">
-      <div>
-        <p class="page-desc">所有工作项必须归属项目，运维事项也不例外。</p>
-      </div>
+    <div v-if="canCreateProject" class="page-header page-header-end">
       <div class="header-actions">
-        <el-button v-if="canCreateProject" type="primary" @click="openCreateDialog">新增项目</el-button>
+        <el-button type="primary" @click="openCreateDialog">新增项目</el-button>
       </div>
     </div>
 
@@ -778,11 +775,8 @@ onMounted(async () => {
   </div>
 
   <div v-if="currentSection === 'systems'" class="page-card table-card project-group-card">
-    <div class="section-header">
-      <div>
-        <p class="section-desc">所有业务线的研发任务都可以选择启用中的中台系统。</p>
-      </div>
-      <el-button v-if="canCreateSystem" @click="openMiddleSystemDialog">新增中台系统</el-button>
+    <div v-if="canCreateSystem" class="section-header section-header-end">
+      <el-button @click="openMiddleSystemDialog">新增中台系统</el-button>
     </div>
     <el-table :data="middlePlatformSystems">
       <el-table-column prop="systemName" label="系统名称" min-width="180" />
@@ -1066,10 +1060,7 @@ onMounted(async () => {
   font-size: 20px;
 }
 
-.section-desc {
-  margin: 6px 0 0;
-  color: var(--el-text-color-secondary);
-}
+.section-header-end { justify-content: flex-end; }
 
 .project-group-option {
   display: grid;
