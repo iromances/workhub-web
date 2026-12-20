@@ -272,8 +272,8 @@ export function validateSignalConfigForm(form: SignalConfigPayload, options: { b
 // ---- 信号源 ----
 
 export const SOURCE_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,31}$/
-/** 平台已有采集器的来源，不能删除，只能停用。 */
-export const BUILT_IN_SOURCES = ['ELK', 'XXL_JOB']
+/** 平台已有采集器的来源，不能删除，只能停用。ELK_SLOW_SQL 是系统预警归入「慢 SQL」的日志，默认停用：慢 SQL 只留在系统预警，不参与巡检（REQ-8537152e v1.9）。 */
+export const BUILT_IN_SOURCES = ['ELK', 'ELK_SLOW_SQL', 'XXL_JOB']
 
 export function emptySourceForm(): SignalSourcePayload {
   return { sourceName: '', signalType: 'LOG', collectMode: 'SCHEDULED', defaultIntervalSeconds: 60, enabled: true, description: '' }
