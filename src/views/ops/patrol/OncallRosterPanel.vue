@@ -184,12 +184,6 @@ onMounted(async () => {
 
 <template>
   <div class="roster-panel">
-    <p class="panel-desc">
-      数字员工巡检发现 P0、P1 问题时，第一时间通报给该业务线在该环境下的主值班；工单响应超时后升级给备值班与业务负责人。
-      没有配置具体环境的，按「全部环境」处理；主值班都没配置时，通报给业务线全体成员。
-      业务线选「全部业务线」的记录对所有业务线生效：某个角色这条业务线自己配了就用它的，没配的用全部业务线的。
-    </p>
-
     <el-form inline class="filter-form" @submit.prevent="load">
       <el-form-item label="业务线">
         <el-select v-model="filterLine" placeholder="不限业务线" clearable filterable class="line-select" @change="load">
@@ -278,7 +272,6 @@ onMounted(async () => {
 
 <style scoped>
 .roster-panel { display: flex; flex-direction: column; gap: 12px; }
-.panel-desc { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.7; }
 .filter-form { margin-bottom: 0; }
 .line-select { width: 260px; }
 .option-hint { float: right; color: var(--el-text-color-secondary); font-size: 12px; }
