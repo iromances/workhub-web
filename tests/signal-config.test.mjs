@@ -93,6 +93,16 @@ test('信号配置表单：范围、重复、员工、硬信号类型与参数�
   assert.equal(config.normalizeTypeList(' xxl_job，Mq xxl_job '), 'XXL_JOB,MQ')
 })
 
+test('信号配置：编辑时业务线与环境都没改就不要求业务线仍启用；改了范围才校验，与后端一致', () => {
+  const row = { id: 5, businessLineCode: 'BL000099', environmentCode: 'PROD' }
+  const options = { businessLineCodes: ['BL000012'], configs: [row], editingId: 5, agentIds: ['agent-1'] }
+  const form = { ...config.emptySignalConfigForm('BL000099', 'PROD') }
+  assert.equal(config.validateSignalConfigForm({ ...form, spikeThreshold: 1 }, options), '', '范围没改：参数照常能改')
+  assert.equal(config.validateSignalConfigForm({ ...form, environmentCode: 'TEST' }, options), '该业务线不存在或未启用', '改了环境就要校验业务线：停用的不行')
+  assert.equal(config.validateSignalConfigForm({ ...form, businessLineCode: 'BL000012' }, options), '', '挪到启用的业务线：可以')
+  assert.equal(config.validateSignalConfigForm({ ...form, businessLineCode: 'BL000099' }, { ...options, editingId: null }), '该业务线不存在或未启用', '新增时停用的业务线不能选')
+})
+
 test('配置行转表单：空值保持为空，表示沿用默认值', () => {
   const row = { id: 1, businessLineCode: 'BL000012', environmentCode: 'PROD', enabled: false, agentId: null, directNotifyEnabled: true, hardSignalTypes: null,
     newWindowHours: null, spikeWindowMinutes: null, spikeThreshold: 20, recurrentQuietDays: null, chronicDays: null, chronicStableRatio: null, stopMinutes: null,

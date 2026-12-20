@@ -45,11 +45,14 @@ import {
 } from './signalConfig'
 import {
   ALL_BUSINESS_LINES,
-  ALL_BUSINESS_LINES_LABEL,
   ALL_ENVIRONMENTS,
+  businessLineFormChoices,
   businessLineLabel,
+  environmentAfterLineChange,
   environmentChoices as environmentChoiceList,
   environmentLabel,
+  failureMessage,
+  scopeEnvironments,
 } from './patrolConfig'
 
 const auth = useAuthStore()
@@ -102,7 +105,7 @@ async function loadOptions() {
   try {
     options.value = await fetchSignalConfigOptions()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载下拉选项失败')
+    ElMessage.error(failureMessage(err, '加载下拉选项失败'))
   }
 }
 
@@ -111,20 +114,30 @@ async function load() {
   try {
     rows.value = await fetchSignalConfigs()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载信号配置失败')
+    ElMessage.error(failureMessage(err, '加载信号配置失败'))
   } finally {
     loading.value = false
   }
 }
 
-const selectedLine = computed(() => options.value.businessLines.find(line => line.code === form.value.businessLineCode))
 const forAllLines = computed(() => form.value.businessLineCode === ALL_BUSINESS_LINES)
 
-/** 新增时的业务线下拉：第一项是全部业务线，其后是启用的业务线。 */
-const formLineChoices = computed(() => [{ code: ALL_BUSINESS_LINES, name: ALL_BUSINESS_LINES_LABEL }, ...options.value.businessLines])
+const editingRow = computed(() => rows.value.find(item => item.id === editingId.value))
 
-/** 环境下拉：全部环境 + 该业务线支持的环境；已保存的旧值不在支持范围内时也要能显示。选了全部业务线时只有全部环境。 */
-const environmentChoices = computed(() => environmentChoiceList(selectedLine.value?.environments, form.value.environmentCode))
+/** 表单的业务线下拉：全部业务线、启用的业务线；编辑时这条记录原来所在的、后来停用的业务线也在。 */
+const formLineChoices = computed(() => businessLineFormChoices(options.value.businessLines, editingRow.value))
+
+/** 环境下拉：全部环境 + 这个范围能选的环境（全部业务线是各业务线支持环境的并集）；这条记录原来的环境始终可选。 */
+const environmentChoices = computed(() => environmentChoiceList(
+  scopeEnvironments(options.value.businessLines, form.value.businessLineCode, editingRow.value),
+  form.value.environmentCode,
+))
+
+/** 切换业务线：原环境不在新业务线支持范围内时退回「全部环境」。 */
+function onLineChange() {
+  form.value.environmentCode = environmentAfterLineChange(
+    options.value.businessLines, form.value.businessLineCode, form.value.environmentCode, editingRow.value)
+}
 
 /**
  * 这名员工能否接收该业务线该环境的批次：按它的授权范围判断，提示用；最终以后端校验为准。
@@ -187,7 +200,7 @@ async function submit() {
     dialogVisible.value = false
     await load()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '保存失败')
+    ElMessage.error(failureMessage(err, '保存失败'))
   } finally {
     submitting.value = false
   }
@@ -208,7 +221,7 @@ async function remove(row: SignalConfig) {
     ElMessage.success('已删除')
     await load()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '删除失败')
+    ElMessage.error(failureMessage(err, '删除失败'))
   }
 }
 
@@ -230,7 +243,7 @@ async function loadSources() {
     sources.value = list
     stats.value = counts
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载信号源失败')
+    ElMessage.error(failureMessage(err, '加载信号源失败'))
   } finally {
     sourceLoading.value = false
   }
@@ -281,7 +294,7 @@ async function submitSource() {
     sourceVisible.value = false
     await loadSources()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '保存失败')
+    ElMessage.error(failureMessage(err, '保存失败'))
   } finally {
     sourceSubmitting.value = false
   }
@@ -299,7 +312,7 @@ async function removeSource(source: SignalSource) {
     ElMessage.success('已删除')
     await loadSources()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '删除失败')
+    ElMessage.error(failureMessage(err, '删除失败'))
   }
 }
 
@@ -313,7 +326,7 @@ onMounted(async () => {
   <div class="signal-config-panel">
     <p class="panel-desc">
       平台持续监控各业务线的事件，但只有在这里启用的业务线才会把需要核实的事件派给巡检员工；没启用的线照常算指纹、记事件，只是不派人。
-      业务线选「全部业务线」的配置对所有业务线、各自的全部环境生效：某条业务线自己配了，启不启用、直不直通以它自己的为准，
+      业务线选「全部业务线」的配置对所有业务线生效，可以再限定一个环境：某条业务线自己配了，启不启用、直不直通以它自己的为准，
       留空的参数依次取全部业务线的配置、全局默认值。修改后下一轮归并扫描生效，不用重启。
     </p>
 
@@ -420,18 +433,18 @@ onMounted(async () => {
     <el-dialog v-model="dialogVisible" :title="editingId == null ? '新增信号配置' : '编辑信号配置'" width="760px" destroy-on-close>
       <el-form :model="form" label-width="150px" class="config-form">
         <el-form-item label="业务线">
-          <el-select v-model="form.businessLineCode" :disabled="editingId != null" filterable placeholder="请选择业务线" class="grow" @change="form.environmentCode = ''">
+          <el-select v-model="form.businessLineCode" filterable placeholder="请选择业务线" class="grow" @change="onLineChange">
             <el-option
-              v-for="line in (editingId == null ? formLineChoices : [{ code: form.businessLineCode, name: rows.find(item => item.id === editingId)?.businessLineName || form.businessLineCode }])"
+              v-for="line in formLineChoices"
               :key="line.code"
               :label="businessLineLabel(line.code, line.name)"
               :value="line.code"
             />
           </el-select>
-          <span v-if="forAllLines" class="field-hint">对所有业务线、各自的全部环境生效；某条业务线自己配了就用它自己的</span>
+          <span v-if="forAllLines" class="field-hint">对所有业务线生效，可以再限定一个环境；某条业务线自己配了就用它自己的</span>
         </el-form-item>
         <el-form-item label="环境">
-          <el-select v-model="form.environmentCode" :empty-values="[null, undefined]" :disabled="editingId != null" placeholder="请选择环境" class="grow">
+          <el-select v-model="form.environmentCode" :empty-values="[null, undefined]" placeholder="请选择环境" class="grow">
             <el-option v-for="item in environmentChoices" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>

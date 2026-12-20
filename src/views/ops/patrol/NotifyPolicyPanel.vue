@@ -18,18 +18,20 @@ import type { NotifyPolicy, NotifyPolicyPayload, PatrolConfigOptions } from '@/t
 import { severityTone } from '@/views/intake/patrolDashboard'
 import {
   ALL_BUSINESS_LINES,
-  ALL_BUSINESS_LINES_LABEL,
-  ALL_ENVIRONMENTS,
   NOTIFY_CHANNELS,
   POLICY_SEVERITIES,
   businessLineChoices,
+  businessLineFormChoices,
   businessLineLabel,
   channelLabels,
   emptyPolicyForm,
+  environmentAfterLineChange,
   environmentChoices as environmentChoiceList,
   environmentLabel,
+  failureMessage,
   minutesText,
   nextPolicySeverity,
+  scopeEnvironments,
   suppressHoursText,
   validatePolicyForm,
 } from './patrolConfig'
@@ -54,14 +56,18 @@ const form = ref<NotifyPolicyPayload>(emptyPolicyForm())
 /** 筛选：全部业务线（只看对全部业务线生效的记录）、启用的业务线，加上表里已配置但后来停用的业务线。 */
 const lineChoices = computed(() => businessLineChoices(options.value.businessLines, rows.value))
 
-/** 新增时的业务线下拉：第一项是全部业务线，其后是启用的业务线。 */
-const formLineChoices = computed(() => [{ code: ALL_BUSINESS_LINES, name: ALL_BUSINESS_LINES_LABEL }, ...options.value.businessLines])
+const editingRow = computed(() => rows.value.find(item => item.id === editingId.value))
 
-const selectedLine = computed(() => options.value.businessLines.find(line => line.code === form.value.businessLineCode))
+/** 表单的业务线下拉：全部业务线、启用的业务线；编辑时这条记录原来所在的、后来停用的业务线也在。 */
+const formLineChoices = computed(() => businessLineFormChoices(options.value.businessLines, editingRow.value))
+
 const forAllLines = computed(() => form.value.businessLineCode === ALL_BUSINESS_LINES)
 
-/** 环境下拉：全部环境 + 该业务线支持的环境；已保存的旧值不在支持范围内时也要能显示。选了全部业务线时只有全部环境。 */
-const environmentChoices = computed(() => environmentChoiceList(selectedLine.value?.environments, form.value.environmentCode))
+/** 环境下拉：全部环境 + 这个范围能选的环境（全部业务线是各业务线支持环境的并集）；这条记录原来的环境始终可选。 */
+const environmentChoices = computed(() => environmentChoiceList(
+  scopeEnvironments(options.value.businessLines, form.value.businessLineCode, editingRow.value),
+  form.value.environmentCode,
+))
 
 function lineText(code: string, name: string): string {
   return businessLineLabel(code, name)
@@ -82,19 +88,19 @@ async function load() {
   try {
     rows.value = await fetchNotifyPolicies(filterLine.value || undefined)
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载通报策略失败')
+    ElMessage.error(failureMessage(err, '加载通报策略失败'))
   } finally {
     loading.value = false
   }
 }
 
-/** 切换业务线：原环境不在新业务线支持范围内时退回「全部环境」。 */
+/** 切换业务线或环境：原环境不在新业务线支持范围内时退回「全部环境」；新增时级别带出这个范围还没配的那个，编辑时不动选定的级别。 */
 function onLineChange() {
-  if (form.value.environmentCode !== ALL_ENVIRONMENTS
-    && !selectedLine.value?.environments.includes(form.value.environmentCode)) {
-    form.value.environmentCode = ALL_ENVIRONMENTS
+  form.value.environmentCode = environmentAfterLineChange(
+    options.value.businessLines, form.value.businessLineCode, form.value.environmentCode, editingRow.value)
+  if (editingId.value == null) {
+    form.value.severity = nextPolicySeverity(rows.value, form.value.businessLineCode, form.value.environmentCode)
   }
-  form.value.severity = nextPolicySeverity(rows.value, form.value.businessLineCode, form.value.environmentCode)
 }
 
 function openCreate() {
@@ -106,7 +112,7 @@ function openCreate() {
   dialogVisible.value = true
 }
 
-/** 业务线、环境、级别是唯一键，编辑时原样带回，只能改渠道与时限。 */
+/** 编辑时各项都能改；业务线、环境、级别是唯一键，改成与另一条策略都相同会被后端拒绝。 */
 function openEdit(row: NotifyPolicy) {
   editingId.value = row.id
   form.value = {
@@ -143,7 +149,7 @@ async function submit() {
     dialogVisible.value = false
     await load()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '保存失败')
+    ElMessage.error(failureMessage(err, '保存失败'))
   } finally {
     submitting.value = false
   }
@@ -164,7 +170,7 @@ async function remove(row: NotifyPolicy) {
     ElMessage.success('已删除')
     await load()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '删除失败')
+    ElMessage.error(failureMessage(err, '删除失败'))
   }
 }
 
@@ -229,23 +235,23 @@ onMounted(async () => {
     <el-dialog v-model="dialogVisible" :title="editingId == null ? '新增通报策略' : '编辑通报策略'" width="600px" destroy-on-close>
       <el-form :model="form" label-width="100px">
         <el-form-item label="业务线">
-          <el-select v-model="form.businessLineCode" :disabled="editingId != null" filterable placeholder="请选择业务线" @change="onLineChange">
+          <el-select v-model="form.businessLineCode" filterable placeholder="请选择业务线" @change="onLineChange">
             <el-option
-              v-for="line in (editingId == null ? formLineChoices : [{ code: form.businessLineCode, name: rows.find(item => item.id === editingId)?.businessLineName || form.businessLineCode }])"
+              v-for="line in formLineChoices"
               :key="line.code"
               :label="businessLineLabel(line.code, line.name)"
               :value="line.code"
             />
           </el-select>
-          <span v-if="forAllLines" class="field-hint">对所有业务线生效；某条业务线自己配了这个级别的策略就用它的</span>
+          <span v-if="forAllLines" class="field-hint">对所有业务线生效，可以再限定一个环境；某条业务线自己配了这个级别的策略就用它的</span>
         </el-form-item>
         <el-form-item label="环境">
-          <el-select v-model="form.environmentCode" :empty-values="[null, undefined]" :disabled="editingId != null" @change="onLineChange">
+          <el-select v-model="form.environmentCode" :empty-values="[null, undefined]" @change="onLineChange">
             <el-option v-for="item in environmentChoices" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
         <el-form-item label="级别">
-          <el-select v-model="form.severity" :disabled="editingId != null" placeholder="请选择级别">
+          <el-select v-model="form.severity" placeholder="请选择级别">
             <el-option v-for="severity in POLICY_SEVERITIES" :key="severity" :label="severity" :value="severity" />
           </el-select>
         </el-form-item>

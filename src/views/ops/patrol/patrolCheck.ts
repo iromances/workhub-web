@@ -105,6 +105,7 @@ export function validateParams(text: string): string {
 
 /**
  * 应检清单表单校验：业务线可以选「全部业务线」，环境可以选「全部环境」；全部业务线的检查项不绑定某一条业务线支持的环境。
+ * 业务线与环境都没改时不要求业务线仍启用、环境仍在它支持的范围里：这条业务线后来停用或改过环境，检查项的内容与编号照常能改（后端同样的口径）。
  * 返回第一条错误文案，通过时返回空串。
  */
 export function validateCheckForm(
@@ -112,13 +113,16 @@ export function validateCheckForm(
   options: { lines: { code: string; environments: string[] }[]; checks: PatrolRequiredCheck[]; editingId: number | null },
 ): string {
   if (!form.businessLineCode) return '请选择业务线'
+  const editing = options.checks.find(check => check.id === options.editingId)
+  const code = form.checkCode.trim().toUpperCase()
+  // 业务线与环境都没改：不要求业务线仍启用、环境仍在它支持的范围里（后端同样的口径）；编号怎么改都与范围无关
+  const scopeUnchanged = form.businessLineCode === editing?.businessLineCode && form.environmentCode === editing?.environmentCode
   const everyLine = form.businessLineCode === ALL_BUSINESS_LINES
   const line = everyLine ? undefined : options.lines.find(item => item.code === form.businessLineCode)
-  if (!everyLine && !line) return '该业务线不存在或未启用'
-  if (line && form.environmentCode && line.environments.length > 0 && !line.environments.includes(form.environmentCode)) {
+  if (!everyLine && !line && !scopeUnchanged) return '该业务线不存在或未启用'
+  if (line && !scopeUnchanged && form.environmentCode && line.environments.length > 0 && !line.environments.includes(form.environmentCode)) {
     return '环境不在这条业务线支持的范围里'
   }
-  const code = form.checkCode.trim().toUpperCase()
   if (!CHECK_CODE_PATTERN.test(code)) return '检查项编号须是 1 到 64 位的大写字母、数字或下划线，并以字母开头'
   const duplicated = options.checks.some(check =>
     check.id !== options.editingId

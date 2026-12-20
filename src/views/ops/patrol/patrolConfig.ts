@@ -1,4 +1,4 @@
-import type { NotifyChannel, NotifyPolicy, NotifyPolicyPayload, OncallRole, OncallRosterPayload } from '@/types/patrol'
+import type { NotifyChannel, NotifyPolicy, NotifyPolicyPayload, OncallRole, OncallRosterEntry, OncallRosterPayload } from '@/types/patrol'
 
 /**
  * 值班与责任表、通报策略的纯逻辑（REQ-8537152e）：只做文案、归一化与表单校验。
@@ -61,7 +61,41 @@ export function businessLineChoices(
 }
 
 /**
- * 环境下拉的选项：全部环境 + 这条业务线支持的环境。当前值不在支持范围内时也要能显示；没选业务线或选的是全部业务线时只有全部环境。
+ * 表单的业务线下拉：第一项是「全部业务线」，其后是启用的业务线。
+ * 编辑时这条记录原来的业务线已经停用的话也带上，否则选中的值显示不出来、换掉之后也选不回去；别的已停用的业务线不给选，保存时后端会拒绝。
+ * 行数据没带业务线名称时（应检清单）显示编码。
+ */
+export function businessLineFormChoices(
+  enabled: { code: string; name: string }[],
+  editing: { businessLineCode: string; businessLineName?: string | null } | null | undefined = undefined,
+): { code: string; name: string }[] {
+  const choices = [{ code: ALL_BUSINESS_LINES, name: ALL_BUSINESS_LINES_LABEL }, ...enabled]
+  if (editing && !choices.some(line => line.code === editing.businessLineCode)) {
+    choices.push({ code: editing.businessLineCode, name: editing.businessLineName || editing.businessLineCode })
+  }
+  return choices
+}
+
+/**
+ * 某个范围能选的具体环境：具体业务线用它支持的环境；「全部业务线」用各启用业务线支持环境的并集（去重，保持先后），
+ * 所以全部业务线也可以再限定一个环境。
+ * 编辑时把这条记录原来的环境也带上：业务线已停用或主数据改过环境时它不在前面的列表里，改掉了还要能选回去。
+ */
+export function scopeEnvironments(
+  lines: { code: string; environments: string[] }[],
+  businessLineCode: string,
+  editing: { businessLineCode: string; environmentCode: string | null } | null | undefined = undefined,
+): string[] {
+  const scoped = businessLineCode === ALL_BUSINESS_LINES
+    ? [...new Set(lines.flatMap(line => line.environments))]
+    : [...(lines.find(line => line.code === businessLineCode)?.environments ?? [])]
+  const original = editing?.environmentCode
+  if (editing && original && editing.businessLineCode === businessLineCode && !scoped.includes(original)) scoped.push(original)
+  return scoped
+}
+
+/**
+ * 环境下拉的选项：全部环境 + 这个范围能选的环境（见 {@link scopeEnvironments}）。当前值不在可选范围内时也要能显示。
  */
 export function environmentChoices(
   environments: string[] | undefined,
@@ -72,6 +106,17 @@ export function environmentChoices(
     list.push({ value: current, label: `${current}（当前值）` })
   }
   return [{ value: ALL_ENVIRONMENTS, label: '全部环境' }, ...list]
+}
+
+/** 切换业务线后环境还成不成立：新范围不支持原来选的环境时退回「全部环境」，支持就保留。editing 是正在修改的那条记录，新增时不传。 */
+export function environmentAfterLineChange(
+  lines: { code: string; environments: string[] }[],
+  businessLineCode: string,
+  environmentCode: string,
+  editing?: { businessLineCode: string; environmentCode: string | null },
+): string {
+  const supported = scopeEnvironments(lines, businessLineCode, editing)
+  return environmentCode !== ALL_ENVIRONMENTS && !supported.includes(environmentCode) ? ALL_ENVIRONMENTS : environmentCode
 }
 
 export function roleLabel(role: OncallRole | string | null | undefined): string {
@@ -104,12 +149,35 @@ export function emptyRosterForm(businessLineCode = ''): OncallRosterPayload {
   return { businessLineCode, environmentCode: ALL_ENVIRONMENTS, role: 'PRIMARY', userName: '', enabled: true, remark: '' }
 }
 
-/** 值班表表单校验：业务线可以选「全部业务线」；返回第一条错误文案，通过时返回空串。 */
-export function validateRosterForm(form: OncallRosterPayload): string {
+/**
+ * 值班表表单校验：业务线可以选「全部业务线」；业务线、环境、角色、用户是唯一键，与别的记录都相同就重复，编辑自己时不算。
+ * 返回第一条错误文案，通过时返回空串。
+ */
+export function validateRosterForm(
+  form: OncallRosterPayload,
+  options: { rosters: OncallRosterEntry[]; editingId: number | null } = { rosters: [], editingId: null },
+): string {
   if (!form.businessLineCode) return '请选择业务线'
   if (!form.role) return '请选择角色'
-  if (!form.userName.trim()) return '请选择用户'
-  return ''
+  const userName = form.userName.trim()
+  if (!userName) return '请选择用户'
+  const duplicated = options.rosters.some(row =>
+    row.id !== options.editingId
+    && row.businessLineCode === form.businessLineCode
+    && normalizeEnvironment(row.environmentCode) === normalizeEnvironment(form.environmentCode)
+    && row.role === form.role
+    && row.userName === userName)
+  return duplicated ? `该用户已是${scopeLabel(form.businessLineCode)}在${environmentLabel(form.environmentCode)}的${roleLabel(form.role)}` : ''
+}
+
+/**
+ * 操作失败时给用户看的原因：后端校验不通过时返回 400，原因在响应体里，优先用它；
+ * 没有的话退回请求库的错误文案，再没有用兜底文案。
+ */
+export function failureMessage(error: unknown, fallback: string): string {
+  const message = (error as { response?: { data?: { message?: unknown } } } | null)?.response?.data?.message
+  if (typeof message === 'string' && message.trim()) return message
+  return error instanceof Error && error.message ? error.message : fallback
 }
 
 export function emptyPolicyForm(businessLineCode = ''): NotifyPolicyPayload {
@@ -135,10 +203,16 @@ function minutesError(value: number | null, label: string): string {
   return ''
 }
 
-/** 通报策略表单校验：业务线可以选「全部业务线」；返回第一条错误文案，通过时返回空串。 */
+/**
+ * 通报策略表单校验：业务线可以选「全部业务线」；改到的业务线必须在启用列表里，没改的那条可以已经停用。
+ * 返回第一条错误文案，通过时返回空串。
+ */
 export function validatePolicyForm(form: NotifyPolicyPayload, options: { businessLineCodes: string[]; policies: NotifyPolicy[]; editingId?: number | null } = { businessLineCodes: [], policies: [] }): string {
   if (!form.businessLineCode) return '请选择业务线'
-  if (form.businessLineCode !== ALL_BUSINESS_LINES && !options.businessLineCodes.includes(form.businessLineCode)) return '该业务线不存在或未启用'
+  const editing = options.policies.find(policy => policy.id === options.editingId)
+  // 业务线没改就不要求它仍启用：策略所在的那条业务线后来停用了，这条策略照常能改（后端同样的口径）
+  if (form.businessLineCode !== ALL_BUSINESS_LINES && !options.businessLineCodes.includes(form.businessLineCode)
+    && form.businessLineCode !== editing?.businessLineCode) return '该业务线不存在或未启用'
   if (!form.severity) return '请选择级别'
   if (!form.channels.length) return '请至少选择一个通报渠道'
   const respondError = minutesError(form.respondMinutes, '响应时限')

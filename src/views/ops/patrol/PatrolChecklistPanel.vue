@@ -10,7 +10,16 @@ import { confirmPatrolCheck, createPatrolCheck, deletePatrolCheck, fetchPatrolCh
 import { useAuthStore } from '@/stores/auth'
 import type { PatrolCheckPayload, PatrolRequiredCheck } from '@/types/signal'
 import { formatUtc } from './signalConfig'
-import { ALL_BUSINESS_LINES, ALL_BUSINESS_LINES_LABEL, businessLineLabel, environmentChoices as environmentChoiceList, environmentLabel } from './patrolConfig'
+import {
+  ALL_BUSINESS_LINES,
+  businessLineFormChoices,
+  businessLineLabel,
+  environmentAfterLineChange,
+  environmentChoices as environmentChoiceList,
+  environmentLabel,
+  failureMessage,
+  scopeEnvironments,
+} from './patrolConfig'
 import { SEVERITIES, checkSourceText, checkStateText, checkToForm, emptyCheckForm, isPendingProposal, validateCheckForm } from './patrolCheck'
 
 const props = defineProps<{ lines: { code: string; name: string; environments: string[] }[] }>()
@@ -34,16 +43,24 @@ const visible = computed(() => rows.value.filter(row =>
   && (!query.value.environmentCode || row.environmentCode === query.value.environmentCode)
   && (!query.value.pendingOnly || isPendingProposal(row))))
 const pendingCount = computed(() => rows.value.filter(isPendingProposal).length)
-const queryEnvironments = computed(() => props.lines.find(line => line.code === query.value.businessLineCode)?.environments ?? [])
-const formLine = computed(() => props.lines.find(line => line.code === form.value.businessLineCode))
-const formEnvironments = computed(() => formLine.value?.environments ?? [])
+/** 筛选的环境下拉：这个范围能选的环境（全部业务线是各业务线支持环境的并集）。 */
+const queryEnvironments = computed(() => scopeEnvironments(props.lines, query.value.businessLineCode))
+const editingRow = computed(() => rows.value.find(item => item.id === editingId.value))
 const forAllLines = computed(() => form.value.businessLineCode === ALL_BUSINESS_LINES)
 
-/** 业务线下拉（筛选与表单共用）：第一项是全部业务线，其后是启用的业务线。 */
-const scopeLines = computed(() => [{ code: ALL_BUSINESS_LINES, name: ALL_BUSINESS_LINES_LABEL }, ...props.lines])
+/** 业务线下拉：全部业务线、启用的业务线；编辑时这条记录原来所在的、后来停用的业务线也在。 */
+const scopeLines = computed(() => businessLineFormChoices(props.lines, editingRow.value))
 
-/** 环境下拉：全部环境 + 这条业务线支持的环境；编辑时已保存的旧值不在支持范围内也要能显示。选了全部业务线时只有全部环境。 */
-const formEnvironmentChoices = computed(() => environmentChoiceList(formEnvironments.value, form.value.environmentCode))
+/** 环境下拉：全部环境 + 这个范围能选的环境；这条记录原来的环境始终可选。 */
+const formEnvironmentChoices = computed(() => environmentChoiceList(
+  scopeEnvironments(props.lines, form.value.businessLineCode, editingRow.value),
+  form.value.environmentCode,
+))
+
+/** 切换业务线：原环境不在新业务线支持范围内时退回「全部环境」。 */
+function onLineChange() {
+  form.value.environmentCode = environmentAfterLineChange(props.lines, form.value.businessLineCode, form.value.environmentCode, editingRow.value)
+}
 
 function lineText(code: string): string {
   return businessLineLabel(code, props.lines.find(item => item.code === code)?.name)
@@ -63,7 +80,7 @@ async function load() {
   try {
     rows.value = await fetchPatrolChecks({})
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载应检清单失败')
+    ElMessage.error(failureMessage(err, '加载应检清单失败'))
   } finally {
     loading.value = false
   }
@@ -107,7 +124,7 @@ async function submit() {
     dialogVisible.value = false
     await load()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '保存失败')
+    ElMessage.error(failureMessage(err, '保存失败'))
   } finally {
     submitting.value = false
   }
@@ -126,7 +143,7 @@ async function confirmRow(row: PatrolRequiredCheck) {
     ElMessage.success('已启用')
     await load()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '启用失败')
+    ElMessage.error(failureMessage(err, '启用失败'))
   }
 }
 
@@ -142,7 +159,7 @@ async function removeRow(row: PatrolRequiredCheck) {
     ElMessage.success('已删除')
     await load()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '删除失败')
+    ElMessage.error(failureMessage(err, '删除失败'))
   }
 }
 
@@ -160,7 +177,7 @@ onMounted(load)
     <el-form inline class="filter-form" @submit.prevent>
       <el-form-item label="业务线">
         <el-select v-model="query.businessLineCode" placeholder="不限业务线" clearable filterable class="line-select" @change="query.environmentCode = ''">
-          <el-option v-for="line in scopeLines" :key="line.code" :label="lineText(line.code)" :value="line.code" />
+          <el-option v-for="line in scopeLines" :key="line.code" :label="businessLineLabel(line.code, line.name)" :value="line.code" />
         </el-select>
       </el-form-item>
       <el-form-item label="环境">
@@ -228,18 +245,18 @@ onMounted(load)
     <el-dialog v-model="dialogVisible" :title="editingId == null ? '新增检查项' : '编辑检查项'" width="680px" destroy-on-close>
       <el-form :model="form" label-width="110px">
         <el-form-item label="业务线" required>
-          <el-select v-model="form.businessLineCode" :disabled="editingId != null" filterable placeholder="请选择业务线" class="grow" @change="form.environmentCode = ''">
-            <el-option v-for="line in scopeLines" :key="line.code" :label="lineText(line.code)" :value="line.code" />
+          <el-select v-model="form.businessLineCode" filterable placeholder="请选择业务线" class="grow" @change="onLineChange">
+            <el-option v-for="line in scopeLines" :key="line.code" :label="businessLineLabel(line.code, line.name)" :value="line.code" />
           </el-select>
-          <span v-if="forAllLines" class="field-hint">对所有业务线生效；某条业务线自己配过清单就只用它那一份</span>
+          <span v-if="forAllLines" class="field-hint">对所有业务线生效，可以再限定一个环境；某条业务线自己配过清单就只用它那一份</span>
         </el-form-item>
         <el-form-item label="环境" required>
-          <el-select v-model="form.environmentCode" :empty-values="[null, undefined]" :disabled="editingId != null" placeholder="请选择环境" class="grow">
+          <el-select v-model="form.environmentCode" :empty-values="[null, undefined]" placeholder="请选择环境" class="grow">
             <el-option v-for="item in formEnvironmentChoices" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
         <el-form-item label="编号" required>
-          <el-input v-model="form.checkCode" :disabled="editingId != null" maxlength="64" placeholder="大写字母、数字或下划线，如 XXL_JOB_FAILED" class="mono grow" />
+          <el-input v-model="form.checkCode" maxlength="64" placeholder="大写字母、数字或下划线，如 XXL_JOB_FAILED" class="mono grow" />
           <span class="field-hint">巡检员工在报告的 checks 里用它作 key，平台据此核对</span>
         </el-form-item>
         <el-form-item label="类别" required>

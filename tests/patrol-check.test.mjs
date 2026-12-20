@@ -69,6 +69,31 @@ test('应检清单表单校验：业务线与环境、编号、内容、参数�
   assert.equal(patrol.validateCheckForm({ ...valid(), sortOrder: 10000 }, { lines, checks, editingId: null }), '排序须是 0 到 9999 的整数')
 })
 
+test('应检清单：编辑时业务线与环境都没改，就不要求业务线仍启用、环境仍在支持范围内；编号怎么改都与范围无关', () => {
+  const checks = [
+    { id: 5, businessLineCode: 'BL000099', environmentCode: 'PROD', checkCode: 'XXL_JOB_FAILED' },
+    { id: 6, businessLineCode: 'BL000012', environmentCode: 'UAT', checkCode: 'SLOW_SQL' },
+  ]
+  // 业务线已停用
+  const disabled = { lines, checks, editingId: 5 }
+  const onDisabled = { ...valid(), businessLineCode: 'BL000099', checkCode: 'xxl_job_failed' }
+  assert.equal(patrol.validateCheckForm({ ...onDisabled, title: '改一下内容' }, disabled), '', '都没改：内容照常能改')
+  assert.equal(patrol.validateCheckForm({ ...onDisabled, checkCode: 'RENAMED' }, disabled), '', '改编号只看写法与唯一：业务线停用了也能改')
+  assert.equal(patrol.validateCheckForm({ ...onDisabled, checkCode: 'has-dash' }, disabled),
+    '检查项编号须是 1 到 64 位的大写字母、数字或下划线，并以字母开头', '改编号照常校验写法')
+  assert.equal(patrol.validateCheckForm({ ...onDisabled, businessLineCode: 'BL000098' }, disabled), '该业务线不存在或未启用', '改到别的停用业务线：拒绝')
+  assert.equal(patrol.validateCheckForm({ ...onDisabled, environmentCode: 'TEST' }, disabled), '该业务线不存在或未启用', '改了环境就要校验业务线：停用的不行')
+  assert.equal(patrol.validateCheckForm({ ...onDisabled, businessLineCode: 'BL000012', environmentCode: 'TEST' }, disabled), '', '挪到启用的业务线：可以')
+
+  // 业务线启用，但记录里的环境已经不在它支持的范围里（主数据后来改过）
+  const legacy = { lines, checks, editingId: 6 }
+  const onLegacy = { ...valid(), environmentCode: 'UAT', checkCode: 'slow_sql' }
+  assert.equal(patrol.validateCheckForm({ ...onLegacy, title: '改一下内容' }, legacy), '', '都没改：内容照常能改')
+  assert.equal(patrol.validateCheckForm({ ...onLegacy, checkCode: 'RENAMED' }, legacy), '', '只改编号不校验环境')
+  assert.equal(patrol.validateCheckForm({ ...onLegacy, environmentCode: 'UAT2' }, legacy), '环境不在这条业务线支持的范围里', '改了环境就要校验')
+  assert.equal(patrol.validateCheckForm({ ...onLegacy, environmentCode: 'PROD' }, legacy), '', '改回支持的环境：可以')
+})
+
 test('参数留空表示没有，填了须是 JSON 对象', () => {
   assert.equal(patrol.validateParams(''), '')
   assert.equal(patrol.validateParams('   '), '')
