@@ -109,9 +109,8 @@ onActivated(() => void load(true))
 
 <template>
   <div class="agent-memory">
-    <div class="memory-toolbar">
-      <p class="memory-intro">记忆是员工的平台级资产：对话各通道共用同一目录，员工会在会话中自动引用；此处改动即时生效。</p>
-      <el-button v-if="canWrite" type="primary" :disabled="chatRunning" @click="openCreate">新增记忆</el-button>
+    <div v-if="canWrite" class="memory-toolbar">
+      <el-button type="primary" :disabled="chatRunning" @click="openCreate">新增记忆</el-button>
     </div>
     <el-alert v-if="error" :title="`记忆读取失败：${error}`" type="error" :closable="false" show-icon class="feedback" />
     <el-alert v-if="canWrite && chatRunning" title="该员工有进行中的对话轮次，结束后才能修改记忆，避免与员工写入互相覆盖。" type="warning" :closable="false" show-icon class="feedback" />
@@ -156,8 +155,7 @@ onActivated(() => void load(true))
 
 <style scoped>
 .agent-memory { display: grid; gap: 14px; }
-.memory-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-.memory-intro { margin: 0; color: #6b7280; font-size: 13px; max-width: 640px; }
+.memory-toolbar { display: flex; justify-content: flex-end; }
 .memory-list { display: grid; gap: 12px; min-height: 120px; }
 .memory-item { border: 1px solid #e4eaee; border-radius: 10px; padding: 12px 16px; background: #fff; }
 .item-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

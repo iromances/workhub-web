@@ -182,12 +182,6 @@ onMounted(async () => {
 
 <template>
   <div class="policy-panel">
-    <p class="panel-desc">
-      配置了策略的级别，巡检通报按这里定的渠道发给值班人，同一问题在静默期内不重复通报；工单按这里的时限计时，响应超时升级给备值班与业务负责人，解决超时升级给平台负责人。
-      没有配置策略的级别，沿用数字员工自己的预警设置。
-      业务线选「全部业务线」的策略对所有业务线生效；同一级别下，这条业务线在这个环境、或它的全部环境里配了策略就用它自己的。
-    </p>
-
     <el-form inline class="filter-form" @submit.prevent="load">
       <el-form-item label="业务线">
         <el-select v-model="filterLine" placeholder="不限业务线" clearable filterable class="line-select" @change="load">
@@ -283,7 +277,6 @@ onMounted(async () => {
 
 <style scoped>
 .policy-panel { display: flex; flex-direction: column; gap: 12px; }
-.panel-desc { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.7; }
 .filter-form { margin-bottom: 0; }
 .line-select { width: 260px; }
 .field-hint { margin-left: 10px; color: var(--el-text-color-secondary); font-size: 12px; }

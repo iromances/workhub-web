@@ -325,12 +325,6 @@ onMounted(async () => {
 
 <template>
   <div class="signal-config-panel">
-    <p class="panel-desc">
-      平台持续监控各业务线的事件，但只有在这里启用的业务线才会把需要核实的事件派给巡检员工；没启用的线照常算指纹、记事件，只是不派人。
-      业务线选「全部业务线」的配置对所有业务线生效，可以再限定一个环境：某条业务线自己配了，启不启用、直不直通以它自己的为准，
-      留空的参数依次取全部业务线的配置、全局默认值。修改后下一轮归并扫描生效，不用重启。
-    </p>
-
     <el-tabs v-model="section" class="section-tabs">
       <el-tab-pane label="业务线配置" name="configs" />
       <el-tab-pane label="信号源" name="sources" />
@@ -384,9 +378,8 @@ onMounted(async () => {
 
     <!-- 信号源 -->
     <template v-else-if="section === 'sources'">
-      <div class="toolbar">
-        <span class="muted">停用的来源不参与归并：日志类来源的信号行不算指纹，状态类来源的翻转不生成事件。内置来源只能停用，不能删除。</span>
-        <el-button v-if="canCreate" type="primary" @click="openCreateSource">登记信号源</el-button>
+      <div v-if="canCreate" class="toolbar toolbar-end">
+        <el-button type="primary" @click="openCreateSource">登记信号源</el-button>
       </div>
 
       <el-table v-loading="sourceLoading" :data="sources" row-key="sourceCode">
@@ -535,9 +528,9 @@ onMounted(async () => {
 
 <style scoped>
 .signal-config-panel { display: flex; flex-direction: column; gap: 12px; }
-.panel-desc { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.7; }
 .section-tabs :deep(.el-tabs__header) { margin-bottom: 4px; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.toolbar-end { justify-content: flex-end; }
 .muted { color: var(--el-text-color-secondary); font-size: 12px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .grow { flex: 1; }

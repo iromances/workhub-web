@@ -427,12 +427,6 @@ onMounted(async () => {
 
 <template>
   <div class="signal-panel">
-    <p class="panel-desc">
-      平台每 30 秒把新入库的错误日志与监测状态翻转按指纹归并成事件：新问题、复发、激增和 xxljob 任务失败会攒成一批交给该业务线的巡检员工核实，
-      已有未关闭工单的、慢性的不派人。核实的结论写回事件，仍未解决的隔一段时间再派，每个事件最多派 3 次。
-      每一次巡检（定时、信号核实、上级派发）都记成任务并附上应检清单，报告后逐项对照算缺项，由巡检负责人对账。
-    </p>
-
     <el-tabs v-model="section" class="section-tabs" @tab-change="handleSectionChange">
       <el-tab-pane label="事件" name="incidents" />
       <el-tab-pane label="批次" name="batches" />
@@ -1062,7 +1056,6 @@ onMounted(async () => {
 
 <style scoped>
 .signal-panel { display: flex; flex-direction: column; gap: 12px; }
-.panel-desc { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.7; }
 .section-tabs :deep(.el-tabs__header) { margin-bottom: 4px; }
 .filter-form { margin-bottom: 0; }
 .line-select { width: 240px; }

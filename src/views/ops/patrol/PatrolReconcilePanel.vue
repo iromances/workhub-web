@@ -63,11 +63,6 @@ onMounted(async () => {
 
 <template>
   <div v-loading="loading" class="reconcile-panel">
-    <p class="panel-desc">
-      平台持续监控各业务线的事件，把每条线应交的检查、已交的报告、缺项、失败与超时算成对账结果。巡检负责人按自己的定时读到这些事实并决定补查还是升级给人；
-      轮次失败与 P0 发现即时回报给负责人，超时、缺项超过时限、事件积压每个窗口至多回报一次，在这里能看到有没有回报。
-    </p>
-
     <el-form inline class="filter-form" @submit.prevent="load">
       <el-form-item label="巡检负责人">
         <el-select v-model="agentId" filterable placeholder="选择负责人" class="line-select" @change="load">
@@ -132,7 +127,6 @@ onMounted(async () => {
 
 <style scoped>
 .reconcile-panel { display: flex; flex-direction: column; gap: 12px; min-height: 160px; }
-.panel-desc { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.7; }
 .filter-form { margin-bottom: 0; }
 .line-select { width: 280px; }
 .window-select { width: 150px; }

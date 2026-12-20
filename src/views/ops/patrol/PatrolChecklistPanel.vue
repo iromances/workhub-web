@@ -168,12 +168,6 @@ onMounted(load)
 
 <template>
   <div class="checklist-panel">
-    <p class="panel-desc">
-      应检清单是每条业务线在每个环境下必须检查的项目：巡检任务创建时做成快照附给巡检员工，报告提交后平台逐项对照，没提到或结论未验证的记为缺项，
-      缺项与超时由巡检负责人在对账里看到。从已结案工单回流的提议默认停用，确认启用后才计入。
-      业务线选「全部业务线」的清单对所有业务线生效；某条业务线自己配过清单（这个环境，或它的全部环境）就只用它那一份，不再叠加全部业务线的。
-    </p>
-
     <el-form inline class="filter-form" @submit.prevent>
       <el-form-item label="业务线">
         <el-select v-model="query.businessLineCode" placeholder="不限业务线" clearable filterable class="line-select" @change="query.environmentCode = ''">
@@ -298,7 +292,6 @@ onMounted(load)
 
 <style scoped>
 .checklist-panel { display: flex; flex-direction: column; gap: 12px; }
-.panel-desc { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.7; }
 .filter-form { margin-bottom: 0; }
 .line-select { width: 240px; }
 .small-select { width: 120px; }
