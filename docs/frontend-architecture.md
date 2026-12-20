@@ -367,3 +367,22 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 - 信号配置列表的「生效参数」：具体到业务线加环境的那一行显示沿四档范围合并后的值（留空的取自更宽的配置行），带通配的行只显示自己设置的值与系统默认值。
 - 纯逻辑：`patrolConfig.ts` 新增 `ALL_BUSINESS_LINES`、`businessLineLabel`、`scopeLabel`、`businessLineChoices`、`environmentChoices`，三份表单校验接受全局范围、重复提示按范围措辞；`signalConfig.ts`、`patrolCheck.ts` 从 `patrolConfig` 取常量与文案。`SignalConfigPanel` 的员工授权提示与服务端一致：全部业务线不按某一条业务线校验，全部环境只要求员工服务这条业务线，不限授权范围的员工不误报。
 - 测试：新增 `tests/load-ts-module.mjs`（纯逻辑模块连同相对导入的依赖一起转译拼接后加载，替代原来按具体导入语句拼接的写法）与 `tests/agent-patrol-pages.test.mjs`（路由与页面的静态结构）；`tests/patrol-config.test.mjs`、`tests/signal-config.test.mjs`、`tests/patrol-check.test.mjs` 覆盖全局范围，`tests/menu-tree.test.mjs` 的夹具与期望同步到新结构。全量 `node --test` 在 Node 22.22.0 下 186 项通过，TypeScript 检查与 Vite 构建通过。
+
+## 2026-12-20 登录后页面枢纽风格与经典风格切换（REQ-447e8c6a）
+
+登录后的页面有「枢纽」「经典」两套皮肤，顶栏右侧切换，默认枢纽。经典就是仓库原来的样式，一条没改；枢纽的每条规则都以 `html[data-style='hub']` 开头，`<html>` 没有这个属性时全部不命中。规格见后端 REQ-447e8c6a，设计稿在后端仓库 `原型/WorkHub登录后页面-设计稿.html`。
+
+- 开关在哪：`<html>` 上的 `data-style` 属性，值是 `hub` 或 `classic`；偏好存在浏览器本地 `localStorage` 的 `workhub_ui_style`，没有存过、存的不是这两个值之一、或读不到存储时按枢纽。只有登录后的页面（布局路由及其子路由，布局路由带 `meta: { shell: true }`）带这个属性；登录页、企微回调页、MCP 授权页不带，外观与改动前一致。
+- 怎么接的：`src/uiStyle.ts` 是纯逻辑（读写偏好、写属性、判断是不是外壳路由、监听跨页签的 `storage` 事件），`src/stores/uiStyle.ts` 是 Pinia 里的当前风格（`style`、`isHub`、`setStyle`），`src/main.ts` 在路由每次切换后同步属性。`index.html` 里有一段不打包的内联脚本，排在应用脚本之前，按同一个存储键和同一份独立页面正则（`STANDALONE_PATH_PATTERN`）先把属性写好，刷新时不会先出一种风格再变成另一种。
+- 样式在哪：`src/styles/hub/`。入口 `index.css` 按固定顺序引入 `base`（令牌、Element Plus 变量、两个页面共用的枢纽专有组件）→ `shell`（侧栏、顶栏、切换控件）→ `overlays`（抽屉、弹窗、消息提示）→ `dashboard` → `intake-list`。`main.ts` 先引 Element Plus 的样式，再引 `assets/main.css`，最后引枢纽样式。
+- 写枢纽样式的约定：
+  - 枢纽的规则一律写在 `src/styles/hub/`，每条以 `html[data-style='hub']` 开头（`tests/ui-style.test.mjs` 逐条核对），不要在各组件的 scoped 样式里写风格分支，也不要改 `assets/main.css` 里经典的全局样式。
+  - 颜色、圆角、时长用 `base.css` 里的 `--wh-*` 令牌，不写新的色值。要覆盖 Element Plus 时优先改它的变量（整包引入，变量默认声明在 `:root`）；变量不够用再写选择器，Element Plus 写死了颜色的地方（例如下拉框聚焦态）只能用选择器盖。
+  - 加了前缀后，同名选择器的特异性比 scoped 样式高；Element Plus 里特异性很高的规则（例如纵向菜单项的左内边距）要 `!important` 才能盖住，用到时写清原因。
+  - 只在枢纽下才出现的元素（页标题、错误面板、无结果提示、指标卡的比例线、线框铃铛）在模板里用 `v-if="uiStyle.isHub"` 渲染，样式按「枢纽专有组件」写在 `base.css`。
+  - 两种风格都要的元素不要改结构：经典下多出的属性一律不生效（例如 `v-show` 为真时不输出 style，`element-loading-text` 传 `undefined` 时不出属性），这样经典才能和改动前逐像素一致。
+- 随风格变化的行为：枢纽下，工作台和需求清单加载失败时用页内错误面板加「重试」，不弹消息提示；需求清单筛选没有结果时给出「清空筛选」；个人信息、修改密码弹窗把校验结果写在出错的字段下面并把焦点移过去。经典下这些都是原来的消息提示。切换风格不刷新页面，筛选条件、页码、滚动位置和已打开的页签都保留；其它页签通过 `storage` 事件跟着变。
+- 新增登录后的页面：不用为皮肤做任何事，页面自动得到枢纽的基础皮肤（Element Plus 的按钮、输入框、下拉、表格、分页、弹窗、消息提示，以及页面底色和 `.page-card`）。要按设计稿细调某个页面，在 `src/styles/hub/` 里加一个文件、规则限定在页面根节点的类名之下，加进 `index.css` 的引入列表，并同步更新测试里的文件列表与顺序。
+- 新增独立页面（不套外壳的页面，例如新的授权页）要同步改两处并保持一致：`index.html` 内联脚本里的路径正则，和 `src/uiStyle.ts` 的 `STANDALONE_PATH_PATTERN`。`tests/ui-style.test.mjs` 核对内联脚本用的存储键、属性名和正则来源与 `uiStyle.ts` 一致。
+- 范围：枢纽下只有外壳、工作台、需求清单的列表部分按设计稿细调；其余页面只换基础皮肤，页面自己写的样式不改；需求清单的详情抽屉与各弹窗只跟随 Element Plus 的基础皮肤。
+- 测试：`tests/ui-style.test.mjs` 8 项，覆盖偏好的归一、读写、属性应用、独立页面判断、接入点一致性和「枢纽样式逐条挂在 `html[data-style='hub']` 之下」。全量 `node --test tests/*.test.mjs` 在 Node 22.22.0 下 194 项通过（Node 18.20.8 下新增的这个文件单独可以跑）；`npm run build` 的 TypeScript 检查 0 错误。
