@@ -99,15 +99,43 @@ export const signalTypeLabel = (type: SignalSourceType | string | null | undefin
 export const collectModeLabel = (mode: SignalCollectMode | string | null | undefined) => label(COLLECT_MODES, mode)
 export const triggerTypeLabel = (type: string | null | undefined) => label(TRIGGER_TYPES, type)
 
-/** 事件的简短标题：状态类是「监测类型 对象」，日志类是异常类、消息模板或代表日志的第一行。 */
+/**
+ * 事件的标题：状态类是「监测类型 对象」；日志类先用能说明问题的那句话，也就是消息模板，其次代表日志的第一行，
+ * 都没有才退到异常类与 logger。异常类常常是 BizException 这种看不出内容的，放在副行与详情里。
+ */
 export function incidentTitle(incident: Pick<SignalIncident, 'signalType' | 'monitorType' | 'objectKey' | 'exceptionClass' | 'messageTemplate' | 'representativeMessage' | 'loggerName'> | null | undefined): string {
   if (!incident) return '—'
   if (incident.signalType === 'STATE') return `${incident.monitorType || '监测'} ${incident.objectKey || ''}`.trim()
-  return incident.exceptionClass?.split('.').pop()
-    || incident.messageTemplate
+  return headlineText(incident.messageTemplate)
+    || headlineText(incident.representativeMessage)
+    || exceptionShortName(incident.exceptionClass)
     || incident.loggerName
-    || firstLine(incident.representativeMessage)
     || '—'
+}
+
+/** 异常类的简名：`java.lang.IllegalStateException` 取 `IllegalStateException`。 */
+export function exceptionShortName(value: string | null | undefined): string {
+  return value?.split('.').pop() || ''
+}
+
+/**
+ * 把消息模板或代表日志的第一行整理成一句话。MyBatis 的包装头（`### Error updating database. Cause: 类名: 说明`）
+ * 只留最里层异常的说明，类名另有展示；日志占位符剩下的 `{}` 去掉。
+ */
+export function headlineText(value: string | null | undefined): string {
+  const line = firstLine(value)
+  if (!line) return ''
+  let text = line
+  if (text.startsWith('###')) {
+    const cause = text.lastIndexOf('Cause: ')
+    text = cause >= 0 ? text.slice(cause + 'Cause: '.length) : text.replace(/^###\s*/, '')
+    // 最里层的异常：带包名的类名，后面可有可无一句说明（类名不一定以 Exception 结尾，如 MysqlDataTruncation）
+    const wrapped = text.match(/^([a-z][\w$]*(?:\.[\w$]+)+)(?::\s*(.*))?$/)
+    if (wrapped) text = wrapped[2]?.trim() || exceptionShortName(wrapped[1])
+    // 后面接着的 `### The error may exist in …`、`### SQL: …` 是定位信息，详情里有完整模板
+    text = text.split(/\s+###\s+/)[0]
+  }
+  return text.replace(/[，,：:]\s*\{\}\s*$/, '').replace(/\s+/g, ' ').trim()
 }
 
 export function firstLine(value: string | null | undefined): string {
