@@ -5,6 +5,18 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>WorkHub</title>
+    <script>
+      // 登录后的页面在绘制前就带上界面风格，避免先闪一下默认风格。
+      // 存储键、合法值和「独立页面」的判断要与 src/uiStyle.ts 保持一致（tests/ui-style.test.mjs 会核对），新增独立页面时两处一起改。
+      ;(function () {
+        var style = 'hub'
+        try {
+          if (/^\/(login(\/|$)|oauth\/authorize(\/|$)|mcp\/approvals\/)/.test(location.pathname)) return
+          if (localStorage.getItem('workhub_ui_style') === 'classic') style = 'classic'
+        } catch (e) {}
+        document.documentElement.setAttribute('data-style', style)
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>

@@ -1,0 +1,11 @@
+/*
+ * 枢纽风格的入口（REQ-447e8c6a）。经典风格不经过这里，它的样式仍在各组件和 src/assets/main.css 里。
+ * 按固定顺序引入，后面的文件用到前面声明的令牌：
+ * base（令牌、Element Plus 变量、全局类）→ shell（外壳）→ overlays（抽屉、弹窗、消息提示）→ dashboard → intake-list。
+ * 每个文件里的规则都以 html[data-style='hub'] 开头（tests/ui-style.test.mjs 会核对）。
+ */
+@import './base.css';
+@import './shell.css';
+@import './overlays.css';
+@import './dashboard.css';
+@import './intake-list.css';

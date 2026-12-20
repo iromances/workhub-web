@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { ArrowDown, Bell } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
@@ -15,12 +15,16 @@ import AppMenuItem from '@/layouts/AppMenuItem.vue'
 import { layoutViewKey } from '@/layouts/layoutViewKey'
 import { buildSidebarMenus, flattenMenuLeaves } from '@/layouts/menuTree'
 import { useAuthStore } from '@/stores/auth'
+import { useUiStyleStore } from '@/stores/uiStyle'
 import type { MenuItem, MenuLeaf } from '@/types/menu'
 import type { NotificationItem } from '@/types/notification'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const uiStyle = useUiStyleStore()
+// 枢纽风格下用户按钮带首字头像；没有头像图片时取用户名的前两个字符
+const userInitials = computed(() => (authStore.userName || 'WH').slice(0, 2).toUpperCase())
 
 const activeMenu = computed(() => String(route.meta.activeMenu || route.path))
 // 缓存键按布局下第一层路由的路径模式区分：同一菜单下的不同页面组件（如数字员工列表与工位）不能共用缓存项。
@@ -58,6 +62,12 @@ const passwordForm = ref({
 const profileForm = ref({
   displayName: '',
 })
+// 枢纽风格把表单校验结果写在出错的字段下面；经典风格仍是消息提示
+const passwordFieldErrors = ref({ oldPassword: '', newPassword: '', confirmPassword: '' })
+const profileFieldErrors = ref({ displayName: '' })
+// 定位出错输入框用：ref 挂在 el-form 上（根节点是 <form>）；el-dialog 的根节点是 Teleport，拿不到元素
+const passwordFormRef = ref<{ $el?: HTMLElement } | null>(null)
+const profileFormRef = ref<{ $el?: HTMLElement } | null>(null)
 
 function resolveMenuItem(path: string): MenuLeaf {
   const matched = flattenedMenuItems.value.find((item) => item.path === path)
@@ -124,6 +134,7 @@ function openProfileDialog() {
   profileForm.value = {
     displayName: authStore.displayName || authStore.userName,
   }
+  profileFieldErrors.value = { displayName: '' }
   profileDialogVisible.value = true
 }
 
@@ -133,12 +144,32 @@ function openPasswordDialog() {
     newPassword: '',
     confirmPassword: '',
   }
+  passwordFieldErrors.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
   passwordDialogVisible.value = true
+}
+
+function resolvePasswordFieldErrors(form: { oldPassword: string; newPassword: string; confirmPassword: string }) {
+  return {
+    oldPassword: form.oldPassword ? '' : '请填写旧密码',
+    newPassword: !form.newPassword ? '请填写新密码' : form.newPassword.length < 8 ? '新密码至少 8 位' : '',
+    confirmPassword: form.newPassword === form.confirmPassword ? '' : '两次输入的新密码不一致',
+  }
+}
+
+/** 就地提示出现后，把焦点移到弹窗里第一个出错的输入框 */
+function focusFirstInvalidField(container: HTMLElement | undefined) {
+  container?.querySelector<HTMLElement>('.el-form-item.is-error input')?.focus()
 }
 
 async function submitProfile() {
   if (!profileForm.value.displayName.trim()) {
-    ElMessage.warning('请填写昵称')
+    if (uiStyle.isHub) {
+      profileFieldErrors.value = { displayName: '请填写昵称' }
+      await nextTick()
+      focusFirstInvalidField(profileFormRef.value?.$el)
+    } else {
+      ElMessage.warning('请填写昵称')
+    }
     return
   }
   profileSubmitting.value = true
@@ -190,17 +221,28 @@ async function handleAvatarSelected(event: Event) {
 }
 
 async function submitPassword() {
-  if (!passwordForm.value.oldPassword || !passwordForm.value.newPassword) {
-    ElMessage.warning('请填写旧密码和新密码')
-    return
-  }
-  if (passwordForm.value.newPassword.length < 8) {
-    ElMessage.warning('新密码至少 8 位')
-    return
-  }
-  if (passwordForm.value.newPassword !== passwordForm.value.confirmPassword) {
-    ElMessage.warning('两次输入的新密码不一致')
-    return
+  // 枢纽风格把校验结果写到出错的字段下面并把焦点移过去；经典风格维持原来的三条消息提示
+  if (uiStyle.isHub) {
+    const fieldErrors = resolvePasswordFieldErrors(passwordForm.value)
+    passwordFieldErrors.value = fieldErrors
+    if (fieldErrors.oldPassword || fieldErrors.newPassword || fieldErrors.confirmPassword) {
+      await nextTick()
+      focusFirstInvalidField(passwordFormRef.value?.$el)
+      return
+    }
+  } else {
+    if (!passwordForm.value.oldPassword || !passwordForm.value.newPassword) {
+      ElMessage.warning('请填写旧密码和新密码')
+      return
+    }
+    if (passwordForm.value.newPassword.length < 8) {
+      ElMessage.warning('新密码至少 8 位')
+      return
+    }
+    if (passwordForm.value.newPassword !== passwordForm.value.confirmPassword) {
+      ElMessage.warning('两次输入的新密码不一致')
+      return
+    }
   }
   passwordSubmitting.value = true
   try {
@@ -308,6 +350,18 @@ onMounted(() => {
   <el-container class="layout-shell">
     <el-aside class="layout-aside" width="250px">
       <div class="brand-box">
+        <!-- 枢纽风格的刻度标记，只在枢纽下渲染；经典的徽章块由枢纽样式藏起来 -->
+        <svg
+          v-if="uiStyle.isHub"
+          class="brand-mark"
+          viewBox="0 0 100 100"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <circle cx="50" cy="50" r="44" />
+          <circle cx="50" cy="50" r="24" />
+          <circle class="brand-mark__core" cx="50" cy="50" r="9" />
+        </svg>
         <div class="brand-badge">WH</div>
         <div>
           <div class="brand-title">WorkHub</div>
@@ -349,15 +403,59 @@ onMounted(() => {
           </div>
         </nav>
         <div class="header-actions">
+          <!-- 界面风格切换（REQ-447e8c6a）：两种风格下都在铃铛左边同一个位置 -->
+          <div class="ui-style-switch" role="group" aria-label="界面风格">
+            <span class="ui-style-switch__label" aria-hidden="true">风格</span>
+            <div class="ui-style-switch__group">
+              <button
+                type="button"
+                class="ui-style-switch__opt"
+                :aria-pressed="uiStyle.style === 'classic'"
+                title="经典：原来的界面风格"
+                @click="uiStyle.setStyle('classic')"
+              >
+                经典
+              </button>
+              <button
+                type="button"
+                class="ui-style-switch__opt"
+                :aria-pressed="uiStyle.style === 'hub'"
+                title="枢纽：沿用登录页的风格"
+                @click="uiStyle.setStyle('hub')"
+              >
+                枢纽
+              </button>
+            </div>
+          </div>
           <el-tooltip content="通知" placement="bottom">
             <el-badge :value="unreadNotificationCount" :hidden="unreadNotificationCount === 0">
-              <el-button circle plain aria-label="通知" @click="openNotifications">
+              <el-button circle plain class="notification-button" aria-label="通知" @click="openNotifications">
+                <!-- 枢纽用线框铃铛，经典的实心图标由枢纽样式藏起来 -->
+                <svg
+                  v-if="uiStyle.isHub"
+                  class="bell-line"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M12 3.2V2.4" />
+                  <path d="M6.3 16.5h11.4c.8 0 1.3-.9.8-1.5l-1.4-1.9c-.3-.4-.5-1-.5-1.5V9.6a4.6 4.6 0 0 0-9.2 0v2c0 .5-.2 1.1-.5 1.5l-1.4 1.9c-.5.6 0 1.5.8 1.5z" />
+                  <path d="M10.2 19.6h3.6" />
+                </svg>
                 <el-icon><Bell /></el-icon>
               </el-button>
             </el-badge>
           </el-tooltip>
           <el-dropdown trigger="click" @command="handleUserCommand">
             <button class="user-menu-trigger" type="button">
+              <!-- 枢纽下的首字头像：没有头像图片时才出 -->
+              <span
+                v-if="uiStyle.isHub && !authStore.avatarDisplayUrl"
+                class="user-menu-initials"
+                aria-hidden="true"
+              >
+                {{ userInitials }}
+              </span>
               <img
                 v-if="authStore.avatarDisplayUrl"
                 class="user-menu-avatar"
@@ -422,8 +520,13 @@ onMounted(() => {
       </div>
     </el-drawer>
 
-    <el-dialog v-model="profileDialogVisible" title="个人信息" width="420px">
-      <el-form label-position="top">
+    <el-dialog
+      v-model="profileDialogVisible"
+      class="ui-shell-dialog"
+      title="个人信息"
+      width="420px"
+    >
+      <el-form ref="profileFormRef" label-position="top">
         <el-form-item label="头像">
           <div class="profile-avatar-row">
             <img
@@ -451,8 +554,18 @@ onMounted(() => {
         <el-form-item label="用户名">
           <el-input :model-value="authStore.userName" disabled />
         </el-form-item>
-        <el-form-item label="昵称">
+        <el-form-item
+          label="昵称"
+          :class="{ 'is-error': uiStyle.isHub && profileFieldErrors.displayName }"
+        >
           <el-input v-model="profileForm.displayName" maxlength="64" show-word-limit />
+          <p
+            v-if="uiStyle.isHub && profileFieldErrors.displayName"
+            class="ui-field-error"
+            role="alert"
+          >
+            {{ profileFieldErrors.displayName }}
+          </p>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -461,16 +574,51 @@ onMounted(() => {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="passwordDialogVisible" title="修改密码" width="420px">
-      <el-form label-position="top">
-        <el-form-item label="旧密码">
+    <el-dialog
+      v-model="passwordDialogVisible"
+      class="ui-shell-dialog"
+      title="修改密码"
+      width="420px"
+    >
+      <el-form ref="passwordFormRef" label-position="top">
+        <el-form-item
+          label="旧密码"
+          :class="{ 'is-error': uiStyle.isHub && passwordFieldErrors.oldPassword }"
+        >
           <el-input v-model="passwordForm.oldPassword" type="password" show-password />
+          <p
+            v-if="uiStyle.isHub && passwordFieldErrors.oldPassword"
+            class="ui-field-error"
+            role="alert"
+          >
+            {{ passwordFieldErrors.oldPassword }}
+          </p>
         </el-form-item>
-        <el-form-item label="新密码">
+        <el-form-item
+          label="新密码"
+          :class="{ 'is-error': uiStyle.isHub && passwordFieldErrors.newPassword }"
+        >
           <el-input v-model="passwordForm.newPassword" type="password" show-password />
+          <p
+            v-if="uiStyle.isHub && passwordFieldErrors.newPassword"
+            class="ui-field-error"
+            role="alert"
+          >
+            {{ passwordFieldErrors.newPassword }}
+          </p>
         </el-form-item>
-        <el-form-item label="确认新密码">
+        <el-form-item
+          label="确认新密码"
+          :class="{ 'is-error': uiStyle.isHub && passwordFieldErrors.confirmPassword }"
+        >
           <el-input v-model="passwordForm.confirmPassword" type="password" show-password />
+          <p
+            v-if="uiStyle.isHub && passwordFieldErrors.confirmPassword"
+            class="ui-field-error"
+            role="alert"
+          >
+            {{ passwordFieldErrors.confirmPassword }}
+          </p>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -799,5 +947,64 @@ onMounted(() => {
 .navigation-tab-close:hover {
   background: rgba(15, 118, 110, 0.12);
   color: #0f766e;
+}
+
+/* 界面风格切换（REQ-447e8c6a）：两种风格下都在铃铛左边同一个位置。
+   颜色走这组变量，这里给出经典取值；枢纽在 src/styles/hub/shell.css 里换掉。 */
+.ui-style-switch {
+  --ui-style-switch-bg: rgba(255, 255, 255, 0.78);
+  --ui-style-switch-line: rgba(15, 23, 42, 0.1);
+  --ui-style-switch-text: #475569;
+  --ui-style-switch-hover-text: #0f766e;
+  --ui-style-switch-on-bg: #f0fdfa;
+  --ui-style-switch-on-text: #0f766e;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 4px;
+}
+
+.ui-style-switch__label {
+  color: var(--ui-style-switch-text);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.ui-style-switch__group {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--ui-style-switch-line);
+  border-radius: 8px;
+  background: var(--ui-style-switch-bg);
+}
+
+.ui-style-switch__opt {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ui-style-switch-text);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.ui-style-switch__opt:hover {
+  color: var(--ui-style-switch-hover-text);
+}
+
+.ui-style-switch__opt[aria-pressed='true'] {
+  background: var(--ui-style-switch-on-bg);
+  color: var(--ui-style-switch-on-text);
+  font-weight: 700;
+}
+
+.ui-style-switch__opt:focus-visible {
+  outline: 2px solid #409eff;
+  outline-offset: 1px;
 }
 </style>

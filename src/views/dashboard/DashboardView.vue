@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { computed, onMounted, ref, watch } from 'vue'
 
 import { fetchIntakeDashboard } from '@/api/intake'
+import { useUiStyleStore } from '@/stores/uiStyle'
 import type { DashboardDemandTypeOption, DemandTypeFilter, IntakeDashboard } from '@/types/work-item'
 
 import {
@@ -15,6 +16,9 @@ const loading = ref(false)
 const reportGenerating = ref(false)
 const businessLineDemandType = ref<DemandTypeFilter>('ALL')
 const dashboard = ref<IntakeDashboard | null>(null)
+const uiStyle = useUiStyleStore()
+// 枢纽风格下加载失败用页内错误面板加重试；经典风格仍是消息提示
+const loadError = ref('')
 let dashboardFilterRevision = 0
 let dashboardRequestSequence = 0
 let dashboardLoadSequence = 0
@@ -31,6 +35,10 @@ const highlightedDemands = computed(() => dashboard.value?.highlightedDemands ||
 const businessLineRecordsCount = computed(() => dashboard.value?.businessLineRecordsCount || 0)
 const businessLineStats = computed(() => dashboard.value?.businessLineStats || [])
 const businessLineFilterLabel = computed(() => dashboard.value?.demandTypeLabel || '所有')
+/** 枢纽风格下还没拿到过数据时（首次加载中，或首次加载失败），下面两块没有内容可显示，也不该显示成「暂无数据」 */
+const hideEmptySections = computed(() => uiStyle.isHub && !dashboard.value)
+/** 指标区只在首次加载失败时收起；加载中要留着放转圈 */
+const hideMetricRow = computed(() => hideEmptySections.value && !loading.value)
 
 async function loadDashboard() {
   const requestedDemandType = businessLineDemandType.value
@@ -43,7 +51,14 @@ async function loadDashboard() {
     syncDashboardIfCurrent(refreshedDashboard, requestedDemandType, filterRevision, requestSequence)
   } catch (error) {
     if (filterRevision === dashboardFilterRevision && requestedDemandType === businessLineDemandType.value) {
-      ElMessage.error('加载工作台数据失败')
+      // 枢纽风格用页内错误面板加重试，经典风格维持消息提示
+      if (uiStyle.isHub) {
+        loadError.value = dashboard.value
+          ? '服务暂时不可用，请稍后重试；下方仍是上一次加载的结果。'
+          : '服务暂时不可用，请稍后重试。'
+      } else {
+        ElMessage.error('加载工作台数据失败')
+      }
     }
     console.error(error)
   } finally {
@@ -68,6 +83,8 @@ function syncDashboardIfCurrent(
   }
   latestAppliedDashboardRequest = requestSequence
   dashboard.value = refreshedDashboard
+  // 错误面板留到重新拿到数据时才收起，重试的过程中不会先闪一下「暂无数据」
+  loadError.value = ''
 }
 
 function formatDisplayTime(value: string | null | undefined) {
@@ -82,6 +99,21 @@ function formatDemandRatio(value: number | null | undefined) {
     return '0.00%'
   }
   return `${(value * 100).toFixed(2)}%`
+}
+
+/** 枢纽风格下指标卡底部的比例线：这张卡的需求数在当前范围全部需求里的占比 */
+function metricBarWidth(value: number) {
+  const total = businessLineRecordsCount.value
+  if (total <= 0 || !Number.isFinite(value) || value <= 0) {
+    return 0
+  }
+  return Math.min(100, Math.round((value / total) * 100))
+}
+
+/** 枢纽风格下时间线的节点跟着阶段变色：把阶段标签的类名映射成阶段色的类名，样式在 styles/hub/dashboard.css */
+function stageToneClass(groupTagClass: string) {
+  const stage = /stage-tag--(idle|developing|testing|release|paused)/.exec(groupTagClass)?.[1]
+  return stage ? `ui-stage--${stage}` : ''
 }
 
 async function generateProgressReportScreenshot() {
@@ -114,9 +146,11 @@ watch(businessLineDemandType, () => {
 </script>
 
 <template>
-  <div>
+  <div class="dashboard-page">
     <div class="page-header">
       <div>
+        <!-- 页标题只在枢纽风格下显示 -->
+        <h1 v-if="uiStyle.isHub" class="ui-page-title">工作台</h1>
         <p class="page-desc">按需求阶段和业务线快速查看未启动、开发中、测试中、待上线和已暂停的事项。</p>
       </div>
       <el-button
@@ -129,7 +163,26 @@ watch(businessLineDemandType, () => {
       </el-button>
     </div>
 
-    <div v-loading="loading" class="metric-card-row">
+    <!-- 枢纽风格：加载失败用页内错误面板加重试，不弹消息提示 -->
+    <div v-if="uiStyle.isHub && loadError" class="ui-load-error" role="alert">
+      <span class="ui-load-error__icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" focusable="false"><path d="M12 6.5v6M12 16.4v.1" /></svg>
+      </span>
+      <div class="ui-load-error__body">
+        <p class="ui-load-error__title">工作台数据加载失败</p>
+        <p class="ui-load-error__text">{{ loadError }}</p>
+      </div>
+      <el-button type="primary" :loading="loading" @click="loadDashboard">重试</el-button>
+    </div>
+
+    <!-- 首次加载时指标区还没有卡片，留出高度让转圈居中；「加载中…」文字只在枢纽风格下传给 v-loading -->
+    <div
+      v-show="!hideMetricRow"
+      v-loading="loading"
+      class="metric-card-row"
+      :class="{ 'metric-card-row--first-load': uiStyle.isHub && loading && !dashboard }"
+      :element-loading-text="uiStyle.isHub ? '加载中…' : undefined"
+    >
       <div
         v-for="card in demandCards"
         :key="card.key"
@@ -140,10 +193,13 @@ watch(businessLineDemandType, () => {
         <div class="metric-value">{{ card.value }}</div>
         <div class="metric-note">{{ card.note }}</div>
         <div class="metric-statuses">{{ card.statuses.join(' / ') }}</div>
+        <div v-if="uiStyle.isHub" class="metric-bar" aria-hidden="true">
+          <span :style="{ width: `${metricBarWidth(card.value)}%` }" />
+        </div>
       </div>
     </div>
 
-    <el-row :gutter="18" class="dashboard-section">
+    <el-row v-show="!hideEmptySections" :gutter="18" class="dashboard-section">
       <el-col :span="24">
         <div class="page-card content-card">
           <div class="section-header">
@@ -180,7 +236,7 @@ watch(businessLineDemandType, () => {
       </el-col>
     </el-row>
 
-    <el-row :gutter="18" class="dashboard-section">
+    <el-row v-show="!hideEmptySections" :gutter="18" class="dashboard-section">
       <el-col :span="24">
         <div class="page-card content-card">
           <h3>阶段性实施基线</h3>
@@ -189,6 +245,7 @@ watch(businessLineDemandType, () => {
               v-for="item in highlightedDemands"
               :key="`${item.groupLabel}-${item.id}`"
               :timestamp="formatDisplayTime(item.receivedAt)"
+              :class="uiStyle.isHub ? stageToneClass(item.groupTagClass) : ''"
             >
               <div class="demand-heading">
                 <div class="demand-title">{{ item.title }}</div>
