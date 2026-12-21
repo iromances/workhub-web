@@ -68,7 +68,8 @@ html[data-style='hub'] .brand-subtitle {
   line-height: 1.4;
 }
 
-/* 菜单自己滚动，品牌区留在顶部；背景里画那条竖向主干（跟着内容滚动） */
+/* 菜单自己滚动，品牌区留在顶部；背景里画那条竖向主干（跟着内容滚动）。
+   背景位置从内边距框起算，节点在内容区里：主干落在左内边距 24px + 27px，正好穿过节点的圆心 */
 html[data-style='hub'] .menu-panel {
   flex: 1 1 auto;
   min-height: 0;
@@ -78,7 +79,7 @@ html[data-style='hub'] .menu-panel {
   background-color: transparent;
   background-image: linear-gradient(var(--wh-stage-line), var(--wh-stage-line));
   background-size: 1px 100%;
-  background-position: 27px 0;
+  background-position: 51px 0;
   background-repeat: no-repeat;
   background-attachment: local;
   color: var(--wh-stage-text);
@@ -105,8 +106,13 @@ html[data-style='hub'] .menu-panel .el-sub-menu__title {
 }
 
 /* Element Plus 把左内边距写成按层级递增的 calc()，那条规则的特指度比上面高；
-   经典的 scoped 规则盖它也是用的 !important（AppLayout.vue 里的子菜单项），这里同样处理 */
-html[data-style='hub'] .menu-panel :is(.el-menu-item, .el-sub-menu__title) {
+   经典的 scoped 规则盖它也是用的 !important（AppLayout.vue 里的子菜单项写的是 34px），这里同样处理。
+   两边都是 !important 时比特指度：经典那条子菜单项规则带 4 个类/属性，这里要写到同级才压得过，
+   否则二级菜单项会退回 34px，文字贴到节点上 */
+html[data-style='hub'] .menu-panel .el-menu-item,
+html[data-style='hub'] .menu-panel .el-sub-menu__title,
+html[data-style='hub'] .menu-panel .el-sub-menu .el-menu-item,
+html[data-style='hub'] .menu-panel .el-sub-menu .el-sub-menu__title {
   padding-left: 44px !important;
 }
 
