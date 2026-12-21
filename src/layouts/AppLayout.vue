@@ -365,7 +365,7 @@ onMounted(() => {
         <div class="brand-badge">WH</div>
         <div>
           <div class="brand-title">WorkHub</div>
-          <div class="brand-subtitle">需求与项目协同中台</div>
+          <div class="brand-subtitle">Agent平台</div>
         </div>
       </div>
 
