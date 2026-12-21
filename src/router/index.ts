@@ -89,6 +89,13 @@ const router = createRouter({
           component: () => import('@/views/agent/AgentSignalConfigView.vue'),
           meta: { title: '信号配置', activeMenu: '/agents/signal-config', permission: 'agent:signal-config:view' },
         },
+        // REQ-8537152e v1.16：巡检中心是「Agent团队」下的独立菜单，三个级别的当前问题数与历史趋势，点卡片下钻到工单中心。
+        {
+          path: 'agents/patrol-center',
+          name: 'agent-patrol-center',
+          component: () => import('@/views/intake/PatrolDashboardView.vue'),
+          meta: { title: '巡检中心', activeMenu: '/agents/patrol-center', permission: 'agent:patrol-center:view' },
+        },
         {
           path: 'agents/:agentId',
           component: () => import('@/views/agent/AgentWorkspaceView.vue'),
@@ -274,11 +281,9 @@ const router = createRouter({
           meta: { title: '工单中心', activeMenu: '/demands/tickets', permission: 'demand:ticket:view' },
         },
         {
-          // REQ-8537152e 问题驾驶舱：入口在工单中心，不单独占菜单，权限沿用 demand:ticket:view
+          // REQ-8537152e v1.16：巡检中心原来的地址（入口曾在工单中心页头），现在跳到 /agents/patrol-center
           path: 'demands/tickets/dashboard',
-          name: 'demands-ticket-dashboard',
-          component: () => import('@/views/intake/PatrolDashboardView.vue'),
-          meta: { title: '问题驾驶舱', activeMenu: '/demands/tickets', permission: 'demand:ticket:view' },
+          redirect: '/agents/patrol-center',
         },
         {
           path: 'work-items',

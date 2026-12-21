@@ -1,7 +1,7 @@
 import type { TicketDashboardQuery, TicketDashboardTrendPoint } from '@/types/patrol'
 
 /**
- * 问题驾驶舱的纯逻辑（REQ-8537152e）：把后端的趋势点整理成画折线用的序列，并计算页面内 SVG 的坐标。
+ * 巡检中心的纯逻辑（REQ-8537152e，v1.16 前叫问题驾驶舱）：把后端的趋势点整理成画折线用的序列，并计算页面内 SVG 的坐标。
  * 统计口径在后端；页面没有图表库，折线用 SVG 直接画。
  */
 
