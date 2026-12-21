@@ -5,6 +5,8 @@ import { computed, onMounted, ref } from 'vue'
 import { fetchMcpPluginBundle } from '@/api/mcp'
 import type { McpPluginBundle } from '@/types/mcp'
 
+import { copyTextToClipboard } from './userManagement'
+
 const loading = ref(false)
 const bundle = ref<McpPluginBundle | null>(null)
 const activeMarketFile = ref('marketplace.json')
@@ -26,7 +28,7 @@ async function loadBundle() {
 
 async function copyText(text: string, successTip: string) {
   try {
-    await navigator.clipboard.writeText(text)
+    await copyTextToClipboard(text)
     ElMessage.success(successTip)
   } catch {
     ElMessage.warning('浏览器限制自动复制，请手动选择复制')
