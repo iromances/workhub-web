@@ -463,8 +463,9 @@ onBeforeUnmount(() => {
   line-height: 1.5;
 }
 
+/* 上下和右侧各留 1px：外框的边框是画在内缘的 inset 阴影，input 压上去后，自动填充的白底会把它盖住 */
 .login-form :deep(.el-input__wrapper) {
-  padding: 0 0 0 16px;
+  padding: 1px 1px 1px 16px;
 }
 
 /* 焦点环用前景色，强调色留给刻度盘中心和登录按钮 */
@@ -485,6 +486,11 @@ onBeforeUnmount(() => {
 .login-form :deep(.el-input__inner:-webkit-autofill) {
   box-shadow: 0 0 0 1000px #ffffff inset;
   -webkit-text-fill-color: var(--login-fg);
+}
+
+/* 自动填充的 input 是不透明白底，右侧圆角与外框同心，方角才不会从圆角处露出来 */
+.login-form :deep(.el-input__inner) {
+  border-radius: 0 calc(var(--login-radius) - 1px) calc(var(--login-radius) - 1px) 0;
 }
 
 .login-form :deep(.el-input__prefix-inner > :last-child),
