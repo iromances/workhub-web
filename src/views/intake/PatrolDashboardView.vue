@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * 问题驾驶舱（REQ-8537152e）：三个级别的当前问题数、超时提示与历史趋势。
+ * 巡检中心（REQ-8537152e）：三个级别的当前问题数、超时提示与历史趋势。
  * 统计口径是迭代工单，聚合在后端实时完成；页面只做筛选、展示与下钻。
- * 入口在工单中心，沿用工单的查看权限，不新增菜单与权限码。项目没有图表库，趋势用页面内 SVG 画。
+ * 「Agent团队」下的独立菜单（/agents/patrol-center，agent:patrol-center:view），点级别卡片下钻到工单中心。项目没有图表库，趋势用页面内 SVG 画。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -101,7 +101,7 @@ async function load() {
     trend.value = trendData
     hoverIndex.value = null
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载驾驶舱数据失败')
+    ElMessage.error(err instanceof Error ? err.message : '加载巡检中心数据失败')
   } finally {
     loading.value = false
   }
@@ -161,14 +161,13 @@ onMounted(async () => {
   <section class="page-card dashboard-page">
     <div class="page-header">
       <div>
-        <h2>问题驾驶舱</h2>
+        <h2>巡检中心</h2>
         <p class="subtitle">
           三个级别当前各有多少未关闭的工单、其中多少已超时，以及最近每天的新增、关闭与存量。统计口径是迭代工单，数据为打开或切换筛选时的实时值（{{ asOfText }}）。
         </p>
       </div>
       <div class="header-actions">
         <el-button @click="load">刷新</el-button>
-        <el-button @click="router.push({ name: 'demands-tickets' })">返回工单中心</el-button>
       </div>
     </div>
 

@@ -268,7 +268,7 @@ function drillParam(key: string): string {
 }
 
 /**
- * 问题驾驶舱下钻（REQ-8537152e）：带级别（可带业务线、来源）进来时套用到筛选栏。
+ * 巡检中心下钻（REQ-8537152e）：带级别（可带业务线、来源）进来时套用到筛选栏。
  * 列表没有「未关闭」这一项，进来后是该级别全部状态的工单。没有下钻参数时不动当前筛选。
  * @return 是否改动了筛选
  */
@@ -327,7 +327,6 @@ watch(() => [route.query.severity, route.query.businessLineCode, route.query.sou
         <p class="subtitle">承接数字员工巡检报告自动建单、会话中按需创建与手工新建的工单，管理开发、测试、验收、上线全流程（默认手工，各环节可独立开启自动）。</p>
       </div>
       <div class="header-actions">
-        <el-button @click="router.push({ name: 'demands-ticket-dashboard' })">问题驾驶舱</el-button>
         <el-button @click="loadList">刷新</el-button>
         <el-button v-if="canCreate" type="primary" @click="openCreateDialog">新建工单</el-button>
       </div>

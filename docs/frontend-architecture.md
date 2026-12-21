@@ -58,7 +58,7 @@
 - AI 配置页
 - 业务监测页
 - 系统预警页（`/ops/system-alerts`）。2026-12-19 日起「值班与责任表」「通报策略」「信号事件」「信号配置」不再放在这里的页签里，移到「Agent团队」目录下各成一个菜单，见下文「巡检团队的全局配置与独立菜单（REQ-8537152e v1.4）」。
-- 问题驾驶舱（`/demands/tickets/dashboard`，`demand:ticket:view`）。入口在工单中心页头，不单独占菜单，菜单高亮仍落在工单中心。
+- 巡检中心（`/agents/patrol-center`，`agent:patrol-center:view`）。「Agent团队」目录下的独立菜单；2026-12-21 起由工单中心页头的「问题驾驶舱」入口移来并改名，旧地址 `/demands/tickets/dashboard` 跳到这里，见下文「巡检中心（REQ-8537152e v1.16）」。
 - 系统管理 → MCP（`/system/mcp-resources`）。拥有资源查看权限的用户进入原管理页，个人访问令牌有单独页签。仅获 MCP 工具授权或有本人令牌记录的用户，进入后只挂载个人访问令牌面板。无工作台权限时，默认登录走 MCP 入口校验，保留站内指定回跳。
 - 系统管理 → 权限管理（`/system/permissions`）。角色与权限点的授权矩阵，以及菜单、按钮的维护，见下文「角色与权限管理」。
 - 系统用户页
@@ -336,8 +336,8 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
   - 「值班与责任表」`OncallRosterPanel`：按业务线（可按环境，空表示全部环境）配置主值班、备值班、开发负责人、业务负责人；列表可按业务线筛选，行内启用/停用、编辑、删除（v1.3 时编辑只能改是否启用与备注，v1.8 起六项都能改）。
   - 「通报策略」`NotifyPolicyPanel`：按业务线、环境、级别配置通报渠道（站内信、企微机器人）、响应与解决时限（分钟，留空表示不检查）、静默期（小时，留空用服务端默认值）；三项范围是唯一键（v1.3 时编辑不能改这三项，v1.8 起可以改）。
   - 两个面板的下拉（启用的业务线及其环境、平台活跃用户、默认静默小时数）来自 `GET /api/ops/oncall-roster/options`，不依赖工单或项目模块的权限。
-- 问题驾驶舱 `PatrolDashboardView`：三张级别卡片（当前未关闭的工单数，副数字是响应超时、解决超时）加合计卡，点击卡片带当前筛选与级别下钻到工单中心；筛选（业务线、环境、来源、是否把已上线算作未关闭）同时作用于卡片与趋势。趋势近 30 天或 90 天，可切「每日新增 / 每日关闭 / 日末未关闭」，按级别画三条折线。项目没有图表库，也没有引入：折线用页面内 SVG 直接画，坐标计算在 `patrolDashboard.ts`，鼠标悬停显示当天的三个值。
-- 工单中心：页头新增「问题驾驶舱」入口；接收驾驶舱下钻的路由参数 `severity`、`businessLineCode`、`sourceType` 并套用到筛选栏（列表没有「未关闭」这一项，下钻后是该级别全部状态的工单）。
+- 问题驾驶舱 `PatrolDashboardView`（2026-12-21 起改名巡检中心、移到「Agent团队」下，见下文「巡检中心（REQ-8537152e v1.16）」）：三张级别卡片（当前未关闭的工单数，副数字是响应超时、解决超时）加合计卡，点击卡片带当前筛选与级别下钻到工单中心；筛选（业务线、环境、来源、是否把已上线算作未关闭）同时作用于卡片与趋势。趋势近 30 天或 90 天，可切「每日新增 / 每日关闭 / 日末未关闭」，按级别画三条折线。项目没有图表库，也没有引入：折线用页面内 SVG 直接画，坐标计算在 `patrolDashboard.ts`，鼠标悬停显示当天的三个值。
+- 工单中心：页头新增「问题驾驶舱」入口（v1.16 起去掉，巡检中心成了独立菜单）；接收驾驶舱下钻的路由参数 `severity`、`businessLineCode`、`sourceType` 并套用到筛选栏（列表没有「未关闭」这一项，下钻后是该级别全部状态的工单）。
 - 工单详情抽屉：操作栏新增「确认工单」（未关闭且未确认过才显示，需要 `demand:ticket:operate`）；新增「时限与升级」区块，显示时限状态（待确认、已确认、已超过响应时限、已超过解决时限、已关闭）、响应与解决的到期时间及剩余时间、确认人与时间、升级记录、关闭时间。轨迹里新增「确认工单」「超时升级」两种动作。
 - 接口：类型在 `src/types/patrol.ts` 与 `src/types/iteration-ticket.ts`（`IterationTicket.sla`），调用在 `src/api/patrol.ts` 与 `src/api/iteration-ticket.ts`（`acknowledgeIterationTicket`）：`/api/ops/oncall-roster`、`/api/ops/notify-policy`、`/api/iteration-tickets/dashboard/overview`、`/api/iteration-tickets/dashboard/trend`、`POST /api/iteration-tickets/{id}/acknowledge`（带 `expectedVersion`）。
 - 纯逻辑：`src/views/ops/patrol/patrolConfig.ts`（环境与级别归一化、时限与静默期文案、两份表单的校验与默认级别）、`src/views/intake/ticketSla.ts`（时限状态、升级文案、剩余时间、能否确认）、`src/views/intake/patrolDashboard.ts`（趋势序列、纵轴上限与刻度、折线路径与坐标、下钻参数）。测试在 `tests/patrol-config.test.mjs`、`tests/ticket-sla.test.mjs`、`tests/patrol-dashboard.test.mjs`，共 21 项。
@@ -398,3 +398,16 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 - 新增独立页面（不套外壳的页面，例如新的授权页）要同步改两处并保持一致：`index.html` 内联脚本里的路径正则，和 `src/uiStyle.ts` 的 `STANDALONE_PATH_PATTERN`。`tests/ui-style.test.mjs` 核对内联脚本用的存储键、属性名和正则来源与 `uiStyle.ts` 一致。
 - 范围：枢纽下只有外壳、工作台、需求清单的列表部分按设计稿细调；其余页面只换基础皮肤，页面自己写的样式不改；需求清单的详情抽屉与各弹窗只跟随 Element Plus 的基础皮肤。
 - 测试：`tests/ui-style.test.mjs` 8 项，覆盖偏好的归一、读写、属性应用、独立页面判断、接入点一致性和「枢纽样式逐条挂在 `html[data-style='hub']` 之下」。全量 `node --test tests/*.test.mjs` 在 Node 22.22.0 下 194 项通过（Node 18.20.8 下新增的这个文件单独可以跑）；`npm run build` 的 TypeScript 检查 0 错误。
+
+## 2026-12-21 巡检中心（REQ-8537152e v1.16）
+
+问题驾驶舱从工单中心页头的入口移到「Agent团队」下，成为独立菜单并改名「巡检中心」。页面内容、统计口径、接口路径与下钻都不变；规格见后端仓库 REQ-8537152e 的 Proposal §16 与 Design §20。
+
+- 位置与权限：菜单「巡检中心」由后端迁移写入（权限码 `agent:patrol-center:view`，路由 `/agents/patrol-center`，排在「信号配置」之后），现在能看工单中心的角色由迁移自动补上这个菜单。两个查询接口（`/api/iteration-tickets/dashboard/overview`、`/trend`）有工单中心的查看权限或新菜单权限都能读。
+- 页面：仍是 `src/views/intake/PatrolDashboardView.vue`，路由 `/agents/patrol-center`（`agent-patrol-center`，写在 `agents/:agentId` 之前），标题改为「巡检中心」，去掉页头的「返回工单中心」（不再是工单中心的子页）。规格原定把文件移到 `views/agent/AgentPatrolCenterView.vue`，实施时主检出里另一项未提交的工作（REQ-a4dda753）刚改过这个文件，挪走会让它后续按原路径的修改落空，所以留在原处，等那项工作提交后再移。纯逻辑 `src/views/intake/patrolDashboard.ts` 不动：`severityTone` 被通报策略面板共用，`drillQuery` 是下钻到工单中心的参数。
+- 工单中心：页头的「问题驾驶舱」按钮去掉，接收下钻参数的逻辑不变；点「巡检中心」的级别卡片仍然带着筛选与级别进工单中心。
+- 旧地址：`/demands/tickets/dashboard` 重定向到 `/agents/patrol-center`。
+- 侧边栏：菜单由后端下发，前端没有对应路由的菜单不显示、目录不留空（`menuTree.ts`），所以后端先发布、前端未发布时这个菜单不出现，驾驶舱照旧从工单中心页头进入。
+- 测试：`tests/agent-patrol-pages.test.mjs` 新增 1 项（路由位置、组件与权限码、旧地址重定向、两处入口去掉、页面标题），`tests/menu-tree.test.mjs` 的迁移后菜单树加上「巡检中心」并新增 1 项（只有巡检中心时目录照常，没有路由时不显示也不留空目录），`tests/patrol-dashboard.test.mjs` 没改。全量 `node --test tests/*.test.mjs` 在 Node 22.24.0 下 206 项通过，`vue-tsc --noEmit -p tsconfig.app.json`、`tsc --noEmit -p tsconfig.node.json` 与 `vite build` 通过。
+- 发布顺序：后端先行（迁移建菜单、接口接受新权限），再发布前端，两边一起发也可以。前端先发而后端未发时，新路由要的权限点还不存在，所有账号进「巡检中心」都落到无权限页，旧地址跳过去也一样，而工单中心页头的入口已经去掉，这期间没有人能进这个页面。开发服务的前端读主检出，后端重启、迁移执行之前也是这样。
+- 没有在页面上实测：菜单要等后端重启、迁移在开发库执行之后才出现。

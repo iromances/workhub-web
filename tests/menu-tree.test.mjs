@@ -6,9 +6,12 @@ import { MCP_MENU_PATH, buildSidebarMenus, flattenMenuLeaves } from '../src/layo
 // 超管拿到的菜单树：REQ-7d8d38e3 之后与改造前写死的侧边栏一一对应，系统管理多出「权限管理」；
 // REQ-16c4487d 起数字员工不再是顶层菜单，和组织关系并列挂在「Agent团队」目录下；
 // REQ-8537152e v1.4 起值班与责任表、通报策略、信号事件、信号配置从「系统预警」的页签移到这个目录下，各是一个菜单。
+// REQ-8537152e v1.16 起巡检中心（原问题驾驶舱，入口曾在工单中心页头）也移到这个目录下，排在最后。
 // 工作项（work-item:view）不进侧边栏，后端在下发时已经去掉。
 const PATROL_MENUS = ['agent:oncall:view', 'agent:notify-policy:view', 'agent:signal-incident:view', 'agent:signal-config:view']
 const PATROL_PATHS = ['/agents/oncall', '/agents/notify-policy', '/agents/signal-incidents', '/agents/signal-config']
+const PATROL_CENTER = 'agent:patrol-center:view'
+const PATROL_CENTER_PATH = '/agents/patrol-center'
 const anything = () => true
 const menu = (key, label, path, children) => ({ key, label, ...(path ? { path } : {}), children: children ?? [] })
 const migratedTree = [
@@ -20,6 +23,7 @@ const migratedTree = [
     menu('agent:notify-policy:view', '通报策略', '/agents/notify-policy'),
     menu('agent:signal-incident:view', '信号事件', '/agents/signal-incidents'),
     menu('agent:signal-config:view', '信号配置', '/agents/signal-config'),
+    menu(PATROL_CENTER, '巡检中心', PATROL_CENTER_PATH),
   ]),
   menu('intake:view', '需求管理', null, [
     menu('intake:record:view', '需求清单', '/demands/list'),
@@ -58,11 +62,11 @@ function labels(items) {
   return items.map((item) => item.children?.length ? [item.label, labels(item.children)] : item.label)
 }
 
-test('迁移后的菜单树与改造前的侧边栏一一对应，数字员工、组织关系与巡检团队的四个页面挂在 Agent团队下，系统管理多出权限管理', () => {
+test('迁移后的菜单树与改造前的侧边栏一一对应，数字员工、组织关系、巡检团队的四个页面与巡检中心挂在 Agent团队下，系统管理多出权限管理', () => {
   const sidebar = buildSidebarMenus(migratedTree, (path) => knownPaths.has(path), false)
   assert.deepEqual(labels(sidebar), [
     '工作台',
-    ['Agent团队', ['数字员工', '组织关系', '值班与责任表', '通报策略', '信号事件', '信号配置']],
+    ['Agent团队', ['数字员工', '组织关系', '值班与责任表', '通报策略', '信号事件', '信号配置', '巡检中心']],
     ['需求管理', ['需求清单', '需求看板', '工单中心']],
     ['运维', ['服务监测', '业务监测', '系统预警']],
     ['项目管理', ['项目列表', '业务线', '中台系统管理', '团队', '支付配置']],
@@ -79,7 +83,7 @@ test('前端没有对应路由的菜单不显示，空目录随之去掉', () =>
   const sidebar = buildSidebarMenus(migratedTree, hasRoute, false)
   assert.deepEqual(labels(sidebar), [
     '工作台',
-    ['Agent团队', ['数字员工', '组织关系', '值班与责任表', '通报策略', '信号事件', '信号配置']],
+    ['Agent团队', ['数字员工', '组织关系', '值班与责任表', '通报策略', '信号事件', '信号配置', '巡检中心']],
     ['需求管理', ['需求清单', '需求看板', '工单中心']],
     ['项目管理', ['项目列表', '业务线', '中台系统管理', '团队', '支付配置']],
     ['系统管理', ['系统配置', 'AI配置', '账号管理', '权限管理', '角色管理', '权限审计', '系统集成', 'Job 管理', 'MCP', 'Function Call']],
@@ -90,7 +94,18 @@ test('组织关系未授权时后端不下发它，Agent团队目录下其余菜
   const agentsOnly = migratedTree.map((item) => item.key !== 'agent-team:view' ? item
     : { ...item, children: item.children.filter((child) => child.key !== 'agent:org:view') })
   assert.deepEqual(labels(buildSidebarMenus(agentsOnly, anything, false))[1],
-    ['Agent团队', ['数字员工', '值班与责任表', '通报策略', '信号事件', '信号配置']])
+    ['Agent团队', ['数字员工', '值班与责任表', '通报策略', '信号事件', '信号配置', '巡检中心']])
+})
+
+test('v1.16：只有工单中心查看权限的角色迁移后多了巡检中心；前端还没发布时它没有路由，不显示也不留空目录', () => {
+  const centerOnly = migratedTree.map((item) => item.key !== 'agent-team:view' ? item
+    : { ...item, children: item.children.filter((child) => child.key === PATROL_CENTER) })
+  assert.deepEqual(labels(buildSidebarMenus(centerOnly, anything, false))[1], ['Agent团队', ['巡检中心']])
+  // 后端先发布、前端还没发布的窗口期：巡检中心没有对应路由，只剩它的目录整个不出现
+  const beforeFrontend = (path) => knownPaths.has(path) && path !== PATROL_CENTER_PATH
+  assert.ok(!buildSidebarMenus(centerOnly, beforeFrontend, false).some((item) => item.label === 'Agent团队'), '目录不留空')
+  assert.ok(!buildSidebarMenus(migratedTree, beforeFrontend, false).some((item) => item.label === 'Agent团队'
+    && item.children.some((child) => child.path === PATROL_CENTER_PATH)))
 })
 
 test('只有巡检团队四个菜单的授权（原来只看系统预警的角色）时，目录下只有它们；前端还没发布时它们没有路由，不显示也不留空目录', () => {

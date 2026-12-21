@@ -4,6 +4,7 @@ import test from 'node:test'
 
 /**
  * REQ-8537152e v1.4：数字员工巡检团队的四个页面在「Agent团队」下各有独立路由，不再挂在系统预警页的页签里。
+ * REQ-8537152e v1.16：巡检中心（原问题驾驶舱）从工单中心页头的入口移到「Agent团队」下，旧地址跳过去。
  * 这里核对路由表与页面的静态结构：路径、页面组件、菜单权限码一一对应，顺序不会被 agents/:agentId 抢走。
  */
 const read = (relative) => readFileSync(new URL(relative, import.meta.url), 'utf8')
@@ -46,4 +47,34 @@ test('系统预警页不再有这四个页签与面板，工单详情抽屉的�
   const drawer = read('../src/views/intake/IterationTicketDetailDrawer.vue')
   assert.ok(drawer.includes('「Agent团队 → 信号事件 → 应检清单」'))
   assert.ok(!drawer.includes('「系统预警 → 信号事件'))
+})
+
+test('v1.16：巡检中心是 Agent团队下的独立菜单，旧地址跳过去，工单中心不再放入口', () => {
+  const employee = router.indexOf("path: 'agents/:agentId'")
+  const at = router.indexOf("path: 'agents/patrol-center'")
+  assert.ok(at > 0, '缺少路由 /agents/patrol-center')
+  assert.ok(at < employee, '/agents/patrol-center 必须写在 agents/:agentId 之前，否则会被当成员工 ID')
+  const route = router.slice(at, router.indexOf('},', at))
+  assert.ok(route.includes("import('@/views/intake/PatrolDashboardView.vue')"), '巡检中心复用原来的页面')
+  assert.ok(route.includes("permission: 'agent:patrol-center:view'"), '巡检中心的菜单权限码')
+  assert.ok(route.includes("activeMenu: '/agents/patrol-center'"), '巡检中心高亮自己')
+  assert.ok(route.includes("title: '巡检中心'"), '巡检中心的路由标题')
+  assert.ok(router.indexOf("path: 'agents/patrol-center'") > router.indexOf("path: 'agents/signal-config'"), '巡检中心排在信号配置之后')
+
+  const old = router.indexOf("path: 'demands/tickets/dashboard'")
+  assert.ok(old > 0, '旧地址保留')
+  const redirect = router.slice(old, router.indexOf('},', old))
+  assert.ok(redirect.includes("redirect: '/agents/patrol-center'"), '旧地址跳到巡检中心')
+  assert.ok(!redirect.includes('component:'), '旧地址不再挂页面')
+  assert.ok(!router.includes("name: 'demands-ticket-dashboard'"), '旧路由名不再存在')
+
+  const page = read('../src/views/intake/PatrolDashboardView.vue')
+  assert.ok(page.includes('<h2>巡检中心</h2>'), '页面标题')
+  assert.ok(page.includes("router.push({ name: 'demands-tickets', query: drillQuery(query.value, severity) })"), '点卡片仍下钻到工单中心')
+  for (const gone of ['问题驾驶舱', '驾驶舱', '返回工单中心']) {
+    assert.ok(!page.includes(gone), `巡检中心页面不应再有「${gone}」`)
+  }
+  const tickets = read('../src/views/intake/IterationTicketListView.vue')
+  assert.ok(!tickets.includes('问题驾驶舱'), '工单中心不再有驾驶舱入口')
+  assert.ok(!tickets.includes('demands-ticket-dashboard'), '工单中心不再跳旧路由')
 })
