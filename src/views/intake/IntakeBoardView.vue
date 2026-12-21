@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { fetchIntakeBoard } from '@/api/intake'
+import { businessLineLabel } from '@/constants/businessLine'
 import type { IntakeBoardGroupBy, IntakeBoardPerson, IntakeBoardRequirement } from '@/types/work-item'
 
 const router = useRouter()
@@ -214,8 +215,8 @@ onMounted(loadBoard)
               >
                 {{ item.priority }}
               </el-tag>
-              <span v-if="item.businessLine" class="requirement-card-business-line">
-                {{ item.businessLine }}
+              <span v-if="item.businessLine || item.businessLineCode" class="requirement-card-business-line">
+                {{ item.businessLineCode ? businessLineLabel(item.businessLineCode, item.businessLine) : item.businessLine }}
               </span>
             </div>
             <dl class="requirement-card-metrics">

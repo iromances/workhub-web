@@ -4,6 +4,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { approveMcpRequest, fetchMcpApprovals, rejectMcpRequest } from '@/api/mcp'
+import { businessLineLabel } from '@/constants/businessLine'
 import type { McpApprovalItem } from '@/types/mcp'
 
 const router = useRouter()
@@ -104,9 +105,9 @@ onMounted(loadList)
       <el-table-column prop="requesterUserName" label="发起员工" width="100" />
       <el-table-column prop="clientName" label="来源 AI" width="120" />
       <el-table-column prop="toolName" label="工具" width="170" />
-      <el-table-column label="业务线 / 环境" width="150">
+      <el-table-column label="业务线 / 环境" min-width="240">
         <template #default="{ row }">
-          {{ row.businessLineCode || '-' }} / {{ row.environmentCode || '-' }}
+          {{ row.businessLineCode ? businessLineLabel(row.businessLineCode, row.businessLineName) : '-' }} / {{ row.environmentCode || '-' }}
         </template>
       </el-table-column>
       <el-table-column label="拦截来源" width="110">
@@ -141,7 +142,7 @@ onMounted(loadList)
           <el-descriptions-item label="发起员工">{{ activeItem.requesterUserName }}</el-descriptions-item>
           <el-descriptions-item label="来源 AI">{{ activeItem.clientName || '-' }} ({{ activeItem.clientTier }})</el-descriptions-item>
           <el-descriptions-item label="工具名称">{{ activeItem.toolName }}</el-descriptions-item>
-          <el-descriptions-item label="业务线 / 环境">{{ activeItem.businessLineCode || '-' }} / {{ activeItem.environmentCode || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="业务线 / 环境">{{ activeItem.businessLineCode ? businessLineLabel(activeItem.businessLineCode, activeItem.businessLineName) : '-' }} / {{ activeItem.environmentCode || '-' }}</el-descriptions-item>
           <el-descriptions-item label="风控原因" :span="2">{{ activeItem.riskReason || '-' }}</el-descriptions-item>
           <el-descriptions-item label="参数指纹(SHA-256)" :span="2">
             <code>{{ activeItem.argumentsSha256 }}</code>

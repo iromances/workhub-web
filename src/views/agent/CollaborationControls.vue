@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import OrganizationChanges from './OrganizationChanges.vue'
-import { ref, watch } from 'vue'
+import { inject, ref, watch, type Ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PortalPager from './PortalPager.vue'
 import { usePortalPage } from './usePortalPage'
+import { scopeText } from './agentOrganization'
 import { readCollaboration as readOne, writeCollaboration as write } from '@/api/agentCollaboration'
-import type { Team } from '@/types/agentCollaboration'
+import type { AgentOptions } from '@/types/agent'
+import type { Scope, Team } from '@/types/agentCollaboration'
 import http from '@/api/http'
 
 interface Peer { differences?:{label:string;before:string;after:string;changed:boolean}[]; inspections?:{checkedAt:string;accepted:boolean;cardVersion:string}[]; id:string; teamId:string; alias:string; version:number; enabled:boolean; cardHash?:string; tenant:string; failures:number; reviewRequired:boolean; canRestore:boolean; endpointChanged:boolean; pendingCard?:string; protocolVersion:string }
@@ -27,6 +29,9 @@ function cell(k:string,v:unknown) {
 interface Assist { requirements?:string[]; id:string; version:number; teamId:string; summary:string; expiresAt:string }
 const props = defineProps<{section:string;teams:Team[];operate:boolean}>()
 const emit = defineEmits<{ saved:[] }>()
+// 范围里的业务线写「名称（编码）」：对照由协作工作台提供，没有时范围仍是「编码/环境」。
+const lineScopes = inject<Ref<AgentOptions['scopes']>>('agentLineScopes', ref<AgentOptions['scopes']>([]))
+const scopeLine=(scope:Scope)=>scopeText(scope.businessLineCode,scope.environmentCode,lineScopes.value)
 const quality = ref<Quality>()
 const teamId = ref(''), alias = ref(''), message = ref('')
 const busy = ref(false)
@@ -164,7 +169,7 @@ async function download() {
     <template v-if="operate && teams.some(t=>t.myGrants.some(g=>g.actions.includes('GOVERN')))">
       <h3>审批策略</h3>
       <article v-for="p in policies" :key="[p.team_id,p.line_code,p.env_code,p.action_code].join('/')">
-        {{ teams.find(t=>t.id===p.team_id)?.name }} · {{ p.line_code }} / {{ p.env_code }} · {{ titles[p.action_code] || p.action_code }}
+        {{ teams.find(t=>t.id===p.team_id)?.name }} · {{ scopeText(p.line_code,p.env_code,lineScopes) }} · {{ titles[p.action_code] || p.action_code }}
         · V{{ p.version }} · {{ p.levels===-1?'禁止':'L'+p.levels }} · 截止 {{ p.valid_until }} UTC
       </article>
     <PortalPager :list="policiesList" label="审批策略"/>
@@ -172,7 +177,7 @@ async function download() {
       <p>委派与改派至少一级，外发至少两级。禁止执行可选择 -1。首次发布的原版本填 0。</p>
       <div class="bar">
         <el-select v-model="teamId" placeholder="选择团队" @change="grantIndex=undefined"><el-option v-for="t in teams" :key="t.id" :value="t.id" :label="t.name"/></el-select>
-        <el-select v-model="grantIndex" placeholder="授权范围"><el-option v-for="(g,n) in grants()" :key="n" :value="n" :label="g.scope.businessLineCode+' / '+g.scope.environmentCode"/></el-select>
+        <el-select v-model="grantIndex" placeholder="授权范围"><el-option v-for="(g,n) in grants()" :key="n" :value="n" :label="scopeLine(g.scope)"/></el-select>
         <el-select v-model="policyAction"><el-option v-for="a in ['ASSIST','ASSIGN','REMOTE']" :key="a" :value="a" :label="titles[a] || a"/></el-select>
       </div>
       <div class="bar">

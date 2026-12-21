@@ -13,6 +13,7 @@ import {
   updateOpsMonitor,
 } from '@/api/ops'
 import { fetchProjectGroups } from '@/api/project'
+import { businessLineLabel } from '@/constants/businessLine'
 import { supportedEnvironmentPresets, toEnvironmentOptions } from '@/constants/environment'
 import { useAuthStore } from '@/stores/auth'
 import type {
@@ -742,7 +743,7 @@ onMounted(async () => {
               <el-option
                 v-for="line in businessLineOptions"
                 :key="line.id"
-                :label="line.businessLineName"
+                :label="businessLineLabel(line.businessLineCode, line.businessLineName)"
                 :value="line.businessLineCode"
               />
             </el-select>
@@ -836,7 +837,7 @@ onMounted(async () => {
               <el-option
                 v-for="line in businessLineOptions"
                 :key="line.id"
-                :label="line.businessLineName"
+                :label="businessLineLabel(line.businessLineCode, line.businessLineName)"
                 :value="line.businessLineCode"
               />
             </el-select>
@@ -928,7 +929,7 @@ onMounted(async () => {
           <el-option
             v-for="line in businessLineOptions"
             :key="line.id"
-            :label="line.businessLineName"
+            :label="businessLineLabel(line.businessLineCode, line.businessLineName)"
             :value="line.businessLineCode"
           />
         </el-select>
@@ -1066,7 +1067,7 @@ onMounted(async () => {
           <el-option
             v-for="line in businessLineOptions"
             :key="line.id"
-            :label="line.businessLineName"
+            :label="businessLineLabel(line.businessLineCode, line.businessLineName)"
             :value="line.businessLineCode"
           />
         </el-select>
@@ -1103,7 +1104,7 @@ onMounted(async () => {
     <div v-if="mqSelected" class="detail-summary">
       <div>
         <span class="summary-label">业务线</span>
-        <strong>{{ businessLineNameOf(mqSelected.businessLineCode) }}</strong>
+        <strong>{{ businessLineLabel(mqSelected.businessLineCode, businessLineNameOf(mqSelected.businessLineCode)) }}</strong>
       </div>
       <div>
         <span class="summary-label">环境</span>

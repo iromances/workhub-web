@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { saveAgent } from '@/api/agent'
+import { businessLineLabel } from '@/constants/businessLine'
 import type { AgentConfiguration, AgentDefinition, AgentOptions } from '@/types/agent'
 import { errorText, scopeKey, scopesFromKeys } from './agentPresentation'
 
@@ -16,7 +17,7 @@ const alertWebhook = ref('')
 const form = reactive<AgentConfiguration>({ name: '', description: '', providerConfigId: 0, model: null, scopes: [], maxConcurrentRuns: 1, alertLevel: 'P0', alertChannels: ['INBOX'] })
 const provider = computed(() => props.options.providers.find(item => item.id === form.providerConfigId))
 const scopeOptions = computed(() => props.options.scopes.flatMap(line => line.environments.map(environment => ({
-  value: `${line.businessLineCode}/${environment}`, label: `${line.businessLineName} / ${environment}`,
+  value: `${line.businessLineCode}/${environment}`, label: `${businessLineLabel(line.businessLineCode, line.businessLineName)} / ${environment}`,
 }))))
 const wecomSelected = computed(() => !!form.alertChannels?.includes('WECOM'))
 

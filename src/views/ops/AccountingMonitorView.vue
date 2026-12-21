@@ -35,6 +35,7 @@ import {
   type AccountingSqlEvidence as AccountingSqlEvidenceRow,
 } from '@/api/accounting'
 import { executeFuncCall, updateFuncCallSql } from '@/api/functionCall'
+import { businessLineLabel } from '@/constants/businessLine'
 import { useAuthStore } from '@/stores/auth'
 import type {
   AccountingDashboard,
@@ -113,7 +114,7 @@ const runnableConfigs = computed(() => configs.value.filter((item) => item.enabl
 const businessLineOptions = computed(() => {
   const map = new Map<string, string>()
   configs.value.forEach((item) => map.set(item.businessLineCode, item.businessLineName || item.businessLineCode))
-  return Array.from(map.entries()).map(([value, label]) => ({ value, label }))
+  return Array.from(map.entries()).map(([value, name]) => ({ value, label: businessLineLabel(value, name) }))
 })
 const canRun = computed(() => authStore.hasAnyPermission(['ops:accounting:run', 'ops:accounting:manage']))
 const canManage = computed(() => authStore.hasPermission('ops:accounting:manage'))
@@ -937,7 +938,7 @@ onMounted(() => {
           <el-option
             v-for="item in runnableConfigs"
             :key="item.id"
-            :label="`${item.businessLineName || item.businessLineCode} / ${item.systemName} / ${scenarioName(item.scenarioType)}`"
+            :label="`${businessLineLabel(item.businessLineCode, item.businessLineName)} / ${item.systemName} / ${scenarioName(item.scenarioType)}`"
             :value="item.id"
           />
         </el-select>
@@ -1080,7 +1081,7 @@ onMounted(() => {
         <el-tab-pane label="配置信息" name="info">
         <el-descriptions v-if="configDetail" :column="2" border class="config-descriptions">
           <el-descriptions-item label="业务线">
-            {{ configDetail.businessLineName || configDetail.businessLineCode }}（{{ configDetail.businessLineCode }}）
+            {{ businessLineLabel(configDetail.businessLineCode, configDetail.businessLineName) }}
           </el-descriptions-item>
           <el-descriptions-item label="环境">{{ configDetail.environmentCode }}</el-descriptions-item>
           <el-descriptions-item label="系统">{{ configDetail.systemName }}</el-descriptions-item>

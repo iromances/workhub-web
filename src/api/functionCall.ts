@@ -77,6 +77,8 @@ export interface FuncCallAuditItem {
   source: string
   operator: string
   businessLineCode: string
+  /** 业务线名称；旧后端不带，页面上只显示编码。 */
+  businessLineName?: string | null
   environmentCode: string
   renderedSql: string
   status: string

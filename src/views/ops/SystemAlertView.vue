@@ -20,6 +20,7 @@ import {
   updateSystemAlertRule,
 } from '@/api/ops'
 import { fetchProjectGroups } from '@/api/project'
+import { businessLineLabel } from '@/constants/businessLine'
 import { useAuthStore } from '@/stores/auth'
 import type {
   SystemAlertDashboard,
@@ -410,7 +411,7 @@ async function submit() {
 
 async function remove(row: SystemAlertScope) {
   await ElMessageBox.confirm(
-    `确认删除「${businessLineName(row.businessLineCode)} / ${row.environmentCode}」的关注配置？`,
+    `确认删除「${businessLineLabel(row.businessLineCode, businessLineName(row.businessLineCode))} / ${row.environmentCode}」的关注配置？`,
     '删除确认',
     { type: 'warning' },
   )
@@ -866,7 +867,7 @@ onBeforeUnmount(() => {
           <el-option
             v-for="line in businessLineOptions"
             :key="line.id"
-            :label="line.businessLineName"
+            :label="businessLineLabel(line.businessLineCode, line.businessLineName)"
             :value="line.businessLineCode"
           />
         </el-select>
@@ -943,7 +944,7 @@ onBeforeUnmount(() => {
           <el-option
             v-for="line in businessLineOptions"
             :key="line.id"
-            :label="line.businessLineName"
+            :label="businessLineLabel(line.businessLineCode, line.businessLineName)"
             :value="line.businessLineCode"
           />
         </el-select>
@@ -1034,7 +1035,7 @@ onBeforeUnmount(() => {
     <template v-else-if="activeTab === 'scopes'">
     <el-table v-loading="scopeLoading" :data="scopes" row-key="id">
       <el-table-column label="业务线" min-width="160">
-        <template #default="{ row }">{{ businessLineName(row.businessLineCode) }}</template>
+        <template #default="{ row }">{{ businessLineLabel(row.businessLineCode, businessLineName(row.businessLineCode)) }}</template>
       </el-table-column>
       <el-table-column prop="environmentCode" label="环境" width="90" />
       <el-table-column label="关注范围" width="130">
@@ -1128,7 +1129,7 @@ onBeforeUnmount(() => {
           <el-option
             v-for="line in businessLineOptions"
             :key="line.id"
-            :label="line.businessLineName"
+            :label="businessLineLabel(line.businessLineCode, line.businessLineName)"
             :value="line.businessLineCode"
           />
         </el-select>

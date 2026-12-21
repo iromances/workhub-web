@@ -8,6 +8,7 @@ import {
   fetchIterationTicketOptions,
   fetchIterationTickets,
 } from '@/api/iteration-ticket'
+import { businessLineLabel } from '@/constants/businessLine'
 import { useAuthStore } from '@/stores/auth'
 import type {
   IterationTicket,
@@ -350,7 +351,7 @@ watch(() => [route.query.severity, route.query.businessLineCode, route.query.sou
     <!-- 筛选栏：业务线 → 系统（随业务线联动）→ 级别 → 来源 → 开发人员 → 关键词 -->
     <div class="filter-bar">
       <el-select v-model="filter.businessLineCode" clearable filterable placeholder="业务线" style="width: 150px" @change="onFilterBusinessLineChange">
-        <el-option v-for="bl in options.businessLines" :key="bl.code" :value="bl.code" :label="bl.name" />
+        <el-option v-for="bl in options.businessLines" :key="bl.code" :value="bl.code" :label="businessLineLabel(bl.code, bl.name)" />
       </el-select>
       <el-select
         v-model="filter.systemName"
@@ -408,7 +409,7 @@ watch(() => [route.query.severity, route.query.businessLineCode, route.query.sou
         <template #default="{ row }">
           <div class="row-title">{{ row.title }}</div>
           <div class="row-meta">
-            <span>{{ row.businessLineName }}<template v-if="row.systemName"> / {{ row.systemName }}</template> / {{ row.environmentCode }}</span>
+            <span>{{ businessLineLabel(row.businessLineCode, row.businessLineName) }}<template v-if="row.systemName"> / {{ row.systemName }}</template> / {{ row.environmentCode }}</span>
             <span v-if="row.sourceType === 'AGENT_CHAT' || row.sourceType === 'AGENT_PATROL'">
               · {{ row.sourceType === 'AGENT_PATROL' ? '巡检自动建单' : '来自' }} {{ row.sourceAgentName || '数字员工' }}
               <el-button
@@ -487,7 +488,7 @@ watch(() => [route.query.severity, route.query.businessLineCode, route.query.sou
         </el-form-item>
         <el-form-item label="业务线" required>
           <el-select v-model="createForm.businessLineCode" filterable style="width: 100%" @change="onCreateBusinessLineChange">
-            <el-option v-for="bl in options.businessLines" :key="bl.code" :value="bl.code" :label="`${bl.name} (${bl.code})`" />
+            <el-option v-for="bl in options.businessLines" :key="bl.code" :value="bl.code" :label="businessLineLabel(bl.code, bl.name)" />
           </el-select>
         </el-form-item>
         <el-form-item label="所属系统">

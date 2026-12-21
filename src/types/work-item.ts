@@ -217,6 +217,8 @@ export interface ProjectProgressReportDemandBase {
   approvalCode: string
   proposerName: string
   receivedAt: string
+  /** 业务线编码；旧后端不带，报告里仍是名称。 */
+  businessLineCode?: string | null
 }
 
 export interface ProjectProgressReportDateItem {

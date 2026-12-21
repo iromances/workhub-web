@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { approveMcpRequest, fetchMcpApprovalDetail, rejectMcpRequest } from '@/api/mcp'
+import { businessLineLabel } from '@/constants/businessLine'
 import type { McpApprovalItem } from '@/types/mcp'
 
 const route = useRoute()
@@ -96,7 +97,7 @@ onMounted(loadDetail)
           <el-descriptions-item label="发起员工">{{ approval.requesterUserName }}</el-descriptions-item>
           <el-descriptions-item label="来源 AI">{{ approval.clientName || '-' }} ({{ approval.clientTier }})</el-descriptions-item>
           <el-descriptions-item label="调用工具">{{ approval.toolName }}</el-descriptions-item>
-          <el-descriptions-item label="业务线 / 环境">{{ approval.businessLineCode || '-' }} / {{ approval.environmentCode || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="业务线 / 环境">{{ approval.businessLineCode ? businessLineLabel(approval.businessLineCode, approval.businessLineName) : '-' }} / {{ approval.environmentCode || '-' }}</el-descriptions-item>
           <el-descriptions-item label="拦截来源">{{ approval.riskSource === 'AI_REVIEW' ? '独立 AI 风控审查' : '硬性风控规则' }}（{{ approval.riskLevel }}）</el-descriptions-item>
           <el-descriptions-item label="审批模式">{{ approval.approvalMode === 'SELF_CONFIRM' ? '发起人本人确认' : '指定审批角色确认' }}</el-descriptions-item>
           <el-descriptions-item label="风控原因" :span="2">{{ approval.riskReason || '-' }}</el-descriptions-item>

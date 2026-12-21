@@ -376,6 +376,8 @@ export interface McpApprovalItem {
   toolName: string
   capabilityGroup: string | null
   businessLineCode: string | null
+  /** 业务线名称；旧后端不带，页面上只显示编码。 */
+  businessLineName?: string | null
   environmentCode: string | null
   argumentsJson: string
   argumentsSha256: string

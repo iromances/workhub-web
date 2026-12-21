@@ -24,6 +24,7 @@ import {
   updatePaymentMerchantParamFromFile,
 } from '@/api/payment'
 import { fetchProjectGroups, fetchProjects } from '@/api/project'
+import { businessLineLabel } from '@/constants/businessLine'
 import { useAuthStore } from '@/stores/auth'
 import type {
   PaymentChannelDetail,
@@ -236,7 +237,7 @@ function formatProjectOption(project: ProjectSummary) {
 }
 
 function formatBusinessOption(business: { group: string; name: string; projectCount: number }) {
-  return `${business.name} / ${business.projectCount} 个项目`
+  return `${businessLineLabel(business.group, business.name)} / ${business.projectCount} 个项目`
 }
 
 function formatBindingProjectName(binding: PaymentProjectBinding) {
@@ -1338,7 +1339,7 @@ onActivated(async () => {
                 <el-option
                   v-for="businessLine in businessLines"
                   :key="businessLine.businessLineCode"
-                  :label="businessLine.groupName"
+                  :label="businessLineLabel(businessLine.businessLineCode, businessLine.groupName)"
                   :value="businessLine.businessLineCode"
                 />
               </el-select>
@@ -1457,9 +1458,9 @@ onActivated(async () => {
 
           <div class="section-title">项目用途绑定</div>
           <el-table v-loading="detailBindingsLoading" :data="selectedMerchantBindings" size="small" empty-text="当前商户暂无项目用途绑定">
-            <el-table-column label="业务" width="130" show-overflow-tooltip>
+            <el-table-column label="业务" min-width="190" show-overflow-tooltip>
               <template #default="{ row }">
-                {{ row.projectGroup || row.businessLineName || row.businessLine || '-' }}
+                {{ row.businessLineCode ? businessLineLabel(row.businessLineCode, row.businessLineName) : '-' }}
               </template>
             </el-table-column>
             <el-table-column label="项目" min-width="180" show-overflow-tooltip>
@@ -1620,9 +1621,9 @@ onActivated(async () => {
             size="small"
             empty-text="当前商户暂无项目用途绑定"
           >
-            <el-table-column label="业务" width="130" show-overflow-tooltip>
+            <el-table-column label="业务" min-width="190" show-overflow-tooltip>
               <template #default="{ row }">
-                {{ row.projectGroup || row.businessLineName || row.businessLine || '-' }}
+                {{ row.businessLineCode ? businessLineLabel(row.businessLineCode, row.businessLineName) : '-' }}
               </template>
             </el-table-column>
             <el-table-column label="项目" min-width="180" show-overflow-tooltip>
@@ -1735,7 +1736,7 @@ onActivated(async () => {
             :value="business.group"
           >
             <div class="business-option">
-              <span class="business-option-name">{{ business.name }}</span>
+              <span class="business-option-name">{{ businessLineLabel(business.group, business.name) }}</span>
               <span class="business-option-meta">{{ business.projectCount }} 个项目</span>
             </div>
           </el-option>
@@ -1837,7 +1838,7 @@ onActivated(async () => {
             :value="business.group"
           >
             <div class="business-option">
-              <span class="business-option-name">{{ business.name }}</span>
+              <span class="business-option-name">{{ businessLineLabel(business.group, business.name) }}</span>
               <span class="business-option-meta">{{ business.projectCount }} 个项目</span>
             </div>
           </el-option>

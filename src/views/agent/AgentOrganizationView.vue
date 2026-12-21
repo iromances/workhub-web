@@ -3,10 +3,11 @@ import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { addAgentSubordinate, fetchAgent, fetchAgentOptions, fetchAgentOrganization, fetchAgents, removeAgentRelation } from '@/api/agent'
+import { businessLineLabel } from '@/constants/businessLine'
 import { useAuthStore } from '@/stores/auth'
 import type { AgentDefinition, AgentOptions, AgentOrganization, AgentOrgTaskView, AgentRelationView } from '@/types/agent'
-import { businessLineOptions, initialOrganizationAgent, orgTaskStatusLabels, orgTaskSubject, relationScopeText, relationScopeUnavailable, subordinateCandidates, subordinateRequest } from './agentOrganization'
-import { errorText, localTime, scopeKey } from './agentPresentation'
+import { businessLineOptions, initialOrganizationAgent, orgTaskStatusLabels, orgTaskSubject, relationScopeText, relationScopeUnavailable, scopeText, subordinateCandidates, subordinateRequest } from './agentOrganization'
+import { errorText, localTime } from './agentPresentation'
 
 /**
  * 组织关系（REQ-16c4487d）：从员工配置页移出来的独立菜单，与「数字员工」并列，都挂在「Agent团队」目录下。
@@ -230,7 +231,7 @@ onDeactivated(() => { active = false })
                 <div class="relation-main">
                   <span class="relation-name">{{ view.name }}</span>
                   <el-tag v-if="!view.enabled" type="info" size="small">已停用</el-tag>
-                  <span class="relation-scope">范围 {{ relationScopeText(view) }}</span>
+                  <span class="relation-scope">范围 {{ relationScopeText(view, options.scopes) }}</span>
                   <el-tag v-if="relationScopeUnavailable(view)" type="warning" size="small">不在该员工当前授权范围内</el-tag>
                   <span v-if="view.duty" class="relation-duty">职责：{{ view.duty }}</span>
                 </div>
@@ -250,7 +251,7 @@ onDeactivated(() => { active = false })
                 </el-form-item>
                 <el-form-item label="业务线">
                   <el-select v-model="lineCode" clearable placeholder="不限业务线" :disabled="adding || !selectedCandidate">
-                    <el-option v-for="line in lineOptions" :key="line.code" :value="line.code" :label="line.name" />
+                    <el-option v-for="line in lineOptions" :key="line.code" :value="line.code" :label="businessLineLabel(line.code, line.name)" />
                   </el-select>
                 </el-form-item>
                 <el-form-item label="职责说明">
@@ -269,7 +270,7 @@ onDeactivated(() => { active = false })
                 <div class="relation-main">
                   <span class="relation-name">{{ view.name }}</span>
                   <el-tag v-if="!view.enabled" type="info" size="small">已停用</el-tag>
-                  <span class="relation-scope">范围 {{ relationScopeText(view) }}</span>
+                  <span class="relation-scope">范围 {{ relationScopeText(view, options.scopes) }}</span>
                   <el-tag v-if="relationScopeUnavailable(view)" type="warning" size="small">不在该员工当前授权范围内</el-tag>
                   <span v-if="view.duty" class="relation-duty">职责：{{ view.duty }}</span>
                 </div>
@@ -292,7 +293,7 @@ onDeactivated(() => { active = false })
                   <span v-else>{{ row.title }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="范围" min-width="140"><template #default="{ row }">{{ row.scope ? scopeKey(row.scope) : '—' }}</template></el-table-column>
+              <el-table-column label="范围" min-width="140"><template #default="{ row }">{{ row.scope ? scopeText(row.scope.businessLineCode, row.scope.environmentCode, options.scopes) : '—' }}</template></el-table-column>
               <el-table-column label="状态" width="150">
                 <template #default="{ row }">
                   <el-tag :type="statusTagType(row.status)" size="small">{{ orgTaskStatusLabels[row.status as AgentOrgTaskView['status']] || row.status }}</el-tag>

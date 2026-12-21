@@ -97,7 +97,7 @@
           </el-table-column>
           <el-table-column prop="operator" label="操作人" width="110" show-overflow-tooltip />
           <el-table-column label="目标库" min-width="150">
-            <template #default="{ row }">{{ row.businessLineCode }} / {{ row.environmentCode }}</template>
+            <template #default="{ row }">{{ businessLineLabel(row.businessLineCode, row.businessLineName) }} / {{ row.environmentCode }}</template>
           </el-table-column>
           <el-table-column label="状态" width="90">
             <template #default="{ row }">
@@ -183,7 +183,7 @@
           {{ auditDetail.source === 'MANUAL' ? '手动' : '系统' }} / {{ auditDetail.operator }}
         </el-descriptions-item>
         <el-descriptions-item label="目标库">
-          {{ auditDetail.businessLineCode }} / {{ auditDetail.environmentCode }}
+          {{ businessLineLabel(auditDetail.businessLineCode, auditDetail.businessLineName) }} / {{ auditDetail.environmentCode }}
         </el-descriptions-item>
       </el-descriptions>
       <pre class="sql-preview detail-sql">{{ auditDetail?.renderedSql }}</pre>
@@ -255,6 +255,7 @@ import {
   type FuncCallSqlItem,
   type FuncCallSqlSaveRequest,
 } from '@/api/functionCall'
+import { businessLineLabel } from '@/constants/businessLine'
 import { useAuthStore } from '@/stores/auth'
 
 const authStore = useAuthStore()

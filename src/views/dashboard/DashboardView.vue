@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { computed, onMounted, ref, watch } from 'vue'
 
 import { fetchIntakeDashboard } from '@/api/intake'
+import { businessLineLabel } from '@/constants/businessLine'
 import { useUiStyleStore } from '@/stores/uiStyle'
 import type { DashboardDemandTypeOption, DemandTypeFilter, IntakeDashboard } from '@/types/work-item'
 
@@ -99,6 +100,11 @@ function formatDemandRatio(value: number | null | undefined) {
     return '0.00%'
   }
   return `${(value * 100).toFixed(2)}%`
+}
+
+/** 统计表与时间线里的业务线：带了编码的是「名称（编码）」，没有编码（没对上业务线）时仍是名称。 */
+function formatBusinessLine(code: string | null | undefined, name: string | null | undefined) {
+  return code ? businessLineLabel(code, name) : (name || '-')
 }
 
 /** 枢纽风格下指标卡底部的比例线：这张卡的需求数在当前范围全部需求里的占比 */
@@ -217,7 +223,11 @@ watch(businessLineDemandType, () => {
             </el-radio-group>
           </div>
           <el-table :data="businessLineStats" border stripe>
-            <el-table-column prop="businessLine" label="业务线" min-width="180" />
+            <el-table-column label="业务线" min-width="180">
+              <template #default="{ row }">
+                {{ formatBusinessLine(row.businessLineCode, row.businessLine) }}
+              </template>
+            </el-table-column>
             <el-table-column prop="notStartedCount" label="未启动" width="100" align="right" />
             <el-table-column prop="developingCount" label="开发中" width="100" align="right" />
             <el-table-column prop="testingCount" label="测试中" width="100" align="right" />
@@ -257,7 +267,7 @@ watch(businessLineDemandType, () => {
                 <span>审批编号：{{ item.approvalCode || '-' }}</span>
                 <span>提出人：{{ item.proposerName || '-' }}</span>
                 <span>需求类型：{{ item.requirementType || '-' }}</span>
-                <span>业务线：{{ item.businessLine || '-' }}</span>
+                <span>业务线：{{ formatBusinessLine(item.businessLineCode, item.businessLine) }}</span>
               </div>
               <div class="demand-note">{{ item.note }}</div>
             </el-timeline-item>

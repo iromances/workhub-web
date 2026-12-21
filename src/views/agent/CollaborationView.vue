@@ -3,12 +3,15 @@ import TicketEvidenceForm from './TicketEvidenceForm.vue'
 import CollaborationControls from "./CollaborationControls.vue"
 import CollaborationSetup from "./CollaborationSetup.vue"
 import { nextRemoteCheck, reviewChoices } from './collaborationActions'
+import { scopeText } from './agentOrganization'
 import { provide, computed, ref, watch, onDeactivated, onActivated } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { fetchAgentOptions } from '@/api/agent'
 import { stopImpact, readPage, readRows, readCollaboration as read, writeCollaboration as write } from '@/api/agentCollaboration'
-import type { Capability, Team, Item, Page, Detail, Plan, Digest, Notice } from '@/types/agentCollaboration'
+import type { AgentOptions } from '@/types/agent'
+import type { Capability, Team, Item, Page, Detail, Plan, Digest, Notice, Scope } from '@/types/agentCollaboration'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -186,6 +189,11 @@ provide('invalidateCollaboration',()=>{
   loading.value=false
   error.value='无法读取当前数据，列表或权限已变化，请刷新'
 })
+// 范围里的业务线写「名称（编码）」：名称取数字员工选项，进入页面时读一次并交给子组件；读不到时范围仍是「编码/环境」。
+const lineScopes = ref<AgentOptions['scopes']>([])
+provide('agentLineScopes',lineScopes)
+void fetchAgentOptions().then(options=>{lineScopes.value=options.scopes},()=>{})
+const scopeLine=(scope:Scope)=>scopeText(scope.businessLineCode,scope.environmentCode,lineScopes.value)
 function resetForm() {
   candidate.value=peer.value=inputRef.value=observed.value=''
   requirements.value = ''
@@ -378,7 +386,7 @@ watch([()=>route.fullPath,()=>auth.userName,()=>auth.token],()=> {
         <el-alert v-if="detail.expired" title="交付基线已变化，本版核查已失效" type="warning" />
         <router-link v-if="detail.parentId" :to="home+'/items/'+detail.parentId">上游事项</router-link>
         <p v-for="child in detail.children" :key="child.id"><router-link :to="home+'/items/'+child.id">协助事项 · {{ child.objective }} · {{ names(child.status) }}</router-link></p>
-        <p>{{ detail.scope.businessLineCode }} / {{ detail.scope.environmentCode }} · {{ time(detail.window.from) }} — {{ time(detail.window.to) }}</p>
+        <p>{{ scopeLine(detail.scope) }} · {{ time(detail.window.from) }} — {{ time(detail.window.to) }}</p>
         <p>执行人 {{ detail.assigneeAgentId }}　复查人 {{ detail.reviewerAgentId }}　首交截止 {{ time(detail.originalDueAt) }}</p>
         <p>必检项　{{ detail.requiredChecks.join('、') }}</p>
         <div class="versions">
@@ -440,7 +448,7 @@ watch([()=>route.fullPath,()=>auth.userName,()=>auth.token],()=> {
         </article>
         <el-table :data="items" empty-text="当前范围无事项">
           <el-table-column label="事项" min-width="170"><template #default="{row}"><small>{{ names(row.kind) }}</small><br/><router-link :to="home+'/items/'+row.id">{{ row.objective }}</router-link></template></el-table-column>
-          <el-table-column label="范围"><template #default="{row}">{{ row.scope.businessLineCode }} / {{ row.scope.environmentCode }}</template></el-table-column>
+          <el-table-column label="范围"><template #default="{row}">{{ scopeLine(row.scope) }}</template></el-table-column>
           <el-table-column prop="assigneeAgentId" label="执行人"/>
           <el-table-column label="执行" min-width="90"><template #default="{row}">{{ names(row.attemptState) }}</template></el-table-column>
           <el-table-column label="报告复查" min-width="92"><template #default="{row}">{{ names(row.reviewState) }}</template></el-table-column>
@@ -461,7 +469,7 @@ watch([()=>route.fullPath,()=>auth.userName,()=>auth.token],()=> {
         <article v-for="t in directory.slice((directoryPage-1)*20,directoryPage*20)" :key="t.id">
           <strong>{{ t.name }} · {{ names(t.kind) }} · {{ t.zoneId }} · {{ t.enabled?'已启用':'已暂停' }}</strong>
           <p>负责人 {{ t.leaderAgentId }}　有效至 {{ time(t.validUntil) }}</p>
-          <p v-for="(g,index) in t.grants" :key="index">{{ g.subjectId }} · {{ g.scope.businessLineCode }} / {{ g.scope.environmentCode }} · {{ g.actions.map(names).join('、') }}</p>
+          <p v-for="(g,index) in t.grants" :key="index">{{ g.subjectId }} · {{ scopeLine(g.scope) }} · {{ g.actions.map(names).join('、') }}</p>
           <p v-for="p in plans.filter(p=>p.teamId===t.id)" :key="p.id">{{ p.agentId }} · {{ p.zoneId }} · 计划游标 {{ time(p.nextTrigger) }} · {{ p.requiredChecks.join('、') }}
             <el-button v-if="p.enabled && t.myGrants.some(g=>g.actions.includes('MANAGE'))" :disabled="busy" @click="unbind(p)">解绑计划</el-button>
             <span v-if="!p.enabled">已解绑</span>
@@ -477,7 +485,7 @@ watch([()=>route.fullPath,()=>auth.userName,()=>auth.token],()=> {
           <p>应交 {{ d.summary.due }}　实交 {{ d.summary.delivered }}　报告验收 {{ d.summary.accepted }}　迟交 {{ d.summary.late }}</p>
           <p v-for="line in d.lines" :key="line.id">
             <el-tag v-if="line.carry" type="warning">跨日风险</el-tag>
-            {{ line.scope.businessLineCode }} / {{ line.scope.environmentCode }}　
+            {{ scopeLine(line.scope) }}　
             <router-link :to="home+'/items/'+line.id">{{line.objective}}</router-link>　
             {{ !line.delivery?'缺报':line.delivery>line.deadline?'迟交':'按时交付' }}　{{line.accepted?'报告已通过':''}}
             <br/>责任人 {{line.riskOwner || '未记录'}}　<span v-if="!line.delivery">缺口 · 尚未提交</span>

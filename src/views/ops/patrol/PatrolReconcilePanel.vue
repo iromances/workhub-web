@@ -7,6 +7,7 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { fetchPatrolReconcile, fetchPatrolSuperiors } from '@/api/signal'
+import { businessLineLabel } from '@/constants/businessLine'
 import type { LineReconcile, PatrolReconcileView, SuperiorOption } from '@/types/signal'
 import { formatUtc } from './signalConfig'
 import { RECONCILE_TONE_TEXT, briefReportText, briefText, reconcileSummary, reconcileTasks, reconcileTone } from './patrolCheck'
@@ -24,8 +25,7 @@ const loading = ref(false)
 const view = ref<PatrolReconcileView | null>(null)
 
 function lineText(code: string): string {
-  const line = props.lines.find(item => item.code === code)
-  return line && line.name !== code ? `${line.name}（${code}）` : code
+  return businessLineLabel(code, props.lines.find(item => item.code === code)?.name)
 }
 
 function superiorText(item: SuperiorOption): string {
