@@ -399,6 +399,19 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 - 范围：枢纽下只有外壳、工作台、需求清单的列表部分按设计稿细调；其余页面只换基础皮肤，页面自己写的样式不改；需求清单的详情抽屉与各弹窗只跟随 Element Plus 的基础皮肤。
 - 测试：`tests/ui-style.test.mjs` 8 项，覆盖偏好的归一、读写、属性应用、独立页面判断、接入点一致性和「枢纽样式逐条挂在 `html[data-style='hub']` 之下」。全量 `node --test tests/*.test.mjs` 在 Node 22.22.0 下 194 项通过（Node 18.20.8 下新增的这个文件单独可以跑）；`npm run build` 的 TypeScript 检查 0 错误。
 
+## 2026-12-21 业务线展示统一为名称（编码）（REQ-a4dda753）
+
+需求发起人提出页面、报告、巡检里涉及业务线的地方只写编码看不懂，要求统一成「业务线名称（业务线编码）」。规格、证据与后端的对应改动见后端仓库 REQ-a4dda753，这里只记前端的约定。
+
+- 写法只有一个来源：`src/constants/businessLine.ts` 的 `businessLineLabel(code, name)`。有名称时是「名称（编码）」（全角括号、中间没有空格，例如「保费分期（BL000001）」）；名称为空、名称与编码相同、或对照里没有这个编码时只写编码；`*` 写「全部业务线」。常量 `ALL_BUSINESS_LINES`、`ALL_BUSINESS_LINES_LABEL` 也在这里。`src/views/ops/patrol/patrolConfig.ts` 原样再导出这三个名字，四个巡检面板不用改。
+- 这个函数只管写法、不取名称。名称来自接口（通知、MCP 二次授权、函数调用审计的响应带 `businessLineName`；工作台进度报告的需求带 `businessLineCode`）或本页已经加载的选项（`fetchProjectGroups`、`fetchAgentOptions` 等）。不要为了显示另起接口取名称，也不要在组件里自己再拼一遍「名称（编码）」。
+- 范围文字（业务线加环境）用 `src/views/agent/agentOrganization.ts` 的 `scopeText(code, env, lines)`，名称对照由调用方传入，取不到时是「编码/环境」。全站只有这一种写法（业务线与环境之间是不带空格的「/」），与后端工位指引的范围文字一致，不要再加改分隔的参数。
+- 只改给人看的文字。表单项、下拉与单选的值、路由参数 `businessLineCode`、请求参数、去重用的键仍然是编码（`scopeKey`、`scopesFromKeys` 不变）；选项文字是「名称（编码）」加原有的后半段（GitLab 组、项目数、环境）。
+- 下拉里如果用了自定义插槽，插槽里的文字要一起改，只改 `label` 的话展开后看不到变化。
+- 列宽：写「名称（编码）」的列不要用固定的 `width`，用 `min-width` 留出余地（支付绑定表的「业务」列最小 190，MCP 二次授权表的「业务线 / 环境」列最小 240），否则文字会被截断或折成两行。
+- 测试：`tests/business-line.test.mjs` 核对写法表、再导出与范围文字，与后端 `BusinessLineLabelsTest` 是同一组用例，改写法时两边一起改。`agentOrganization.ts`、`iterationTicket.ts`、`patrolConfig.ts` 在运行时依赖 `constants/businessLine`，加载它们的测试要用能跟随相对导入的 `tests/load-ts-module.mjs`。
+- 关系不限业务线、但对方自己的授权范围有限时，写「不限业务线：范围」，不要用括号把范围包起来（范围里已经有一层括号）。名称与编码分两行显示的几处（服务监测与账务监测的列表）保留原版式。
+
 ## 2026-12-21 巡检中心（REQ-8537152e v1.16）
 
 问题驾驶舱从工单中心页头的入口移到「Agent团队」下，成为独立菜单并改名「巡检中心」。页面内容、统计口径、接口路径与下钻都不变；规格见后端仓库 REQ-8537152e 的 Proposal §16 与 Design §20。
