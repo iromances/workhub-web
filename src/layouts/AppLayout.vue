@@ -11,6 +11,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from '@/api/notification'
+import { businessLineLabel } from '@/constants/businessLine'
 import AppMenuItem from '@/layouts/AppMenuItem.vue'
 import { layoutViewKey } from '@/layouts/layoutViewKey'
 import { buildSidebarMenus, flattenMenuLeaves } from '@/layouts/menuTree'
@@ -514,7 +515,7 @@ onMounted(() => {
               <el-button link type="primary" size="small" @click="copyNotificationContent(item)">复制</el-button>
             </span>
           </div>
-          <span class="notification-meta">{{ item.businessLineCode || '-' }} · {{ item.environmentCode || '-' }} · {{ item.createdAt }}</span>
+          <span class="notification-meta">{{ item.businessLineCode ? businessLineLabel(item.businessLineCode, item.businessLineName) : '-' }} · {{ item.environmentCode || '-' }} · {{ item.createdAt }}</span>
           <span class="notification-content">{{ item.content || '' }}</span>
         </article>
       </div>

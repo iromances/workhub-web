@@ -1,4 +1,10 @@
 import type { ProjectProgressReport, ProjectProgressReportDemand, ProjectProgressReportReleasedDemand, ProjectProgressReportSummary } from '@/types/work-item'
+import { businessLineLabel } from '../../constants/businessLine'
+
+/** 报告里的业务线：后端带了编码时写「名称（编码）」，没带（旧后端）时仍是名称。 */
+function reportBusinessLine(demand: Pick<ProjectProgressReportDemand, 'businessLine' | 'businessLineCode'>): string {
+  return demand.businessLineCode ? businessLineLabel(demand.businessLineCode, demand.businessLine) : demand.businessLine
+}
 
 export interface ReportDemandStatusTheme {
   color: string
@@ -176,7 +182,7 @@ function drawPendingReleaseDemands(context: CanvasRenderingContext2D, demands: P
     setFont(context, 15, 900)
     drawText(context, ellipsizeText(context, demand.title, width - statusWidth - 92), x + 38, cursorY + 13, 15, 900, '#0f172a')
     drawTag(context, demand.demandStatus, statusX, cursorY + 11, statusWidth, theme)
-    const meta = `审批编号：${demand.approvalCode} · 提出人：${demand.proposerName} · 业务线：${demand.businessLine} · ${demand.receivedAt}`
+    const meta = `审批编号：${demand.approvalCode} · 提出人：${demand.proposerName} · 业务线：${reportBusinessLine(demand)} · ${demand.receivedAt}`
     setFont(context, 12, 500)
     drawText(context, ellipsizeText(context, meta, width - 38), x + 38, cursorY + 43, 12, 500, '#64748b')
     const dateItems = demand.dateItems || []
@@ -213,7 +219,7 @@ function drawWeeklyReleasedDemands(context: CanvasRenderingContext2D, demands: P
     drawText(context, title, titleX, cursorY + 13, 15, 900, '#0f172a')
     drawTag(context, requirementType, requirementTypeX, cursorY + 11, requirementTypeWidth, requirementTypeTheme)
     drawTag(context, demand.demandStatus, statusX, cursorY + 11, statusWidth, statusTheme)
-    const meta = `审批编号：${demand.approvalCode} · 提出人：${demand.proposerName} · 业务线：${demand.businessLine} · 上线日期：${demand.releasedTime}`
+    const meta = `审批编号：${demand.approvalCode} · 提出人：${demand.proposerName} · 业务线：${reportBusinessLine(demand)} · 上线日期：${demand.releasedTime}`
     setFont(context, 12, 500)
     drawText(context, ellipsizeText(context, meta, width - 38), x + 38, cursorY + 43, 12, 500, '#64748b')
     cursorY += RELEASED_ROW_STEP

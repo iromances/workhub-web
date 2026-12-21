@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch, type Ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PortalPager from './PortalPager.vue'
 import { usePortalPage } from './usePortalPage'
+import { scopeText } from './agentOrganization'
 import { writeCollaboration as write } from '@/api/agentCollaboration'
-import type { Team } from '@/types/agentCollaboration'
+import type { AgentOptions } from '@/types/agent'
+import type { Scope, Team } from '@/types/agentCollaboration'
 
 const kinds:Record<string,string>={ZONE:'组织时区',GRANTS:'授权范围'}
 const states:Record<string,string>={PENDING:'待审批',APPLIED:'已执行',REJECTED:'已驳回'}
@@ -17,6 +19,9 @@ function describe(r:Change) {
 function person(s?:string) {return !s?'尚未审批':s.length>30?'成员 '+s.slice(0,8):s}
 interface Change { canDecide?:boolean;currentVersion?:boolean;expires_at?:string; before_summary?:string;decided_by?:string; id:string; applicant:string; kind:string; body:string; status:string; version:number; digest:string; decision_reason?:string }
 const props=defineProps<{ teams:Team[] }>()
+// 范围里的业务线写「名称（编码）」：对照由协作工作台提供，没有时范围仍是「编码/环境」。
+const lineScopes = inject<Ref<AgentOptions['scopes']>>('agentLineScopes', ref<AgentOptions['scopes']>([]))
+const scopeLine=(scope:Scope)=>scopeText(scope.businessLineCode,scope.environmentCode,lineScopes.value)
 const selected=ref('')
 const available=computed(()=>props.teams.filter(t=>t.myGrants.some(g=>g.actions.includes('GOVERN'))))
 const team=computed(()=>available.value.find(t=>t.id===selected.value))
@@ -64,7 +69,7 @@ async function send(row?:Change,approve=false) {
         <p v-if="r.expires_at">审批截止　{{ new Date(r.expires_at).toLocaleString('zh-CN',{hour12:false}) }} {{r.status==='PENDING' && !r.currentVersion?'已失效':''}}</p>
         <p>审批人　{{ person(r.decided_by) }}　{{ r.decision_reason }}</p>
         <details><summary>核对冻结信息</summary><small>摘要 {{r.digest}}</small>
-          <p v-for="(g,i) in JSON.parse(r.body).grants || []" :key="i">{{person(g.subjectId)}} · {{g.scope.businessLineCode}} / {{g.scope.environmentCode}} · {{g.actions.join('、')}}</p>
+          <p v-for="(g,i) in JSON.parse(r.body).grants || []" :key="i">{{person(g.subjectId)}} · {{scopeLine(g.scope)}} · {{g.actions.join('、')}}</p>
         </details>
         <template v-if="r.status==='PENDING' && r.canDecide">
           <el-button :disabled="!reason.trim()" @click="send(r,true)">批准并执行</el-button>

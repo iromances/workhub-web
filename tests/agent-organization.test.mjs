@@ -2,15 +2,17 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import ts from 'typescript'
+import { loadTsModule } from './load-ts-module.mjs'
 
-/** 纯逻辑模块（只有类型导入）转译后直接加载，沿用 agent-conversation.test.mjs 的做法。 */
+/** 只带类型导入的纯逻辑模块转译后直接加载，沿用 agent-conversation.test.mjs 的做法。 */
 async function loadModule(relativePath) {
   const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8')
   const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext } }).outputText
   return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 }
 
-const organization = await loadModule('../src/views/agent/agentOrganization.ts')
+// agentOrganization.ts 在运行时依赖 constants/businessLine（展示写法），要用能跟随相对导入的加载器
+const organization = await loadTsModule(new URL('../src/views/agent/agentOrganization.ts', import.meta.url))
 const conversation = await loadModule('../src/views/agent/agentConversation.ts')
 
 const options = { scopes: [
@@ -48,11 +50,28 @@ test('添加下属的请求体去掉首尾空白，留空表示不限业务线�
 
 test('关系范围文案区分限定业务线、不限业务线与已不在授权范围内', () => {
   const scopes = [{ businessLineCode: 'BL000012', environmentCode: 'TEST' }, { businessLineCode: 'BL000012', environmentCode: 'PROD' }]
+  // 没有业务线名称的对照（数字员工选项还没读到或读取失败）：范围只写编码
   assert.equal(organization.relationScopeText({ businessLineCode: 'BL000012', scopes, unrestricted: false }), 'BL000012/TEST、BL000012/PROD')
   assert.equal(organization.relationScopeText({ businessLineCode: 'BL000012', scopes: [], unrestricted: false }), 'BL000012')
-  assert.equal(organization.relationScopeText({ businessLineCode: null, scopes, unrestricted: false }), '不限业务线（BL000012/TEST、BL000012/PROD）')
+  // 不限业务线但有效范围有限：写成「不限业务线：范围」，不用括号包住范围
+  assert.equal(organization.relationScopeText({ businessLineCode: null, scopes, unrestricted: false }), '不限业务线：BL000012/TEST、BL000012/PROD')
   assert.equal(organization.relationScopeText({ businessLineCode: null, scopes, unrestricted: true }), '不限业务线')
   assert.equal(organization.relationScopeText({ businessLineCode: null, scopes: [], unrestricted: false }), '不限业务线')
+  // 给了数字员工选项里的业务线：范围写「名称（编码）/环境」
+  const lines = [{ businessLineCode: 'BL000012', businessLineName: '保费分期', environments: ['TEST', 'PROD'] }]
+  assert.equal(organization.relationScopeText({ businessLineCode: 'BL000012', scopes, unrestricted: false }, lines), '保费分期（BL000012）/TEST、保费分期（BL000012）/PROD')
+  // Tasks T-06 条件 2 的用例：给了「BL000001 → 保费分期」
+  const premium = [{ businessLineCode: 'BL000001', businessLineName: '保费分期' }]
+  const premiumScopes = [{ businessLineCode: 'BL000001', environmentCode: 'TEST' }, { businessLineCode: 'BL000001', environmentCode: 'PROD' }]
+  assert.equal(organization.relationScopeText({ businessLineCode: 'BL000001', scopes: premiumScopes, unrestricted: false }, premium), '保费分期（BL000001）/TEST、保费分期（BL000001）/PROD')
+  assert.equal(organization.relationScopeText({ businessLineCode: 'BL000012', scopes: [], unrestricted: false }, lines), '保费分期（BL000012）')
+  const unrestricted = organization.relationScopeText({ businessLineCode: null, scopes, unrestricted: false }, lines)
+  assert.equal(unrestricted, '不限业务线：保费分期（BL000012）/TEST、保费分期（BL000012）/PROD')
+  // 括号只来自业务线本身（每个范围一个），没有外层包装
+  assert.equal((unrestricted.match(/（/g) || []).length, scopes.length)
+  assert.equal(organization.relationScopeText({ businessLineCode: null, scopes, unrestricted: true }, lines), '不限业务线')
+  // 选项里没有这条业务线（已停用）：仍是编码
+  assert.equal(organization.relationScopeText({ businessLineCode: 'BL000099', scopes: [], unrestricted: false }, lines), 'BL000099')
   assert.equal(organization.relationScopeUnavailable({ businessLineCode: 'BL000012', scopeAvailable: false }), true)
   assert.equal(organization.relationScopeUnavailable({ businessLineCode: 'BL000012', scopeAvailable: true }), false)
   assert.equal(organization.relationScopeUnavailable({ businessLineCode: null, scopeAvailable: false }), false)

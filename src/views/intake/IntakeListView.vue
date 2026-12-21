@@ -56,6 +56,7 @@ import {
   updateIntakeZentaoLink,
 } from '@/api/intake'
 import { fetchProjectGroups, fetchSelectableProjectInvolvedSystems } from '@/api/project'
+import { businessLineLabel } from '@/constants/businessLine'
 import { fetchDeveloperOptions } from '@/api/system-config'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStyleStore } from '@/stores/uiStyle'
@@ -437,7 +438,18 @@ function resolveDevelopmentProjectGroup() {
 }
 
 function formatProjectGroupOption(item: ProjectGroup) {
-  return `${item.groupName} / ${item.gitlabGroupName || '未配置 GitLab 组'}`
+  return `${businessLineLabel(item.businessLineCode, item.businessLineName)} / ${item.gitlabGroupName || '未配置 GitLab 组'}`
+}
+
+/** 需求上的业务线：对上了编码的是「名称（编码）」，没对上编码时仍是原来那段文字。 */
+function formatIntakeBusinessLine(code: string | null | undefined, name: string | null | undefined) {
+  return code ? businessLineLabel(code, name) : (name || '-')
+}
+
+/** 阶段操作弹窗里的所属业务线：按编码在本页的业务线里取到名称时是「名称（编码）」，取不到时仍是编码。 */
+function formatStageProjectGroup(code: string) {
+  const line = projectGroups.value.find((item) => item.businessLineCode === code)
+  return line ? businessLineLabel(line.businessLineCode, line.businessLineName) : code
 }
 
 let detailRequestToken = 0
@@ -3913,7 +3925,7 @@ onMounted(loadBaseData)
           <el-option
             v-for="item in projectGroups.filter((group) => group.enabled)"
             :key="item.id"
-            :label="item.groupName"
+            :label="businessLineLabel(item.businessLineCode, item.businessLineName)"
             :value="item.businessLineCode"
           />
         </el-select>
@@ -4003,7 +4015,7 @@ onMounted(loadBaseData)
                 <div class="requirement-tooltip-row"><span>审批编号</span><strong>{{ row.approvalCode || '-' }}</strong></div>
                 <div class="requirement-tooltip-row"><span>提出人</span><strong>{{ row.proposerName || '-' }}</strong></div>
                 <div class="requirement-tooltip-row"><span>提交时间</span><strong>{{ resolveSubmittedTime(row) }}</strong></div>
-                <div class="requirement-tooltip-row"><span>业务线</span><strong>{{ row.businessLine || '-' }}</strong></div>
+                <div class="requirement-tooltip-row"><span>业务线</span><strong>{{ formatIntakeBusinessLine(row.businessLineCode, row.businessLine) }}</strong></div>
                 <div v-if="row.activeTodoCount" class="requirement-tooltip-row"><span>未完成待办</span><strong>{{ row.activeTodoCount }}</strong></div>
               </div>
             </template>
@@ -4283,7 +4295,7 @@ onMounted(loadBaseData)
             :disabled="fromWecom && item.enabled === false"
           >
             <div class="project-group-option">
-              <span class="project-group-option-name">{{ item.groupName }}</span>
+              <span class="project-group-option-name">{{ businessLineLabel(item.businessLineCode, item.businessLineName) }}</span>
               <span class="project-group-option-meta">{{ item.gitlabGroupName || '未配置 GitLab 组' }}</span>
             </div>
           </el-option>
@@ -4372,7 +4384,7 @@ onMounted(loadBaseData)
               <div class="task-evaluation-toolbar">
                 <span class="task-evaluation-toolbar-label">所属业务线</span>
                 <span class="task-project-group-select">
-                  {{ projectGroups.find((item) => item.businessLineCode === stageActionForm.projectGroup)?.groupName || stageActionForm.projectGroup || '请先完善需求本身的业务线' }}
+                  {{ formatStageProjectGroup(stageActionForm.projectGroup) || '请先完善需求本身的业务线' }}
                 </span>
               </div>
             </div>
@@ -4883,7 +4895,7 @@ onMounted(loadBaseData)
                       <el-descriptions-item label="所在部门">{{ selectedDetail.structuredData.department || '-' }}</el-descriptions-item>
                       <el-descriptions-item label="业务线">
                         <span class="copyable-detail-value">
-                          <span>{{ selectedDetail.structuredData.businessLine || '-' }}</span>
+                          <span>{{ formatIntakeBusinessLine(selectedDetail.structuredData.businessLineCode, selectedDetail.structuredData.businessLine) }}</span>
                           <el-button v-if="canUpdateMetadata" link size="small" @click.stop="openBusinessLineDialog">编辑</el-button>
                         </span>
                       </el-descriptions-item>

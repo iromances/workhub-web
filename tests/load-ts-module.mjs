@@ -7,6 +7,8 @@ import ts from 'typescript'
 const IMPORT = /^import\s+(type\s+)?[^;'"]*?from\s*['"](\.[^'"]+)['"]/gm
 /** 转译结果里剩下的相对导入：依赖已经拼进同一个模块，这条语句去掉。 */
 const RELATIVE_IMPORT = /^import\s+[^;]*?from\s+['"]\.[^'"]*['"];?/gm
+/** 转译结果里剩下的相对再导出（export … from './x'）：这些名字已由依赖在那个模块里导出，再导出一次会重名，这条语句去掉。 */
+const RELATIVE_REEXPORT = /^export\s+\{[^}]*\}\s*from\s+['"]\.[^'"]*['"];?/gm
 
 function compile(source) {
   return ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext } }).outputText
@@ -31,7 +33,7 @@ export async function loadTsModule(entry) {
       if (match[1]) continue
       visit(resolve(dirname(path), /\.ts$/.test(match[2]) ? match[2] : `${match[2]}.ts`))
     }
-    compiled.push(compile(source).replace(RELATIVE_IMPORT, ''))
+    compiled.push(compile(source).replace(RELATIVE_IMPORT, '').replace(RELATIVE_REEXPORT, ''))
   }
   visit(resolve(file))
   const code = compiled.join('\n')

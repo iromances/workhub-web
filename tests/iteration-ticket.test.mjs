@@ -1,17 +1,10 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import ts from 'typescript'
 
-async function loadModule(relativePath) {
-  const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8')
-  const compiled = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext },
-  }).outputText
-  return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
-}
+import { loadTsModule } from './load-ts-module.mjs'
 
-const ticketMod = await loadModule('../src/views/intake/iterationTicket.ts')
+// iterationTicket.ts 在运行时依赖 constants/businessLine（业务线的展示写法），要用能跟随相对导入的加载器
+const ticketMod = await loadTsModule(new URL('../src/views/intake/iterationTicket.ts', import.meta.url))
 
 const sampleTicket = {
   devOwner: 'dev1',
@@ -122,8 +115,9 @@ test('systemFilterOptions deduplicates shared systems without business line and 
     allOptions.map(o => o.value),
     ['assets-saps', 'scf-order', 'workhub-server', 'xxt-pay'],
   )
-  assert.equal(allOptions[0].label, 'assets-saps（资产A 等 2 条业务线）')
-  assert.equal(allOptions[1].label, 'scf-order（保费分期）')
+  // 业务线写「名称（编码）」，与系统名之间用「 · 」隔开，避免括号套括号
+  assert.equal(allOptions[0].label, 'assets-saps · 资产A（BL000002） 等 2 条业务线')
+  assert.equal(allOptions[1].label, 'scf-order · 保费分期（BL000001）')
   assert.equal(allOptions[3].label, 'xxt-pay（中台）')
 
   const bl1Options = ticketMod.systemFilterOptions(sampleSystems, 'BL000001')
@@ -131,6 +125,13 @@ test('systemFilterOptions deduplicates shared systems without business line and 
     { value: 'scf-order', label: 'scf-order' },
     { value: 'xxt-pay', label: 'xxt-pay（中台）' },
   ])
+})
+
+test('systemFilterOptions falls back to the business line code alone when the owner has no name', () => {
+  const options = ticketMod.systemFilterOptions([
+    { systemName: 'legacy-app', systemScope: 'BUSINESS_LINE', businessLineCode: 'BL000012', businessLineName: '' },
+  ], '')
+  assert.deepEqual(options, [{ value: 'legacy-app', label: 'legacy-app · BL000012' }])
 })
 
 test('reconcileSystemName clears mismatched systems on line switch but preserves middle-platform and valid systems', () => {

@@ -10,6 +10,7 @@ import {
   triggerIterationTicketRecheck,
   updateIterationTicket,
 } from '@/api/iteration-ticket'
+import { businessLineLabel } from '@/constants/businessLine'
 import type {
   IterationTicket,
   IterationTicketAction,
@@ -371,7 +372,7 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
           </el-button>
         </div>
         <div class="meta-grid">
-          <div><span class="k">业务线/环境：</span>{{ ticket.businessLineName }}（{{ ticket.businessLineCode }}） / {{ ticket.environmentCode }}</div>
+          <div><span class="k">业务线/环境：</span>{{ businessLineLabel(ticket.businessLineCode, ticket.businessLineName) }} / {{ ticket.environmentCode }}</div>
           <div><span class="k">所属系统：</span>{{ ticket.systemName || '—' }}</div>
           <div><span class="k">来源：</span>{{ sourceText }}</div>
           <div><span class="k">创建人：</span>{{ ticket.createdBy }} · {{ localTime(ticket.createdAt) }}</div>

@@ -1,6 +1,10 @@
 import type { AgentDefinition, AgentOptions, AgentOrgTaskView, AgentRelationView, AgentSubordinateRequest } from '@/types/agent'
+import { businessLineLabel } from '../../constants/businessLine'
 
 export interface BusinessLineOption { code: string; name: string }
+
+/** 业务线名称的对照：数字员工选项里的 scopes（或其中一部分），只用编码与名称两项。 */
+export type LineNames = readonly { businessLineCode: string; businessLineName: string }[]
 
 /** 添加下属时可选的业务线：启用业务线里属于所选员工授权范围的那些；员工未限定授权范围时全部可选。 */
 export function businessLineOptions(candidate: Pick<AgentDefinition, 'configuration'>, options: Pick<AgentOptions, 'scopes'>): BusinessLineOption[] {
@@ -26,11 +30,29 @@ export function subordinateRequest(
   return { agentId, businessLineCode: businessLineCode?.trim() || null, duty: duty?.trim() || null }
 }
 
-/** 关系的有效范围文案，口径同工位指引的组织关系段。 */
-export function relationScopeText(view: Pick<AgentRelationView, 'businessLineCode' | 'scopes' | 'unrestricted'>): string {
-  const scopes = view.scopes.map(scope => `${scope.businessLineCode}/${scope.environmentCode}`).join('、')
-  if (view.businessLineCode === null) return view.unrestricted || !scopes ? '不限业务线' : `不限业务线（${scopes}）`
-  return scopes || view.businessLineCode
+/**
+ * 范围文字「名称（编码）/环境」：名称取自数字员工选项（lines），对照里没有这条业务线时是「编码/环境」。
+ * 全站只有这一种写法，与后端工位指引里的范围文字一致。对照由页面传入，这里不取数。
+ */
+export function scopeText(businessLineCode: string, environmentCode: string, lines: LineNames): string {
+  const name = lines.find(line => line.businessLineCode === businessLineCode)?.businessLineName
+  return `${businessLineLabel(businessLineCode, name)}/${environmentCode}`
+}
+
+/**
+ * 关系的有效范围文案，口径同工位指引的组织关系段；lines 是业务线名称的对照，不给时范围只写编码。
+ * 关系不限业务线、但对方自己的授权范围有限时写「不限业务线：范围」，不用括号包住范围（范围里已经有一层括号）。
+ */
+export function relationScopeText(
+  view: Pick<AgentRelationView, 'businessLineCode' | 'scopes' | 'unrestricted'>,
+  lines: LineNames = [],
+): string {
+  const scopes = view.scopes.map(scope => scopeText(scope.businessLineCode, scope.environmentCode, lines)).join('、')
+  if (view.businessLineCode === null) return view.unrestricted || !scopes ? '不限业务线' : `不限业务线：${scopes}`
+  return scopes || businessLineLabel(
+    view.businessLineCode,
+    lines.find(line => line.businessLineCode === view.businessLineCode)?.businessLineName,
+  )
 }
 
 /** 关系限定的业务线已不在对方当前授权范围内。 */

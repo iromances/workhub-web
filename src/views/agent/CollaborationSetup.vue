@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch, type Ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { Capability, Grant, Team, Scope } from '@/types/agentCollaboration'
+import type { AgentOptions } from '@/types/agent'
 import { stopImpact, writeCollaboration as write } from '@/api/agentCollaboration'
+import { scopeText } from './agentOrganization'
 
 const props = defineProps<{ teams:Team[]; cap:Capability; section:string }>()
 const emit = defineEmits<{ saved:[] }>()
+// 范围里的业务线写「名称（编码）」：对照由协作工作台提供，没有时范围仍是「编码/环境」。
+const lineScopes = inject<Ref<AgentOptions['scopes']>>('agentLineScopes', ref<AgentOptions['scopes']>([]))
+const scopeLine=(scope:Scope)=>scopeText(scope.businessLineCode,scope.environmentCode,lineScopes.value)
 const mode = ref(''), teamId = ref(''), worker = ref(''), line = ref(''), env = ref('')
 const from = ref<Date>(), to = ref<Date>(), deadline = ref<Date>(), until = ref<Date>()
 const name = ref(''), kind = ref('INSPECTION'), lead = ref(''), takeover = ref('')
@@ -115,7 +120,7 @@ async function submit(enable:boolean) {
         <el-form-item label="团队"><el-select v-model="teamId"><el-option v-for="t in authorized" :key="t.id" :label="t.name" :value="t.id"/></el-select></el-form-item>
         <template v-if="mode!=='digests'">
           <el-form-item label="授权范围"><el-radio-group :model-value="line+'/'+env">
-            <el-radio v-for="(g,n) in ranges" :key="n" :value="g.scope.businessLineCode+'/'+g.scope.environmentCode" @change="line=g.scope.businessLineCode;env=g.scope.environmentCode">{{ g.scope.businessLineCode }} / {{ g.scope.environmentCode }}</el-radio>
+            <el-radio v-for="(g,n) in ranges" :key="n" :value="g.scope.businessLineCode+'/'+g.scope.environmentCode" @change="line=g.scope.businessLineCode;env=g.scope.environmentCode">{{ scopeLine(g.scope) }}</el-radio>
           </el-radio-group></el-form-item>
           <el-form-item label="受派员工"><el-input v-model="worker" placeholder="员工 ID"/></el-form-item>
           <el-form-item v-if="mode==='items' && cap.a2a" label="独立测试对端"><el-switch v-model="remote"/>仅校验合成材料，需另行发送</el-form-item>

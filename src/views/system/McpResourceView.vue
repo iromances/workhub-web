@@ -19,6 +19,7 @@ import {
   updateMcpResource,
 } from '@/api/mcp'
 import { fetchProjectGroups, fetchSelectableProjectInvolvedSystems } from '@/api/project'
+import { businessLineLabel as lineLabel } from '@/constants/businessLine'
 import { toEnvironmentOptions } from '@/constants/environment'
 import { useAuthStore } from '@/stores/auth'
 import type {
@@ -987,7 +988,7 @@ function businessLineLabel(row: McpResource) {
   const codes = row.businessLineCodes?.length ? row.businessLineCodes : [row.businessLineCode].filter(Boolean)
   return codes.map((code) => {
     const line = businessLineOptions.value.find((item) => item.businessLineCode === code)
-    return line?.businessLineName ? `${code} · ${line.businessLineName}` : code
+    return lineLabel(code, line?.businessLineName)
   })
 }
 
@@ -1052,7 +1053,7 @@ watch(
             <el-option
               v-for="line in businessLineOptions"
               :key="line.id"
-              :label="`${line.businessLineCode} · ${line.businessLineName}`"
+              :label="lineLabel(line.businessLineCode, line.businessLineName)"
               :value="line.businessLineCode"
             />
           </el-select>
@@ -1438,7 +1439,7 @@ watch(
               <el-option
                 v-for="line in businessLineOptions"
                 :key="line.id"
-                :label="`${line.businessLineCode} · ${line.businessLineName}`"
+                :label="lineLabel(line.businessLineCode, line.businessLineName)"
                 :value="line.businessLineCode"
               />
             </el-select>

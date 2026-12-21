@@ -16,6 +16,7 @@ import {
   updateSystemRole,
   updateSystemRoleStatus,
 } from '@/api/system'
+import { businessLineLabel } from '@/constants/businessLine'
 import { useAuthStore } from '@/stores/auth'
 import type { McpCapabilityGroupSummary, McpRolePolicySaveRequest } from '@/types/mcp'
 import type { SysRole, SysRoleSaveRequest } from '@/types/system'
@@ -441,7 +442,7 @@ onMounted(loadRoles)
           <el-option
             v-for="line in businessLines"
             :key="line.businessLineCode"
-            :label="`${line.businessLineName} (${line.businessLineCode})`"
+            :label="businessLineLabel(line.businessLineCode, line.businessLineName)"
             :value="line.businessLineCode"
           />
         </el-select>

@@ -7,6 +7,7 @@ import type {
   IterationTicketSystemOption,
   IterationTicketTransitionPayload,
 } from '@/types/iteration-ticket'
+import { businessLineLabel } from '../../constants/businessLine'
 
 export const TICKET_STATUS_META: { code: IterationTicketStatus; label: string; tagType: 'info' | 'primary' | 'warning' | 'success' | 'danger' }[] = [
   { code: 'PENDING_DEV', label: '待开发', tagType: 'info' },
@@ -133,10 +134,10 @@ function systemFilterLabel(systemName: string, owners: IterationTicketSystemOpti
   if (lineSelected) return systemName
   if (owners.length === 1) {
     const owner = owners[0]!
-    return `${systemName}（${owner.businessLineName || owner.businessLineCode}）`
+    return `${systemName} · ${businessLineLabel(owner.businessLineCode, owner.businessLineName)}`
   }
   const first = owners[0]!
-  return `${systemName}（${first.businessLineName || first.businessLineCode} 等 ${owners.length} 条业务线）`
+  return `${systemName} · ${businessLineLabel(first.businessLineCode, first.businessLineName)} 等 ${owners.length} 条业务线`
 }
 
 /** 切换筛选业务线后校正已选系统：清空业务线时保留所有启用系统，切换到具体业务线时清除不属于该线的系统。 */

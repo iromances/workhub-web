@@ -9,6 +9,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { fetchIterationTicketOptions } from '@/api/iteration-ticket'
 import { fetchTicketDashboardOverview, fetchTicketDashboardTrend } from '@/api/patrol'
+import { businessLineLabel } from '@/constants/businessLine'
 import type { IterationTicketOptions } from '@/types/iteration-ticket'
 import type {
   TicketDashboardOverview,
@@ -177,7 +178,7 @@ onMounted(async () => {
           <el-option
             v-for="line in options.businessLines"
             :key="line.code"
-            :label="line.name === line.code ? line.code : `${line.name}（${line.code}）`"
+            :label="businessLineLabel(line.code, line.name)"
             :value="line.code"
           />
         </el-select>

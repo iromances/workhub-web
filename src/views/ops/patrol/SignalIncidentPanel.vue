@@ -22,6 +22,7 @@ import {
   fetchSignalMergeRules,
   updateSignalMergeRule,
 } from '@/api/signal'
+import { businessLineLabel } from '@/constants/businessLine'
 import { useAuthStore } from '@/stores/auth'
 import PatrolChecklistPanel from './PatrolChecklistPanel.vue'
 import PatrolReconcilePanel from './PatrolReconcilePanel.vue'
@@ -78,8 +79,7 @@ const section = ref<Section>('incidents')
 const lineOptions = ref<{ code: string; name: string; environments: string[] }[]>([])
 
 function lineText(code: string): string {
-  const line = lineOptions.value.find(item => item.code === code)
-  return line && line.name !== code ? `${line.name}（${code}）` : code
+  return businessLineLabel(code, lineOptions.value.find(item => item.code === code)?.name)
 }
 
 // ---- 事件列表 ----

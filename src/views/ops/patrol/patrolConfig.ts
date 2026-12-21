@@ -1,4 +1,5 @@
 import type { NotifyChannel, NotifyPolicy, NotifyPolicyPayload, OncallRole, OncallRosterEntry, OncallRosterPayload } from '@/types/patrol'
+import { ALL_BUSINESS_LINES, ALL_BUSINESS_LINES_LABEL, businessLineLabel } from '../../../constants/businessLine'
 
 /**
  * 值班与责任表、通报策略的纯逻辑（REQ-8537152e）：只做文案、归一化与表单校验。
@@ -8,9 +9,8 @@ import type { NotifyChannel, NotifyPolicy, NotifyPolicyPayload, OncallRole, Onca
  */
 
 export const ALL_ENVIRONMENTS = ''
-/** 表示「全部业务线」的业务线编码：这样的配置对所有业务线生效，某条业务线自己配了就优先用它的。 */
-export const ALL_BUSINESS_LINES = '*'
-export const ALL_BUSINESS_LINES_LABEL = '全部业务线'
+// 业务线的展示写法与「全部业务线」的常量是全站共用的（REQ-a4dda753），这里原样再导出，四个面板与既有单测不用改。
+export { ALL_BUSINESS_LINES, ALL_BUSINESS_LINES_LABEL, businessLineLabel } from '../../../constants/businessLine'
 
 export const ONCALL_ROLES: { code: OncallRole; label: string; description: string }[] = [
   { code: 'PRIMARY', label: '主值班', description: 'P0、P1 的巡检通报第一时间发给他' },
@@ -34,12 +34,6 @@ export function normalizeEnvironment(value: string | null | undefined): string {
 export function environmentLabel(code: string | null | undefined): string {
   const normalized = normalizeEnvironment(code)
   return normalized || '全部环境'
-}
-
-/** 业务线在列表与下拉里显示的名称：全部业务线；其余是「名称（编码）」，没有名称时只显示编码。 */
-export function businessLineLabel(code: string, name: string | null | undefined): string {
-  if (code === ALL_BUSINESS_LINES) return ALL_BUSINESS_LINES_LABEL
-  return name && name !== code ? `${name}（${code}）` : code
 }
 
 /** 提示语里对这个范围的称呼：全部业务线，或「该业务线」。 */

@@ -20,6 +20,7 @@ import {
   updateProjectGroup,
   updateProjectInvolvedSystem,
 } from '@/api/project'
+import { businessLineLabel } from '@/constants/businessLine'
 import { supportedEnvironmentPresets, toEnvironmentOptions } from '@/constants/environment'
 import { useAuthStore } from '@/stores/auth'
 import type { ProjectGroup, ProjectGroupEndpointType, ProjectInvolvedSystem, ProjectSummary } from '@/types/work-item'
@@ -382,20 +383,18 @@ async function syncCurrentProjectGroupSystemsFromGit() {
 }
 
 function formatBusinessLine(project: ProjectSummary) {
-  const businessLine = project.businessLine?.trim()
-  if (businessLine) {
-    return businessLine
-  }
-  const code = project.businessLineCode?.trim()
-  const name = project.businessLineName?.trim()
-  if (code && name) {
-    return `${code} / ${name}`
-  }
-  return code || name || '-'
+  return businessLineLabel(project.businessLineCode.trim(), project.businessLineName.trim()) || '-'
+}
+
+/** 业务线清单弹窗与涉及系统表单里的业务线：按编码取本页已加载的业务线名称，写「名称（编码）」；取不到名称时是编码。 */
+function businessLineText(code: string) {
+  const line = projectGroups.value.find((item) => item.businessLineCode === code)
+    || businessLines.value.find((item) => item.businessLineCode === code)
+  return businessLineLabel(code, line?.businessLineName)
 }
 
 function formatProjectGroupOption(item: ProjectGroup) {
-  return `${item.groupName} / ${item.gitlabGroupName || '未配置 GitLab 组'}`
+  return `${businessLineLabel(item.businessLineCode, item.businessLineName)} / ${item.gitlabGroupName || '未配置 GitLab 组'}`
 }
 
 async function submitCreate() {
@@ -521,7 +520,7 @@ async function submitGroupCreate() {
 
 async function handleDeleteGroup(group: ProjectGroup) {
   try {
-    await ElMessageBox.confirm(`确定删除业务线“${group.groupName}”吗？已有项目或成员引用的业务线不会被删除。`, '删除业务线', {
+    await ElMessageBox.confirm(`确定删除业务线“${businessLineLabel(group.businessLineCode, group.businessLineName)}”吗？已有项目或成员引用的业务线不会被删除。`, '删除业务线', {
       type: 'warning',
       confirmButtonText: '删除',
       cancelButtonText: '取消',
@@ -706,7 +705,7 @@ onMounted(async () => {
             :value="item.businessLineCode"
           >
             <div class="project-group-option">
-              <span class="project-group-option-name">{{ item.groupName }}</span>
+              <span class="project-group-option-name">{{ businessLineLabel(item.businessLineCode, item.businessLineName) }}</span>
               <span class="project-group-option-meta">{{ item.gitlabGroupName || '未配置 GitLab 组' }}</span>
             </div>
           </el-option>
@@ -738,7 +737,11 @@ onMounted(async () => {
       <el-button v-if="canCreateBusinessLine" @click="openGroupDialog">新增业务线</el-button>
     </div>
     <el-table :data="businessLines">
-      <el-table-column prop="groupName" label="业务线" min-width="180" />
+      <el-table-column label="业务线" min-width="180">
+        <template #default="{ row }">
+          {{ businessLineLabel(row.businessLineCode, row.businessLineName) }}
+        </template>
+      </el-table-column>
       <el-table-column prop="gitlabGroupName" label="GitLab 组名" min-width="220" show-overflow-tooltip />
       <el-table-column label="访问配置" min-width="160">
         <template #default="{ row }">
@@ -921,7 +924,7 @@ onMounted(async () => {
     </template>
   </el-dialog>
 
-  <el-dialog v-model="projectGroupSystemDialogVisible" :title="`业务线系统清单 - ${currentSystemProjectGroup}`" width="760px">
+  <el-dialog v-model="projectGroupSystemDialogVisible" :title="`业务线系统清单 - ${businessLineText(currentSystemProjectGroup)}`" width="760px">
     <div class="dialog-toolbar">
       <el-button v-if="canSyncBusinessLineSystems" :loading="syncingProjectGroupSystems" @click="syncCurrentProjectGroupSystemsFromGit">从 Git 同步</el-button>
       <el-button v-if="canCreateSystem" type="primary" @click="openProjectGroupSystemCreateDialog">新增业务线系统</el-button>
@@ -953,7 +956,7 @@ onMounted(async () => {
         </el-select>
       </el-form-item>
       <el-form-item v-if="systemForm.systemScope === 'PROJECT_GROUP'" label="业务线">
-        <el-input v-model="systemForm.projectGroup" disabled />
+        <el-input :model-value="businessLineText(systemForm.projectGroup)" disabled />
       </el-form-item>
       <el-form-item label="系统名称">
         <el-input v-model="systemForm.systemName" placeholder="例如 用户中心" />
