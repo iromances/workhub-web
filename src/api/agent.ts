@@ -19,10 +19,10 @@ export const fetchAgentModelOptions = (agentId: string, forceRefresh = false) =>
 /** 员工列表：默认每页 20 条；选人场景可放大到最多 100 条（服务端上限）。 */
 export const fetchAgents = (page: number, pageSize = 20) => data(http.get<ApiResponse<PageResponse<AgentDefinition>>>('/agents', { params: { page, pageSize } }))
 export const fetchAgent = (id: string) => data(http.get<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`))
-/** 保存员工配置；预警企微机器人地址缺省（undefined）保持原值，空串表示清除。 */
-export const saveAgent = (id: string | null, expectedVersion: number | null, configuration: AgentConfiguration, alertWebhook?: string) => id
-  ? data(http.put<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`, { expectedVersion, configuration, alertWebhook: alertWebhook ?? null }))
-  : data(http.post<ApiResponse<AgentDefinition>>('/agents', { expectedVersion, configuration, alertWebhook: alertWebhook?.trim() || null }))
+/** 保存员工配置：请求体只有配置版本与配置本身（REQ-33693caf 起没有预警机器人地址）。 */
+export const saveAgent = (id: string | null, expectedVersion: number | null, configuration: AgentConfiguration) => id
+  ? data(http.put<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`, { expectedVersion, configuration }))
+  : data(http.post<ApiResponse<AgentDefinition>>('/agents', { expectedVersion, configuration }))
 export const setAgentEnabled = (agent: AgentDefinition, enabled: boolean) => data(http.post<ApiResponse<AgentDefinition>>(`/agents/${segment(agent.id)}/${enabled ? 'enable' : 'disable'}`, { expectedVersion: agent.version }))
 export const deleteAgent = (agent: AgentDefinition) =>
   data(http.delete<ApiResponse<null>>(`/agents/${segment(agent.id)}`, { params: { expectedVersion: agent.version } }))

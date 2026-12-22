@@ -2,57 +2,72 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { saveAgent } from '@/api/agent'
-import { businessLineLabel } from '@/constants/businessLine'
 import type { AgentConfiguration, AgentDefinition, AgentOptions } from '@/types/agent'
 import { errorText, scopeKey, scopesFromKeys } from './agentPresentation'
+import { businessLineScopeOptions, modelChoices, type AgentModelChoice } from './agentModelChoice'
 
-/** 员工身份配置表单区块：自 AgentConfigDialog 抽出，字段与校验、保存接口不变，可嵌入配置页或弹窗。 */
+/**
+ * 员工配置表单区块：自 AgentConfigDialog 抽出，可嵌入配置页或弹窗。
+ * 维护 名称、岗位、业务线、描述、模型 五项（REQ-33693caf）。数字员工没有预警级别、预警方式、并行轮次与预警机器人，
+ * 巡检的通报由巡检的通报策略决定。业务线可选，留空表示不限；一条业务线在一个环境里算一项，与配置里的 scopes 一一对应。
+ */
 const props = defineProps<{ agent: AgentDefinition | null; options: AgentOptions; disabled?: boolean }>()
 const emit = defineEmits<{ saved: [AgentDefinition] }>()
 const saving = ref(false)
 const error = ref('')
+
+function defaults(): AgentConfiguration {
+  return { name: '', description: '', providerConfigId: 0, model: null, scopes: [], position: null }
+}
+const form = reactive<AgentConfiguration>(defaults())
+const positions = computed(() => props.options.positions ?? [])
+const businessLines = computed(() => businessLineScopeOptions(props.options.scopes))
+/** 业务线下拉选中的是「业务线编码/环境」；保存时换回 scopes。员工原有的业务线已不在选项里时保留原值，原样回传。 */
 const selectedScopes = ref<string[]>([])
-/** 预警企微机器人地址（员工级）：留空表示不配；保存时原样提交，后端加密落库。 */
-const alertWebhook = ref('')
-const form = reactive<AgentConfiguration>({ name: '', description: '', providerConfigId: 0, model: null, scopes: [], maxConcurrentRuns: 1, alertLevel: 'P0', alertChannels: ['INBOX'] })
-const provider = computed(() => props.options.providers.find(item => item.id === form.providerConfigId))
-const scopeOptions = computed(() => props.options.scopes.flatMap(line => line.environments.map(environment => ({
-  value: `${line.businessLineCode}/${environment}`, label: `${businessLineLabel(line.businessLineCode, line.businessLineName)} / ${environment}`,
-}))))
-const wecomSelected = computed(() => !!form.alertChannels?.includes('WECOM'))
+/**
+ * 模型选项：每条接入配置一项。员工原来绑定的接入配置已被删除时补一项不可选的占位，避免下拉里只显示一个数字。
+ * 接入配置列表还没加载到（空数组）时不补：占位与真实选项同值，组件会复用同一个选项而不刷新显示文字，
+ * 所以占位用独立的 key，并且只在确实找不到时才出现。
+ */
+const choices = computed<AgentModelChoice[]>(() => {
+  const items = modelChoices(props.options.providers)
+  if (items.length && form.providerConfigId && !items.some(item => item.value === form.providerConfigId)) {
+    items.push({ value: form.providerConfigId, model: '', providerName: '原接入配置已不存在', enabled: false, selectable: false, placeholder: true })
+  }
+  return items
+})
+const selected = computed(() => choices.value.find(item => item.value === form.providerConfigId))
+/** 历史上单独指定过模型的员工：沿用原值；点「改用默认模型」或换一个模型后，改用接入配置的默认模型。 */
+const legacyModel = computed(() => form.model?.trim() || '')
+
+/** 下拉收起时显示的文字，也是搜索时匹配的文字。 */
+function optionLabel(item: AgentModelChoice) {
+  return `${item.model || '未配置默认模型'} · ${item.providerName}${item.enabled ? '' : '（已停用）'}`
+}
 
 function init() {
   error.value = ''
-  alertWebhook.value = props.agent?.alertWebhook ?? ''
-  Object.assign(form, props.agent ? { alertLevel: 'P0', alertChannels: ['INBOX'], ...JSON.parse(JSON.stringify(props.agent.configuration)) } : {
-    name: '', description: '', providerConfigId: 0, model: null, scopes: [], maxConcurrentRuns: 1,
-    alertLevel: 'P0', alertChannels: ['INBOX'],
-  })
-  form.alertLevel = form.alertLevel || 'P0'
-  form.alertChannels = form.alertChannels?.length ? form.alertChannels : ['INBOX']
-  // 表单未选接入时默认取第一个启用的接入
-  if (!form.providerConfigId) {
-    form.providerConfigId = props.options.providers.find(item => item.enabled)?.id || 0
-  }
-  selectedScopes.value = form.scopes.map(scopeKey)
+  Object.assign(form, defaults(), props.agent ? JSON.parse(JSON.stringify(props.agent.configuration)) : {})
+  selectedScopes.value = (form.scopes ?? []).map(scopeKey)
 }
 watch(() => [props.agent?.id, props.agent?.version], init, { immediate: true })
-watch(() => props.options.providers.map(item => `${item.id}:${item.enabled}`).join(','), () => {
-  if (!form.providerConfigId) form.providerConfigId = props.options.providers.find(item => item.enabled)?.id || 0
-})
+
+function selectModel(id: number | undefined) {
+  form.providerConfigId = id ?? 0
+  form.model = null
+}
+
 async function submit() {
-  if (!form.name.trim() || !form.description.trim() || !form.providerConfigId) { error.value = '请填写名称、描述并选择 AI 接入'; return }
-  if (!form.model?.trim() && !provider.value?.defaultModel) { error.value = '请填写模型，或先为所选 AI 配置默认模型'; return }
-  if (!form.alertChannels?.length) { error.value = '请至少选择一种预警方式'; return }
-  const webhook = alertWebhook.value.trim()
-  if (webhook && !/^https:\/\/qyapi\.weixin\.qq\.com\/cgi-bin\/webhook\/send\?\S+$/.test(webhook)) { error.value = '预警地址必须是企微机器人的 Webhook 地址'; return }
+  if (!form.name.trim()) { error.value = '请填写名称'; return }
+  if (!form.description.trim()) { error.value = '请填写描述'; return }
+  if (!form.providerConfigId) { error.value = '请选择模型'; return }
+  // 只在编辑历史员工时可能出现：所选接入配置没有默认模型，员工也没有单独指定模型
+  if (!selected.value?.model && !legacyModel.value) { error.value = '所选模型未配置默认模型，请先在「系统 → AI 配置」中设置'; return }
   saving.value = true
   error.value = ''
   try {
-    // 地址留空即提交空串：表示清除（修改时缺省才是保持原值）
-    const agent = await saveAgent(props.agent?.id || null, props.agent?.version ?? null, {
-      ...form, name: form.name.trim(), model: form.model?.trim() || null, scopes: scopesFromKeys(selectedScopes.value),
-    }, webhook)
+    const agent = await saveAgent(props.agent?.id || null, props.agent?.version ?? null,
+      { ...form, name: form.name.trim(), scopes: scopesFromKeys(selectedScopes.value), position: form.position?.trim() || null })
     ElMessage.success(props.agent ? 'Agent 配置已保存' : 'Agent 已创建，启用后即可对话')
     emit('saved', agent)
   } catch (cause) { error.value = errorText(cause) } finally { saving.value = false }
@@ -65,36 +80,34 @@ defineExpose({ submit, saving })
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="feedback" />
     <el-form label-width="100px" :disabled="saving || disabled" @submit.prevent="submit">
       <el-form-item label="名称" required><el-input v-model="form.name" maxlength="128" placeholder="例如：工作台巡检助手" /></el-form-item>
+      <el-form-item label="岗位">
+        <el-select v-model="form.position" clearable filterable placeholder="可选；说明员工的岗位类别">
+          <el-option v-for="item in positions" :key="item.code" :value="item.code" :label="item.name" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="业务线">
+        <el-select v-model="selectedScopes" multiple filterable clearable placeholder="可选；留空表示不限业务线"
+          :no-data-text="businessLines.length ? '没有匹配的业务线' : '暂无可选的业务线'">
+          <el-option v-for="item in businessLines" :key="item.value" :value="item.value" :label="item.label" />
+        </el-select>
+      </el-form-item>
       <el-form-item label="描述" required>
         <el-input v-model="form.description" type="textarea" :autosize="{ minRows: 8, maxRows: 24 }" maxlength="12000" placeholder="说明我是谁，主要职责是什么" />
       </el-form-item>
-      <el-form-item label="AI 接入" required>
-        <el-select :model-value="form.providerConfigId || undefined" placeholder="选择系统已配置的 AI" filterable @update:model-value="form.providerConfigId = $event ?? 0">
-          <el-option v-for="item in options.providers" :key="item.id" :value="item.id" :disabled="!item.enabled" :label="`${item.name}${item.enabled ? '' : '（已停用）'}`" />
+      <el-form-item label="模型" required>
+        <el-select :model-value="form.providerConfigId || undefined" placeholder="选择模型" filterable :no-data-text="choices.length ? '没有匹配的模型' : '暂无可用模型'" @update:model-value="selectModel($event)">
+          <el-option v-for="item in choices" :key="item.placeholder ? `missing-${item.value}` : item.value" :value="item.value" :label="optionLabel(item)" :disabled="!item.selectable">
+            <span class="model-primary">{{ item.model || '未配置默认模型' }}</span>
+            <span class="model-secondary">{{ item.providerName }}{{ item.enabled ? '' : '（已停用）' }}</span>
+          </el-option>
         </el-select>
+        <p v-if="choices.length" class="form-hint">来自「系统 → AI 配置」中各接入配置的默认模型。</p>
+        <p v-else class="form-hint">暂无可用模型，请先在「系统 → AI 配置」的接入配置里设置默认模型。</p>
+        <p v-if="legacyModel" class="form-hint">
+          该员工此前单独指定了模型「{{ legacyModel }}」，保存后继续沿用。
+          <el-button link type="primary" class="form-hint-action" @click="form.model = null">改用默认模型</el-button>
+        </p>
       </el-form-item>
-      <el-form-item label="模型"><el-input v-model="form.model" maxlength="128" placeholder="留空使用默认模型" /></el-form-item>
-      <el-form-item label="业务范围"><el-select v-model="selectedScopes" multiple filterable placeholder="留空允许所有已启用业务线及其环境"><el-option v-for="scope in scopeOptions" :key="scope.value" :value="scope.value" :label="scope.label" /></el-select></el-form-item>
-      <el-form-item label="预警级别">
-        <el-select v-model="form.alertLevel">
-          <el-option value="P0" label="P0（仅最高级）" />
-          <el-option value="P1" label="P1（P0 及 P1）" />
-          <el-option value="P2" label="P2（全部级别）" />
-        </el-select>
-        <p class="alert-hint">巡检报告出现 ≥ 该级别的问题才触发预警。</p>
-      </el-form-item>
-      <el-form-item label="预警方式">
-        <el-checkbox-group v-model="form.alertChannels">
-          <el-checkbox value="INBOX">站内信</el-checkbox>
-          <el-checkbox value="WECOM">企微机器人</el-checkbox>
-        </el-checkbox-group>
-        <p class="alert-hint">选企微机器人后，在下方填写群机器人的 Webhook 地址。</p>
-      </el-form-item>
-      <el-form-item v-if="wecomSelected" label="预警机器人">
-        <el-input v-model="alertWebhook" maxlength="600" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" />
-        <p class="alert-hint">在企微群「添加群机器人」里复制 Webhook 地址；平台加密保存，留空则不推送企微。</p>
-      </el-form-item>
-      <el-form-item label="并行轮次"><span>同一员工串行</span></el-form-item>
     </el-form>
   </div>
 </template>
@@ -102,5 +115,9 @@ defineExpose({ submit, saving })
 <style scoped>
 .el-select { width: 100%; }
 .feedback { margin-bottom: 16px; }
-.alert-hint { color: var(--el-text-color-secondary); font-size: 12px; margin: 4px 0 0; }
+.form-hint { color: var(--el-text-color-secondary); font-size: 12px; margin: 4px 0 0; }
+.form-hint + .form-hint { margin-top: 2px; }
+.model-primary { color: var(--el-text-color-primary); }
+.model-secondary { margin-left: 10px; color: var(--el-text-color-secondary); font-size: 12px; }
+.form-hint-action { font-size: 12px; vertical-align: baseline; padding: 0; height: auto; }
 </style>

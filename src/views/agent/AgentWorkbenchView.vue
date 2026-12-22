@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { AgentDefinition, AgentOptions } from '@/types/agent'
 import AgentConfigDialog from './AgentConfigDialog.vue'
 import { errorText } from './agentPresentation'
+import { businessLineText, positionLabel } from './agentModelChoice'
 
 /** 数字员工列表：行点击或「进入」跳对话页；行内「记忆」「配置」跳对应子页；创建入口对 agent:view 开放（归属自己）；工单中心从这里进入。 */
 import { readCollaboration } from '@/api/agentCollaboration'
@@ -100,8 +101,9 @@ onDeactivated(() => { active = false })
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="feedback" />
       <el-table v-loading="loading" :data="agents" row-key="id" @row-click="enterWorkspace">
         <el-table-column label="Agent" min-width="190"><template #default="{ row }"><strong>{{ row.configuration.name }}</strong></template></el-table-column>
+        <el-table-column label="岗位" min-width="110"><template #default="{ row }">{{ positionLabel(row.configuration.position, options.positions) || '—' }}</template></el-table-column>
+        <el-table-column label="业务线" min-width="190" show-overflow-tooltip><template #default="{ row }">{{ businessLineText(row.configuration.scopes, options.scopes) }}</template></el-table-column>
         <el-table-column label="模型" min-width="170"><template #default="{ row }"><span>{{ row.configuration.model || '使用接入默认模型' }}</span></template></el-table-column>
-        <el-table-column label="授权" width="160"><template #default="{ row }">{{ row.configuration.scopes.length ? row.configuration.scopes.length + ' 个范围' : '不限范围' }}</template></el-table-column>
         <el-table-column label="状态" width="90"><template #default="{ row }"><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '已启用' : '已停用' }}</el-tag></template></el-table-column>
         <el-table-column label="操作" width="350" fixed="right"><template #default="{ row }">
           <el-button v-if="canViewTasks" link type="primary" @click.stop="enterWorkspace(row)">进入</el-button>
