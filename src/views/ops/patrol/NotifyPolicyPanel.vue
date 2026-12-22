@@ -15,6 +15,8 @@ import {
 } from '@/api/patrol'
 import { useAuthStore } from '@/stores/auth'
 import type { NotifyPolicy, NotifyPolicyPayload, PatrolConfigOptions } from '@/types/patrol'
+import PatrolPreviewDialog from './PatrolPreviewDialog.vue'
+import { TARGETS } from './patrolAssessment'
 import { severityTone } from '@/views/intake/patrolDashboard'
 import {
   ALL_BUSINESS_LINES,
@@ -37,6 +39,8 @@ import {
 } from './patrolConfig'
 
 const auth = useAuthStore()
+const preview = ref(false)
+const canPreview = computed(() => auth.hasAnyPermission(['demand:ticket:view', 'ops:system-alert:view', 'ops:system-alert:manage', 'agent:signal-incident:view']))
 const canCreate = computed(() => auth.hasAnyPermission(['ops:system-alert:create', 'ops:system-alert:manage']))
 const canUpdate = computed(() => auth.hasAnyPermission(['ops:system-alert:update', 'ops:system-alert:manage']))
 const canDelete = computed(() => auth.hasAnyPermission(['ops:system-alert:delete', 'ops:system-alert:manage']))
@@ -123,6 +127,9 @@ function openEdit(row: NotifyPolicy) {
     respondMinutes: row.respondMinutes,
     resolveMinutes: row.resolveMinutes,
     suppressHours: row.suppressHours,
+    targetType: row.targetType || null,
+    progressMinutes: row.progressMinutes ?? null,
+    calendarVersion: row.calendarVersion || null,
   }
   dialogVisible.value = true
 }
@@ -137,13 +144,14 @@ async function submit() {
     ElMessage.warning(error)
     return
   }
+  const payload = { ...form.value, calendarVersion: form.value.calendarVersion || null, targetType: form.value.targetType || null }
   submitting.value = true
   try {
     if (editingId.value == null) {
-      await createNotifyPolicy(form.value)
+      await createNotifyPolicy(payload)
       ElMessage.success('已新增通报策略')
     } else {
-      await updateNotifyPolicy(editingId.value, form.value)
+      await updateNotifyPolicy(editingId.value, payload)
       ElMessage.success('已保存')
     }
     dialogVisible.value = false
@@ -158,7 +166,7 @@ async function submit() {
 async function remove(row: NotifyPolicy) {
   try {
     await ElMessageBox.confirm(
-      `确定删除 ${lineText(row.businessLineCode, row.businessLineName)} 在「${environmentLabel(row.environmentCode)}」${row.severity} 的通报策略吗？删除后该级别不再按策略路由，也不再计时限。`,
+      `确定删除 ${lineText(row.businessLineCode, row.businessLineName)} 在「${environmentLabel(row.environmentCode)}」${row.severity} 的通报策略吗？删除后会按剩余策略和默认规则重新匹配。`,
       '删除通报策略',
       { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
     )
@@ -190,16 +198,27 @@ onMounted(async () => {
       </el-form-item>
       <el-form-item>
         <el-button @click="load">刷新</el-button>
+        <el-button v-if="canPreview" @click="preview = true">分级试算</el-button>
         <el-button v-if="canCreate" type="primary" @click="openCreate">新增通报策略</el-button>
       </el-form-item>
     </el-form>
 
+    <PatrolPreviewDialog v-model="preview" :lines="options.businessLines" :line="filterLine" />
     <el-table v-loading="loading" :data="rows" row-key="id">
       <el-table-column label="业务线" min-width="190" show-overflow-tooltip>
         <template #default="{ row }">{{ lineText(row.businessLineCode, row.businessLineName) }}</template>
       </el-table-column>
       <el-table-column label="环境" width="110">
         <template #default="{ row }">{{ environmentLabel(row.environmentCode) }}</template>
+      </el-table-column>
+      <el-table-column label="目标与日历" width="155">
+        <template #default="{ row }">
+          {{ TARGETS[row.targetType] || '原解决时限' }} · v{{ row.policyVersion || 1 }}
+          <div class="field-note">{{ row.calendarVersion || '日历未指定' }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column label="进展周期" width="105">
+        <template #default="{ row }">{{ row.progressMinutes ? minutesText(row.progressMinutes) : '按默认值' }}</template>
       </el-table-column>
       <el-table-column label="级别" width="80">
         <template #default="{ row }">
@@ -249,18 +268,33 @@ onMounted(async () => {
             <el-option v-for="severity in POLICY_SEVERITIES" :key="severity" :label="severity" :value="severity" />
           </el-select>
         </el-form-item>
+        <el-form-item label="目标类型">
+          <el-select v-model="form.targetType" clearable placeholder="未指定时沿用原解决时限">
+            <el-option v-for="(name, key) in TARGETS" :key="key" :label="name" :value="key" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="工作日历">
+          <el-select v-model="form.calendarVersion" clearable placeholder="未确认时工作日目标只作提醒">
+            <el-option value="CN-2026" label="中国工作日历（CN-2026）" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="进展周期">
+          <el-input-number v-model="form.progressMinutes" :min="1" :max="1440" :precision="0" controls-position="right" />
+          <span class="field-hint">分钟，P0、P1 可从严设置</span>
+        </el-form-item>
         <el-form-item label="通报渠道">
           <el-checkbox-group v-model="form.channels">
             <el-checkbox v-for="channel in NOTIFY_CHANNELS" :key="channel.code" :value="channel.code">{{ channel.label }}</el-checkbox>
           </el-checkbox-group>
         </el-form-item>
+        <el-alert v-if="form.severity === 'P3'" title="P3 改进走站内提醒，请选择站内信。受管处置不会向应急群发消息。" type="info" :closable="false" />
         <el-form-item label="响应时限">
           <el-input-number v-model="form.respondMinutes" :min="1" :max="MINUTE_LIMIT" :step="5" controls-position="right" />
-          <span class="field-hint">分钟；留空表示不检查</span>
+          <span class="field-hint">分钟，留空不追加策略时限</span>
         </el-form-item>
-        <el-form-item label="解决时限">
+        <el-form-item label="目标时限">
           <el-input-number v-model="form.resolveMinutes" :min="1" :max="MINUTE_LIMIT" :step="15" controls-position="right" />
-          <span class="field-hint">分钟；留空表示不检查</span>
+          <span class="field-hint">分钟，留空不追加策略时限</span>
         </el-form-item>
         <el-form-item label="静默期">
           <el-input-number v-model="form.suppressHours" :min="1" :max="HOUR_LIMIT" :step="1" controls-position="right" />

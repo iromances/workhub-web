@@ -182,3 +182,8 @@
   .agent-report .report-table,.agent-report pre{overflow:visible}
   .agent-report h2{break-after:avoid}
 }
+
+.agent-report .report-finding--P3,.agent-report .report-action--P3{border-left-color:#138478}
+.agent-report .report-decision{margin:10px 0;padding:10px 14px;background:#f2f6fb;border-left:3px solid #5279a4;line-height:1.7;color:#273b58;overflow-wrap:anywhere}
+.agent-report .report-decision small{color:#576981}
+.agent-report .report-status--improvement{background:#e4f5ef;color:#096658}

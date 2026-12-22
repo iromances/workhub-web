@@ -161,7 +161,7 @@ test('developer filter maps the dropdown value to exact owner or unassigned quer
 test('source labels cover patrol tickets and occurrence text only shows repeated patrol findings', () => {
   assert.deepEqual(ticketMod.TICKET_SOURCE_LABELS, {
     AGENT_CHAT: '数字员工会话',
-    AGENT_PATROL: '巡检自动',
+    AGENT_PATROL: '巡检',
     MANUAL: '手工新建',
   })
   assert.equal(ticketMod.occurrenceText({ sourceType: 'AGENT_PATROL', occurrenceCount: 3 }), '巡检发现 3 次')
@@ -185,4 +185,12 @@ test('attribution status meta distinguishes verified, reported and none', () => 
   assert.equal(ticketMod.ATTRIBUTION_STATUS_META.VERIFIED.label, '已核实')
   assert.equal(ticketMod.ATTRIBUTION_STATUS_META.REPORTED.label, '待确认')
   assert.equal(ticketMod.ATTRIBUTION_STATUS_META.NONE.label, '没有线索')
+})
+
+test('处置转单展示建单人，保留原巡检和手工建单来源', () => {
+  const ticket = { sourceType: 'AGENT_PATROL', createdBy: 'primary', sla: { assessmentId: 2 } }
+  assert.equal(ticketMod.ticketSourceText(ticket), '巡检处置 #2 · 建单人 primary')
+  assert.equal(ticketMod.ticketSourceText({ ...ticket, createdBy: 'system' }), '巡检处置 #2 · 建单人 系统')
+  assert.equal(ticketMod.ticketSourceText({ ...ticket, sla: {}, sourceAgentName: '值班助手' }), '巡检自动建单（值班助手）')
+  assert.equal(ticketMod.ticketSourceText({ sourceType: 'MANUAL' }), '手工新建')
 })

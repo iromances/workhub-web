@@ -28,6 +28,9 @@ export const INCIDENT_STATUSES: { code: SignalIncidentStatus; label: string; ton
   { code: 'DISMISSED', label: '已标噪声', tone: 'success' },
 ]
 
+/** 待核实可以包含已停止的物理信号，不改变事件本身的状态。 */
+export const INCIDENT_FILTERS = [...INCIDENT_STATUSES, { code: 'UNVERIFIED', label: '待核实' }]
+
 /** 分流原因：平台为什么派人（或不派）。 */
 export const INCIDENT_REASONS: { code: SignalIncidentReason; label: string; description: string }[] = [
   { code: 'HARD_SIGNAL', label: '硬信号', description: 'xxljob 任务执行失败等，立即通报并派人核实' },
@@ -54,7 +57,7 @@ export const BATCH_STATUSES: { code: string; label: string; tone: 'info' | 'prim
 
 export const CATEGORIES: { code: SignalCategory; label: string; description: string }[] = [
   { code: 'UNKNOWN', label: '未归类', description: '还没人判断过这个指纹' },
-  { code: 'NOISE', label: '噪声', description: '同一指纹的新信号不再生成事件' },
+  { code: 'NOISE', label: '噪声', description: '同一业务线、同一环境下同一指纹的新信号不再生成事件' },
   { code: 'KNOWN_ISSUE', label: '已知问题', description: '有处置说明，不再派人核实' },
 ]
 

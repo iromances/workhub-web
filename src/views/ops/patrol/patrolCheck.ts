@@ -10,7 +10,7 @@ import { ALL_BUSINESS_LINES, environmentLabel, scopeLabel } from './patrolConfig
 
 /** 检查项编号：与后端的校验一致。 */
 export const CHECK_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/
-export const SEVERITIES = ['P0', 'P1', 'P2'] as const
+export const SEVERITIES = ['P0', 'P1', 'P2', 'P3'] as const
 
 /** 巡检任务的状态，与批次同一套。 */
 export const TASK_STATUSES: { code: string; label: string; tone: 'info' | 'primary' | 'success' | 'danger' }[] = [
@@ -137,7 +137,7 @@ export function validateCheckForm(
   const paramsError = validateParams(form.params)
   if (paramsError) return paramsError
   if ((form.evidenceRequirement || '').trim().length > 500) return '证据要求不能超过 500 个字符'
-  if (!SEVERITIES.includes(form.defaultSeverity as (typeof SEVERITIES)[number])) return '默认级别只能是 P0、P1 或 P2'
+  if (!SEVERITIES.includes(form.defaultSeverity as (typeof SEVERITIES)[number])) return '默认级别只能是 P0 至 P3'
   if (form.sortOrder != null && (!Number.isInteger(form.sortOrder) || form.sortOrder < 0 || form.sortOrder > 9999)) {
     return '排序须是 0 到 9999 的整数'
   }

@@ -1,5 +1,6 @@
 import type { AxiosResponse } from 'axios'
 import http from './http'
+import type { PatrolActionResult, PatrolDetail, PatrolMetrics, PatrolPage, PatrolPreview, PatrolQuery } from '@/types/patrol-assessment'
 import type { ApiResponse } from '@/types/http'
 import type {
   NotifyPolicy,
@@ -7,6 +8,7 @@ import type {
   OncallRosterEntry,
   OncallRosterPayload,
   PatrolConfigOptions,
+  TicketDashboardOptions,
   TicketDashboardOverview,
   TicketDashboardQuery,
   TicketDashboardTrend,
@@ -50,12 +52,33 @@ export const updateNotifyPolicy = (id: number, payload: NotifyPolicyPayload) =>
 export const deleteNotifyPolicy = (id: number) =>
   unwrap(http.delete<ApiResponse<void>>(`/ops/notify-policy/${id}`))
 
-export const fetchTicketDashboardOverview = (query: TicketDashboardQuery, includeReleased = false) =>
-  unwrap(http.get<ApiResponse<TicketDashboardOverview>>('/iteration-tickets/dashboard/overview', {
-    params: { ...query, includeReleased },
-  }))
+/** 巡检中心只需要业务线与环境，避免请求含人员、构建配置的工单选项。 */
+export const fetchTicketDashboardOptions = () =>
+  unwrap(http.get<ApiResponse<TicketDashboardOptions>>('/iteration-tickets/dashboard/options'))
+
+export const fetchTicketDashboardOverview = (query: TicketDashboardQuery) =>
+  unwrap(http.get<ApiResponse<TicketDashboardOverview>>('/iteration-tickets/dashboard/overview', { params: query }))
 
 export const fetchTicketDashboardTrend = (query: TicketDashboardQuery, days: number) =>
   unwrap(http.get<ApiResponse<TicketDashboardTrend>>('/iteration-tickets/dashboard/trend', {
     params: { ...query, days },
   }))
+
+const assessmentPath = '/ops/patrol-assessments'
+
+export const fetchPatrolMetrics = (businessLineCode?: string, environmentCode?: string) =>
+  unwrap(http.get<ApiResponse<PatrolMetrics[]>>(`${assessmentPath}/metrics`, { params: { businessLineCode, environmentCode } }))
+
+export const fetchPatrolAssessments = (query: PatrolQuery) =>
+  unwrap(http.get<ApiResponse<PatrolPage>>(assessmentPath, {
+    params: { ...query, incidentIds: query.incidentIds?.join(',') },
+  }))
+
+export const fetchPatrolAssessment = (id: number, beforeVersion?: number) =>
+  unwrap(http.get<ApiResponse<PatrolDetail>>(`${assessmentPath}/${id}`, { params: { beforeVersion } }))
+
+export const previewPatrolAssessment = (body: Record<string, unknown>) =>
+  unwrap(http.post<ApiResponse<PatrolPreview>>(`${assessmentPath}/preview`, body))
+
+export const submitPatrolAction = (id: number, body: Record<string, unknown>) =>
+  unwrap(http.post<ApiResponse<PatrolActionResult>>(`${assessmentPath}/${id}/actions`, body))

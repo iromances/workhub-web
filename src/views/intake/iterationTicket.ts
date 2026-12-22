@@ -285,8 +285,22 @@ export function buildTransitionPayload(expectedVersion: number, draft: Transitio
 
 export const TICKET_SOURCE_LABELS: Record<IterationTicket['sourceType'], string> = {
   AGENT_CHAT: '数字员工会话',
-  AGENT_PATROL: '巡检自动',
+  AGENT_PATROL: '巡检',
   MANUAL: '手工新建',
+}
+
+// 巡检处置既可能自动建单，也可能由有权操作的人转单。保留统一筛选来源，按实际记录展示建单人。
+export function ticketSourceText(ticket: Pick<IterationTicket, 'sourceType' | 'sla' | 'createdBy' | 'sourceAgentName' | 'sourceAgentId'>): string {
+  const agent = ticket.sourceAgentName || ticket.sourceAgentId || '数字员工'
+  if (ticket.sourceType === 'AGENT_PATROL') {
+    if (ticket.sla?.assessmentId) {
+      const creator = ticket.createdBy === 'system' ? '系统' : ticket.createdBy
+      return `巡检处置 #${ticket.sla.assessmentId}${creator ? ' · 建单人 ' + creator : ''}`
+    }
+    return `巡检自动建单（${agent}）`
+  }
+  if (ticket.sourceType === 'AGENT_CHAT') return `来自${agent}的会话`
+  return TICKET_SOURCE_LABELS[ticket.sourceType] || ticket.sourceType
 }
 
 /** 「开发人员」下拉里「未指派」一项的取值；账号名是字母数字，不会与之冲突。 */

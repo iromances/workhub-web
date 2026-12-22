@@ -16,7 +16,10 @@ export const ONCALL_ROLES: { code: OncallRole; label: string; description: strin
   { code: 'PRIMARY', label: '主值班', description: 'P0、P1 的巡检通报第一时间发给他' },
   { code: 'BACKUP', label: '备值班', description: '工单响应超时后升级给他' },
   { code: 'DEV_OWNER', label: '开发负责人', description: '业务线研发侧的对接人' },
-  { code: 'BIZ_OWNER', label: '业务负责人', description: '升级时一并通知' },
+  { code: 'BIZ_OWNER', label: '业务负责人', description: '升级时一并通知，复核延期申请' },
+  { code: 'DUTY_LEAD', label: '值班负责人', description: '核对强制事实、降级依据及高等级结案' },
+  { code: 'FUND_OWNER', label: '资金负责人', description: '资金损失、重复扣款与账务错误专项通知' },
+  { code: 'DATA_OWNER', label: '数据负责人', description: '数据丢失、泄漏及恢复能力专项通知' },
 ]
 
 export const NOTIFY_CHANNELS: { code: NotifyChannel; label: string }[] = [
@@ -24,7 +27,7 @@ export const NOTIFY_CHANNELS: { code: NotifyChannel; label: string }[] = [
   { code: 'WECOM', label: '企微机器人' },
 ]
 
-export const POLICY_SEVERITIES = ['P0', 'P1', 'P2'] as const
+export const POLICY_SEVERITIES = ['P0', 'P1', 'P2', 'P3'] as const
 
 /** 环境编码统一大写；空串表示「全部环境」，具体环境的配置优先于它。 */
 export function normalizeEnvironment(value: string | null | undefined): string {
@@ -183,6 +186,9 @@ export function emptyPolicyForm(businessLineCode = ''): NotifyPolicyPayload {
     respondMinutes: 30,
     resolveMinutes: 240,
     suppressHours: null,
+    progressMinutes: null,
+    calendarVersion: null,
+    targetType: null,
   }
 }
 
@@ -208,7 +214,14 @@ export function validatePolicyForm(form: NotifyPolicyPayload, options: { busines
   if (form.businessLineCode !== ALL_BUSINESS_LINES && !options.businessLineCodes.includes(form.businessLineCode)
     && form.businessLineCode !== editing?.businessLineCode) return '该业务线不存在或未启用'
   if (!form.severity) return '请选择级别'
+  if (!POLICY_SEVERITIES.includes(form.severity)) return '级别只能是 P0 至 P3'
+  if (form.severity === 'P3' && !form.channels.includes('INBOX')) return 'P3 改进需选择站内信'
   if (!form.channels.length) return '请至少选择一个通报渠道'
+  if (form.progressMinutes != null && (!Number.isInteger(form.progressMinutes) || form.progressMinutes < 1 || form.progressMinutes > 1440)) {
+    return '进展周期应为 1 至 1440 分钟'
+  }
+  if (form.targetType && !['CONTROL', 'FIX', 'SUBMIT', 'PLAN'].includes(form.targetType)) return '请选择有效目标'
+  if (form.calendarVersion && form.calendarVersion !== 'CN-2026') return '请选择有效的工作日历'
   const respondError = minutesError(form.respondMinutes, '响应时限')
   if (respondError) return respondError
   const resolveError = minutesError(form.resolveMinutes, '解决时限')
@@ -232,7 +245,7 @@ export function policyScopeKey(businessLineCode: string, environmentCode: string
 }
 
 /** 新建通报策略时默认带上的级别：同一业务线、环境下第一个还没配置的级别。 */
-export function nextPolicySeverity(policies: NotifyPolicy[], businessLineCode: string, environmentCode: string): 'P0' | 'P1' | 'P2' {
+export function nextPolicySeverity(policies: NotifyPolicy[], businessLineCode: string, environmentCode: string): 'P0' | 'P1' | 'P2' | 'P3' {
   const scope = policyScopeKey(businessLineCode, environmentCode, '')
   const used = new Set(
     policies

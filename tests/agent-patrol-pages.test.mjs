@@ -70,11 +70,17 @@ test('v1.16：巡检中心是 Agent团队下的独立菜单，旧地址跳过去
 
   const page = read('../src/views/intake/PatrolDashboardView.vue')
   assert.ok(page.includes('<h2>巡检中心</h2>'), '页面标题')
-  assert.ok(page.includes("router.push({ name: 'demands-tickets', query: drillQuery(query.value, severity) })"), '点卡片仍下钻到工单中心')
+  assert.ok(page.includes("router.push({ name: 'demands-tickets', query: drillQuery({ ...query.value, asOf: overview.value.asOf }, severity) })"), '点卡片仍下钻到工单中心')
   for (const gone of ['问题驾驶舱', '驾驶舱', '返回工单中心']) {
     assert.ok(!page.includes(gone), `巡检中心页面不应再有「${gone}」`)
   }
   const tickets = read('../src/views/intake/IterationTicketListView.vue')
   assert.ok(!tickets.includes('问题驾驶舱'), '工单中心不再有驾驶舱入口')
   assert.ok(!tickets.includes('demands-ticket-dashboard'), '工单中心不再跳旧路由')
+})
+
+test('信号事件的处置按钮与工单链接不触发行点击的事件详情', () => {
+  const panel = read('../src/views/ops/patrol/SignalIncidentPanel.vue')
+  assert.match(panel, /@click\.stop="selectedAssessment = assessmentByEvent\[row\.id\]\.id"/)
+  assert.match(panel, /<router-link v-if="canViewTickets && row\.relatedTicketId" @click\.stop/)
 })

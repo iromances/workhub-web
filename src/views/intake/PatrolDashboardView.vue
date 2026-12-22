@@ -1,23 +1,26 @@
 <script setup lang="ts">
 /**
- * 巡检中心（REQ-8537152e）：三个级别的当前问题数、超时提示与历史趋势。
+ * 巡检中心（REQ-8537152e）：四个级别的当前问题数、超时提示与历史趋势。
  * 统计口径是迭代工单，聚合在后端实时完成；页面只做筛选、展示与下钻。
  * 「Agent团队」下的独立菜单（/agents/patrol-center，agent:patrol-center:view），点级别卡片下钻到工单中心。项目没有图表库，趋势用页面内 SVG 画。
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { fetchIterationTicketOptions } from '@/api/iteration-ticket'
-import { fetchTicketDashboardOverview, fetchTicketDashboardTrend } from '@/api/patrol'
+import { fetchTicketDashboardOptions, fetchTicketDashboardOverview, fetchTicketDashboardTrend } from '@/api/patrol'
 import { businessLineLabel } from '@/constants/businessLine'
-import type { IterationTicketOptions } from '@/types/iteration-ticket'
+import { useAuthStore } from '@/stores/auth'
 import type {
+  TicketDashboardOptions,
   TicketDashboardOverview,
   TicketDashboardQuery,
   TicketDashboardSeverityCount,
   TicketDashboardTrend,
 } from '@/types/patrol'
 import { localTime } from '@/views/agent/agentPresentation'
+import PatrolQueue from '@/views/ops/patrol/PatrolQueue.vue'
+import PatrolPreviewDialog from '@/views/ops/patrol/PatrolPreviewDialog.vue'
+import { NATURES, STATUSES } from '@/views/ops/patrol/patrolAssessment'
 import { TICKET_SOURCE_LABELS } from './iterationTicket'
 import {
   DASHBOARD_SEVERITIES,
@@ -41,20 +44,32 @@ import {
 } from './patrolDashboard'
 
 const router = useRouter()
+const route = useRoute()
+const auth = useAuthStore()
+const canDrill = computed(() => auth.hasPermission('demand:ticket:view'))
 
-const filters = ref({ businessLineCode: '', environmentCode: '', sourceType: '', includeReleased: false })
+const canQueue = computed(() => auth.hasAnyPermission(['demand:ticket:view', 'ops:system-alert:view', 'ops:system-alert:manage', 'agent:signal-incident:view']))
+const view = ref('tickets')
+const viewChosen = ref(false)
+const queue = ref<InstanceType<typeof PatrolQueue>>()
+const trial = ref(false)
+const filters = ref({ businessLineCode: '', environmentCode: '', sourceType: '', nature: '', handlingStatus: '', overdue: false, includeReleased: false })
 const days = ref(30)
 const metric = ref<TrendMetric>('openCount')
 const loading = ref(false)
 const overview = ref<TicketDashboardOverview | null>(null)
 const trend = ref<TicketDashboardTrend | null>(null)
-const options = ref<IterationTicketOptions>({ businessLines: [], users: [], agents: [], jenkinsBindings: [], systems: [] })
+const options = ref<TicketDashboardOptions>({ businessLines: [] })
 
-/** 同时作用于卡片与趋势的筛选条件；空值不传。 */
+/** 当前卡片和下钻共用同一份查询。趋势沿用同一个截止时刻。 */
 const query = computed<TicketDashboardQuery>(() => ({
   businessLineCode: filters.value.businessLineCode || undefined,
   environmentCode: filters.value.environmentCode || undefined,
   sourceType: filters.value.sourceType || undefined,
+  includeReleased: filters.value.includeReleased,
+  nature: filters.value.nature || undefined,
+  handlingStatus: filters.value.handlingStatus || undefined,
+  overdue: filters.value.overdue || undefined,
 }))
 
 const sourceChoices = Object.entries(TICKET_SOURCE_LABELS).map(([value, label]) => ({ value, label }))
@@ -82,40 +97,43 @@ function onLineChange() {
   if (filters.value.environmentCode && !environmentChoices.value.includes(filters.value.environmentCode)) {
     filters.value.environmentCode = ''
   }
-  void load()
 }
 
 async function loadOptions() {
   try {
-    options.value = await fetchIterationTicketOptions()
+    options.value = await fetchTicketDashboardOptions()
+    if (!viewChosen.value && canQueue.value && options.value.queueDefault) view.value = 'queue'
   } catch { /* 下拉加载失败不阻塞统计 */ }
 }
 
+let requestId = 0
 async function load() {
+  const id = ++requestId
   loading.value = true
   try {
-    const [overviewData, trendData] = await Promise.all([
-      fetchTicketDashboardOverview(query.value, filters.value.includeReleased),
-      fetchTicketDashboardTrend(query.value, days.value),
-    ])
+    const params = query.value
+    const overviewData = await fetchTicketDashboardOverview(params)
+    if (id !== requestId) return
+    const trendData = await fetchTicketDashboardTrend({ ...params, asOf: overviewData.asOf }, days.value)
+    if (id !== requestId) return
     overview.value = overviewData
     trend.value = trendData
     hoverIndex.value = null
   } catch (err) {
+    if (id !== requestId) return
+    overview.value = null
+    trend.value = null
     ElMessage.error(err instanceof Error ? err.message : '加载巡检中心数据失败')
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
 
 /** 下钻：带着当前筛选与点击的级别去工单中心。 */
 function goToTickets(severity: string) {
-  void router.push({ name: 'demands-tickets', query: drillQuery(query.value, severity) })
+  if (!canDrill.value || loading.value || !overview.value) return
+  void router.push({ name: 'demands-tickets', query: drillQuery({ ...query.value, asOf: overview.value.asOf }, severity) })
 }
-
-watch([days, metric, () => filters.value.includeReleased, () => filters.value.sourceType, () => filters.value.environmentCode], () => {
-  void load()
-})
 
 // ---- 趋势图：页面内 SVG，画布按 viewBox 等比缩放 ----
 const CHART = { width: 760, height: 280 }
@@ -153,25 +171,35 @@ function onChartMove(event: MouseEvent) {
   hoverIndex.value = nearestIndex(offsetX, series.value.dates.length, CHART.width, INSET)
 }
 
-onMounted(async () => {
-  await Promise.all([loadOptions(), load()])
-})
+onMounted(loadOptions)
+// KeepAlive 返回时保留原筛选并刷新数据，离开页面时不监听其他页面的查询参数。
+watch(() => route.name === 'agent-patrol-center' && (view.value === 'tickets' || !canQueue.value) ? [query.value, days.value] : null, active => {
+  if (active) void load()
+  else requestId++
+}, { immediate: true })
 </script>
 
 <template>
-  <section class="page-card dashboard-page">
+  <section class="page-card patrol-center">
     <div class="page-header">
       <div>
         <h2>巡检中心</h2>
-        <p class="subtitle">
-          三个级别当前各有多少未关闭的工单、其中多少已超时，以及最近每天的新增、关闭与存量。统计口径是迭代工单，数据为打开或切换筛选时的实时值（{{ asOfText }}）。
-        </p>
+        <p class="subtitle">{{ canQueue && view === 'queue' ? '按风险和时限跟进巡检发现' : '按工单统计未关闭、超时和历史变化' + (overview ? ' · ' + asOfText : '') }}</p>
       </div>
       <div class="header-actions">
-        <el-button @click="load">刷新</el-button>
+        <el-button v-if="canQueue" @click="trial = true">分级试算</el-button>
+        <el-button @click="canQueue && view === 'queue' ? queue?.load() : load()">刷新</el-button>
       </div>
     </div>
 
+    <el-radio-group v-if="canQueue" v-model="view" aria-label="巡检视图" @change="viewChosen = true">
+      <el-radio-button value="queue">待处理</el-radio-button>
+      <el-radio-button value="tickets">工单统计</el-radio-button>
+    </el-radio-group>
+    <PatrolQueue v-if="canQueue" v-show="view === 'queue'" ref="queue" :active="view === 'queue'" :lines="options.businessLines" />
+    <PatrolPreviewDialog v-if="canQueue" v-model="trial" :lines="options.businessLines" :line="filters.businessLineCode" :env="filters.environmentCode" />
+
+    <template v-if="!canQueue || view === 'tickets'">
     <el-form inline class="filter-form" @submit.prevent="load">
       <el-form-item label="业务线">
         <el-select v-model="filters.businessLineCode" placeholder="全部业务线" clearable filterable class="filter-select" @change="onLineChange">
@@ -193,6 +221,17 @@ onMounted(async () => {
           <el-option v-for="item in sourceChoices" :key="item.value" :label="item.label" :value="item.value" />
         </el-select>
       </el-form-item>
+      <el-form-item label="性质">
+        <el-select v-model="filters.nature" placeholder="全部性质" clearable class="filter-select-narrow">
+          <el-option v-for="(label, key) in NATURES" :key="key" :label="label" :value="key" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="处置状态">
+        <el-select v-model="filters.handlingStatus" placeholder="全部状态" clearable class="filter-select-narrow">
+          <el-option v-for="(label, key) in STATUSES" :key="key" :label="label" :value="key" />
+        </el-select>
+      </el-form-item>
+      <el-form-item><el-checkbox v-model="filters.overdue">处置曾超时</el-checkbox></el-form-item>
       <el-form-item>
         <el-checkbox v-model="filters.includeReleased">已上线也算未关闭</el-checkbox>
       </el-form-item>
@@ -201,13 +240,14 @@ onMounted(async () => {
       </el-form-item>
     </el-form>
 
-    <!-- 当前问题：三张级别卡片，点击下钻到工单中心 -->
+    <!-- 当前问题：四张级别卡片，点击下钻到工单中心 -->
     <div v-loading="loading" class="severity-cards">
       <button
         v-for="severity in DASHBOARD_SEVERITIES"
         :key="severity"
         type="button"
         class="severity-card"
+        :disabled="!canDrill || loading || !overview"
         :style="{ '--tone': SEVERITY_COLORS[severity] }"
         @click="goToTickets(severity)"
       >
@@ -215,34 +255,35 @@ onMounted(async () => {
           <el-tag :type="severityTone(severity)" effect="dark" size="small">{{ severity }}</el-tag>
           <span class="card-title">{{ severity }} 级问题</span>
         </div>
-        <div class="card-count">{{ severityCount(severity)?.openCount ?? 0 }}</div>
+        <div class="card-count">{{ severityCount(severity)?.openCount ?? '—' }}</div>
         <div class="card-sub">
           <span :class="{ hot: (severityCount(severity)?.respondOverdue ?? 0) > 0 }">响应超时 {{ severityCount(severity)?.respondOverdue ?? 0 }}</span>
           <span :class="{ hot: (severityCount(severity)?.resolveOverdue ?? 0) > 0 }">解决超时 {{ severityCount(severity)?.resolveOverdue ?? 0 }}</span>
         </div>
-        <div class="card-hint">点击查看该级别的工单</div>
+        <div class="card-hint">{{ canDrill ? '查看该级别的未关闭工单' : '无工单查看权限' }}</div>
       </button>
-      <div class="severity-card summary-card">
+      <button type="button" class="severity-card summary-card" :disabled="!canDrill || loading || !overview" @click="goToTickets('')">
         <div class="card-head">
           <span class="card-title">合计</span>
         </div>
-        <div class="card-count">{{ overview?.openTotal ?? 0 }}</div>
+        <div class="card-count">{{ overview?.openTotal ?? '—' }}</div>
         <div class="card-sub">
           <span :class="{ hot: (overview?.respondOverdueTotal ?? 0) > 0 }">响应超时 {{ overview?.respondOverdueTotal ?? 0 }}</span>
           <span :class="{ hot: (overview?.resolveOverdueTotal ?? 0) > 0 }">解决超时 {{ overview?.resolveOverdueTotal ?? 0 }}</span>
         </div>
         <div class="card-hint">{{ openScopeText }}</div>
-      </div>
+      </button>
     </div>
 
-    <!-- 历史趋势：三条级别折线 -->
+    <!-- 历史趋势：四条级别折线 -->
     <div class="trend-card">
       <div class="trend-head">
         <div>
           <h3>历史趋势</h3>
           <p class="muted">
-            近 {{ days }} 天<template v-if="trend">（{{ trend.fromDate }} 至 {{ trend.toDate }}）</template>，按服务器时区的自然日统计；
-            「日末未关闭」含此前创建、当天仍未关闭的工单。鼠标移到图上看每天的数。
+            近 {{ days }} 天<template v-if="trend">（{{ trend.fromDate }} 至 {{ trend.toDate }}）</template>，按 {{ trend?.timeZone || 'Asia/Shanghai' }} 自然日统计。
+            日末存量{{ openScopeText }}，按当日等级还原。
+            <template v-if="trend?.legacyHistory">{{ trend.cutoverDate ? trend.cutoverDate + ' 切换前' : '部分旧工单' }}缺少历史快照，按可查记录估算。</template>
           </p>
         </div>
         <div class="trend-controls">
@@ -339,26 +380,30 @@ onMounted(async () => {
         </div>
       </div>
     </div>
+    </template>
   </section>
 </template>
 
 <style scoped>
-.dashboard-page { display: flex; flex-direction: column; gap: 16px; }
+.patrol-center { display: flex; flex-direction: column; gap: 16px; padding: clamp(14px, 1.55vw, 24px); min-width: 0; }
+.page-header { margin-bottom: 0; flex-wrap: wrap; gap: 12px; }
+.page-header h2 { margin: 0; line-height: 1.4; font-size: 20px; }
+.subtitle { margin: 4px 0 0; font-size: 13px; color: var(--el-text-color-secondary); line-height: 1.6; }
 .header-actions { display: flex; gap: 8px; }
 .filter-form { margin-bottom: 0; }
 .filter-select { width: 240px; }
 .filter-select-narrow { width: 140px; }
 .muted { margin: 4px 0 0; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.6; }
 
-.severity-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.severity-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .severity-card {
   display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; text-align: left;
   background: var(--el-bg-color); border: 1px solid var(--el-border-color-lighter); border-top: 3px solid var(--tone, var(--el-border-color));
-  border-radius: 6px; font: inherit; color: inherit; cursor: default; transition: box-shadow 0.15s ease, transform 0.15s ease;
+  border-radius: 6px; font: inherit; color: inherit; cursor: pointer; transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
-.severity-card:not(.summary-card) { cursor: pointer; }
-.severity-card:not(.summary-card):hover { box-shadow: var(--el-box-shadow-light); transform: translateY(-1px); }
-.severity-card:not(.summary-card):focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+.severity-card:disabled { cursor: default; }
+.severity-card:enabled:hover { box-shadow: var(--el-box-shadow-light); transform: translateY(-1px); }
+.severity-card:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
 .card-head { display: flex; align-items: center; gap: 8px; color: var(--el-text-color-regular); font-size: 14px; }
 .card-title { font-weight: 600; }
 .card-count { font-size: 32px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }

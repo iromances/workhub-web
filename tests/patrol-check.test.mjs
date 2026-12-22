@@ -65,7 +65,8 @@ test('应检清单表单校验：业务线与环境、编号、内容、参数�
   assert.equal(patrol.validateCheckForm({ ...valid(), params: 'window=1h' }, { lines, checks, editingId: null }), '检查参数须是 JSON 对象，例如 {"window":"1h"}')
   assert.equal(patrol.validateCheckForm({ ...valid(), params: '["1h"]' }, { lines, checks, editingId: null }), '检查参数须是 JSON 对象，例如 {"window":"1h"}')
   assert.equal(patrol.validateCheckForm({ ...valid(), params: '{"window":"1h"}' }, { lines, checks, editingId: null }), '')
-  assert.equal(patrol.validateCheckForm({ ...valid(), defaultSeverity: 'P3' }, { lines, checks, editingId: null }), '默认级别只能是 P0、P1 或 P2')
+  assert.equal(patrol.validateCheckForm({ ...valid(), defaultSeverity: 'P3' }, { lines, checks, editingId: null }), '')
+  assert.equal(patrol.validateCheckForm({ ...valid(), defaultSeverity: 'P4' }, { lines, checks, editingId: null }), '默认级别只能是 P0 至 P3')
   assert.equal(patrol.validateCheckForm({ ...valid(), sortOrder: 10000 }, { lines, checks, editingId: null }), '排序须是 0 到 9999 的整数')
 })
 

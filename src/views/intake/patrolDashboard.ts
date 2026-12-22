@@ -1,3 +1,5 @@
+import type { LocationQuery } from 'vue-router'
+import type { IterationTicketQuery } from '@/types/iteration-ticket'
 import type { TicketDashboardQuery, TicketDashboardTrendPoint } from '@/types/patrol'
 
 /**
@@ -5,7 +7,7 @@ import type { TicketDashboardQuery, TicketDashboardTrendPoint } from '@/types/pa
  * 统计口径在后端；页面没有图表库，折线用 SVG 直接画。
  */
 
-export const DASHBOARD_SEVERITIES = ['P0', 'P1', 'P2'] as const
+export const DASHBOARD_SEVERITIES = ['P0', 'P1', 'P2', 'P3'] as const
 export type DashboardSeverity = (typeof DASHBOARD_SEVERITIES)[number]
 
 export type TrendMetric = 'newCount' | 'closedCount' | 'openCount'
@@ -21,7 +23,8 @@ export const TREND_RANGE_OPTIONS = [30, 90]
 export const SEVERITY_COLORS: Record<DashboardSeverity, string> = {
   P0: '#f56c6c',
   P1: '#e6a23c',
-  P2: '#909399',
+  P2: '#64748b',
+  P3: '#148879',
 }
 
 export interface TrendSeries {
@@ -30,11 +33,11 @@ export interface TrendSeries {
   values: Record<DashboardSeverity, number[]>
 }
 
-/** 某个指标下，趋势点整理成按级别的三组序列；缺的日期与级别补零。 */
+/** 某个指标下，趋势点整理成按级别的四组序列；缺的日期与级别补零。 */
 export function buildTrendSeries(points: TicketDashboardTrendPoint[] | null | undefined, metric: TrendMetric): TrendSeries {
   const valid = (points || []).filter(Boolean)
   const dates = [...new Set(valid.map(point => point.date))].sort()
-  const values = { P0: [], P1: [], P2: [] } as Record<DashboardSeverity, number[]>
+  const values = { P0: [], P1: [], P2: [], P3: [] } as Record<DashboardSeverity, number[]>
   for (const severity of DASHBOARD_SEVERITIES) {
     const byDate = new Map<string, number>()
     for (const point of valid) {
@@ -136,16 +139,66 @@ export function xAxisLabels(dates: string[]): { index: number; label: string }[]
   return [0, step, step * 2, step * 3, dates.length - 1].map(index => ({ index, label: shortDate(dates[index]) }))
 }
 
-/** 下钻到工单中心：带上当前筛选与点击的级别。列表没有「未关闭」这一项，进去后是该级别全部状态的工单。 */
-export function drillQuery(query: TicketDashboardQuery, severity: string): Record<string, string> {
-  const result: Record<string, string> = { severity }
-  if (query.businessLineCode) result.businessLineCode = query.businessLineCode
-  if (query.sourceType) result.sourceType = query.sourceType
-  return result
+const scopeFields = ['businessLineCode', 'environmentCode', 'sourceType', 'severity', 'nature', 'handlingStatus', 'asOf'] as const
+
+/** 旧链接没有 openOnly，仍查看全部状态。只接受明确的 true，避免把字符串 false 当作真。 */
+export function readDrillFilters(query: LocationQuery) {
+  function param(key: string) {
+    const raw = query[key]
+    return ((Array.isArray(raw) ? raw[0] : raw) || '').trim()
+  }
+  const openOnly = param('openOnly') === 'true'
+  return {
+    businessLineCode: param('businessLineCode'),
+    environmentCode: param('environmentCode'),
+    sourceType: param('sourceType'),
+    nature: param('nature'),
+    handlingStatus: param('handlingStatus'),
+    overdue: param('overdue') === 'true',
+    asOf: /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,9})?)?$/.test(param('asOf')) ? param('asOf') : '',
+    severity: DASHBOARD_SEVERITIES.find(level => level === param('severity')) || '',
+    openOnly,
+    includeReleased: openOnly && param('includeReleased') === 'true',
+  }
 }
 
-export function severityTone(severity: string): 'danger' | 'warning' | 'info' {
+/** 清单查询和地址栏共用筛选范围，空条件不传。 */
+export function ticketScopeParams(filter: IterationTicketQuery): IterationTicketQuery {
+  const params: IterationTicketQuery = {}
+  for (const key of scopeFields) {
+    if (filter[key]) params[key] = filter[key]
+  }
+  if (filter.overdue) params.overdue = true
+  if (filter.openOnly) {
+    params.openOnly = true
+    params.includeReleased = !!filter.includeReleased
+  }
+  return params
+}
+
+function scopeQuery(filter: IterationTicketQuery): Record<string, string> {
+  return Object.fromEntries(Object.entries(ticketScopeParams(filter)).map(([key, value]) => [key, String(value)]))
+}
+
+/** 下钻到工单中心：带上当前筛选、点击的级别与未关闭口径。 */
+export function drillQuery(query: TicketDashboardQuery, severity: string): Record<string, string> {
+  return scopeQuery({ ...query, severity, openOnly: true })
+}
+
+/** 删除失效的下钻字段并保留 ticketId 等无关深链参数。 */
+export function replaceDrillQuery(query: LocationQuery, filter: IterationTicketQuery): LocationQuery {
+  const next = { ...query }
+  for (const key of [...scopeFields, 'openOnly', 'includeReleased', 'overdue']) delete next[key]
+  return { ...next, ...scopeQuery(filter) }
+}
+
+export function statusInScope(status: string, filter: IterationTicketQuery): boolean {
+  return !filter.openOnly || (status !== 'CLOSED' && (status !== 'RELEASED' || !!filter.includeReleased))
+}
+
+export function severityTone(severity: string): 'danger' | 'warning' | 'info' | 'success' {
   if (severity === 'P0') return 'danger'
   if (severity === 'P1') return 'warning'
+  if (severity === 'P3') return 'success'
   return 'info'
 }

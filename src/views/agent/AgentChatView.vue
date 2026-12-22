@@ -252,7 +252,8 @@ async function loadReport(runId: string) {
   try {
     const response = await fetchStructuredAgentReport(agentId.value, runId)
     if (!active || epoch !== messageEpoch) return
-    reports.value = { ...reports.value, [runId]: response.available ? response.report || null : null }
+    reports.value = { ...reports.value, [runId]: response.available && response.report
+      ? { ...response.report, decisions: response.decisions, schemaVersion: response.schemaVersion } : null }
   } catch (cause) {
     if (active && epoch === messageEpoch) reportErrors.value = { ...reportErrors.value, [runId]: errorText(cause) }
   } finally {

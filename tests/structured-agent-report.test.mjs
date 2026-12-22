@@ -168,3 +168,25 @@ test('narrative fields throughout report are formatted without executing markup'
   assert.ok(!html.includes('<script>'))
   assert.ok(html.includes('&lt;script&gt;'))
 })
+
+test('v3 改进排在待定级前，处置附注不改写报告建议，导出转义所有附注', () => {
+  const r = structuredClone(fixture)
+  r.schemaVersion = 3
+  const base = { ...r.findings[0], disposition: 'OPEN' }
+  r.findings = [{ ...base, key: 'waiting', title: '未知项', severity: 'UNASSESSED' },
+    { ...base, key: 'improve', title: '改进项', severity: 'P3' }, { ...base, key: 'fault', title: '故障项', severity: 'P1' }]
+  r.actions.push({ ...r.actions[0], priority: 'P3', findingKey: 'improve', key: 'schedule' })
+  r.decisions = [{ findingKey: 'improve', currentSeverity: 'P1', assessmentId: 7, assessedAt: '2026-12-21T01:02:03Z',
+    action: 'REPORT', matchedRules: ['T01'], ruleVersion: '1.17', reason: '<script>invalid()</script>' }]
+  const body = renderStructuredReport(r)
+  const cards = body.slice(body.indexOf('report-finding-cards'))
+  assert.ok(cards.indexOf('故障项') < cards.indexOf('改进项') && cards.indexOf('改进项') < cards.indexOf('未知项'))
+  assert.match(body, /原建议 P3 · 处置决定 P1/)
+  assert.match(body, /report-action--P3/)
+  assert.match(body, /T01/)
+  assert.equal(r.findings[1].severity, 'P3')
+  const html = structuredReportDocument(r, css)
+  assert.ok(!html.includes('<script>invalid()'))
+  assert.ok(html.includes('&lt;script&gt;invalid()'))
+  assert.ok(!renderStructuredReport(fixture).includes('处置决定'))
+})

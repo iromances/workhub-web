@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import PatrolAssessmentDrawer from '@/views/ops/patrol/PatrolAssessmentDrawer.vue'
+import { ACTIONS, STATUSES, mainAction } from '@/views/ops/patrol/patrolAssessment'
+import { fetchPatrolAssessments } from '@/api/patrol'
+import type { PatrolAction, PatrolItem } from '@/types/patrol-assessment'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   acknowledgeIterationTicket,
+  fetchIterationTicketDetail,
   fetchIterationTicketRechecks,
   proposeIterationTicketCheck,
   triggerIterationTicketAiStage,
@@ -28,9 +33,12 @@ import {
   statusTagType,
   TICKET_ACTION_LABELS,
   TICKET_LOG_LABELS,
-  TICKET_SOURCE_LABELS,
+  ticketSourceText,
 } from './iterationTicket'
-import { canAcknowledge, escalationText, remainingText, showSlaSection, slaState } from './ticketSla'
+import {
+  canAcknowledge, canWriteP3, editableSeverities, escalationText, firstSeenSourceLabel, remainingText,
+  severityHistory, showSlaSection, slaState,
+} from './ticketSla'
 import { canProposeCheck, canTriggerRecheck, recheckResult, recheckStatusLabel, recheckStatusTone, recheckSummary, showRecheckSection, triggerLabel } from './ticketRecheck'
 
 import { readRows as readCollaboration } from '@/api/agentCollaboration'
@@ -57,7 +65,7 @@ const acknowledging = ref(false)
 
 const editForm = ref({
   title: '',
-  severity: 'P1' as 'P0' | 'P1' | 'P2',
+  severity: 'P1' as 'P0' | 'P1' | 'P2' | 'P3',
   environmentCode: 'PROD',
   systemName: '',
   problemSummary: '',
@@ -120,19 +128,48 @@ watch(()=>[props.modelValue,props.ticket?.id,props.ticket?.version,auth.hasPermi
 },{immediate:true})
 
 /** 复查情况（REQ-8537152e）：巡检自动建的工单打开时读取；读取失败只是这一块没有内容，不影响工单详情。 */
+const assessment = ref<PatrolItem>()
+const selectedAssessment = ref<number>()
+const nextPatrolAction = ref<PatrolAction>()
+const patrolAction = computed(() => assessment.value ? mainAction(assessment.value) : undefined)
+const managed = computed(() => !!props.ticket?.sla?.assessmentId)
+watch(() => [props.modelValue, props.ticket?.id, props.ticket?.version], async (_, __, cleanup) => {
+  let current = true
+  cleanup(() => { current = false })
+  assessment.value = undefined
+  if (!props.modelValue || !props.ticket || !managed.value) return
+  const ticketId = props.ticket.id
+  try {
+    const result = await fetchPatrolAssessments({ ticketId, includeClosed: true, pageSize: 1 })
+    if (current) assessment.value = result.items[0]
+  } catch { /* 没有对应范围的处置权限时仍保留工单原有交付明细。 */ }
+}, { immediate: true })
+function openAssessment(code?: PatrolAction) {
+  nextPatrolAction.value = code
+  selectedAssessment.value = assessment.value?.id
+}
+async function refreshManaged() {
+  const id = props.ticket?.id
+  if (!id) return
+  try {
+    const value = await fetchIterationTicketDetail(id)
+    if (props.ticket?.id === id) emit('updated', value)
+  } catch { ElMessage.warning('处置已保存，请刷新工单核对最新进度') }
+}
+
 const rechecks = ref<TicketRecheckView | null>(null)
 const recheckBusy = ref(false)
 watch(() => [props.modelValue, props.ticket?.id, props.ticket?.version, props.ticket?.status], async (_, __, cleanup) => {
   let current = true
   cleanup(() => { current = false })
   rechecks.value = null
-  if (!props.modelValue || !props.ticket || !props.ticket.signature) return
+  if (!props.modelValue || !props.ticket || !props.ticket.signature || managed.value) return
   try {
     const view = await fetchIterationTicketRechecks(props.ticket.id)
     if (current) rechecks.value = view
   } catch { /* 读取失败只影响复查区块 */ }
 }, { immediate: true })
-const showRecheck = computed(() => showRecheckSection(props.ticket, rechecks.value))
+const showRecheck = computed(() => !managed.value && showRecheckSection(props.ticket, rechecks.value))
 const canCreateCheck = computed(() => auth.hasAnyPermission(['ops:system-alert:create', 'ops:system-alert:manage']))
 
 /** 再发起一轮复查：上一回因为没有可用的巡检员工没起来的，配好之后可以再试。 */
@@ -196,15 +233,7 @@ const secondaryActions = computed(() =>
   (props.ticket?.allowedActions || []).filter(a => ['TEST_REJECT', 'ACCEPT_REJECT', 'ROLLBACK_STAGE', 'CLOSE'].includes(a)),
 )
 
-/** 来源文案：数字员工来源带员工名，手工单不带。 */
-const sourceText = computed(() => {
-  const ticket = props.ticket
-  if (!ticket) return ''
-  const label = TICKET_SOURCE_LABELS[ticket.sourceType] || ticket.sourceType
-  return ticket.sourceType === 'MANUAL'
-    ? label
-    : `${label}（${ticket.sourceAgentName || ticket.sourceAgentId || '数字员工'}）`
-})
+const sourceText = computed(() => props.ticket ? ticketSourceText(props.ticket) : '')
 
 /** 「巡检与责任人」区块：巡检自动建单的工单，或带有问题引入人线索的工单才显示。 */
 const showPatrolSection = computed(() =>
@@ -304,6 +333,19 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
     </template>
 
     <div v-if="ticket" class="drawer-body">
+      <section v-if="managed" class="card-section">
+        <div v-if="assessment" class="managed-head">
+          <b>巡检处置 #{{ assessment.id }} · {{ STATUSES[assessment.handlingStatus] }}</b>
+          <span>{{ assessment.owner || '未接手' }}</span>
+          <span v-if="assessment.ticketId && ticket.id !== assessment.ticketId">当前整改工单 #{{ assessment.ticketId }}</span>
+          <el-button v-else-if="patrolAction" type="primary" size="small" @click="openAssessment(patrolAction)">{{ ACTIONS[patrolAction] }}</el-button>
+          <el-button link type="primary" @click="openAssessment()">处置详情</el-button>
+        </div>
+        <span v-else class="muted">此工单已关联巡检处置，按处置权限查看详情和操作。</span>
+        <div v-if="assessment?.nextAction">{{ assessment.nextAction }} · 下次时限 {{ localTime(assessment.nextDueAt) }}</div>
+        <PatrolAssessmentDrawer v-model="selectedAssessment" :initial-action="nextPatrolAction" :line-name="ticket.businessLineName"
+          :from-ticket="assessment?.ticketId === ticket.id" @changed="refreshManaged" />
+      </section>
       <el-alert v-if="linkFailure" type="warning" title="协作记录暂不可用，仍可办理工单" />
       <section v-if="related.length">
         <strong>关联协作事项</strong>
@@ -326,7 +368,7 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
       <!-- 阶段操作栏 -->
       <div v-if="canOperate" class="action-bar">
         <div class="action-group">
-          <el-button v-for="act in primaryActions" :key="act" type="primary" size="small" @click="emit('action', act)">
+          <el-button v-for="act in primaryActions" :key="act" :type="patrolAction ? 'default' : 'primary'" size="small" @click="emit('action', act)">
             {{ TICKET_ACTION_LABELS[act] }}
           </el-button>
           <el-button
@@ -389,6 +431,11 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
             <el-tag :type="slaView.tagType" size="small">{{ slaView.label }}</el-tag>
             <span v-if="ticket.status !== 'CLOSED' && !ticket.sla.acknowledgedAt && !canOperate" class="muted">（由有办理权限的人确认）</span>
           </div>
+          <div v-if="ticket.sla.firstSeenAt">
+            <span class="k">首次发现：</span>{{ localTime(ticket.sla.firstSeenAt) }}
+            <span class="muted">（{{ firstSeenSourceLabel(ticket.sla.firstSeenSource) }}）</span>
+          </div>
+          <div v-if="severityHistory(ticket.sla)"><span class="k">级别记录：</span>{{ severityHistory(ticket.sla) }}</div>
           <div v-if="ticket.sla.respondDueAt">
             <span class="k">响应时限：</span>{{ localTime(ticket.sla.respondDueAt) }}
             <span v-if="ticket.status !== 'CLOSED'" class="muted">（{{ remainingText(ticket.sla.respondDueAt) }}）</span>
@@ -411,7 +458,7 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
         <div class="meta-grid">
           <div>
             <span class="k">复查情况：</span>{{ recheckSummary(rechecks) }}
-            <span class="muted">（已上线是终态：上线后的复查通过即结案）</span>
+            <span class="muted">（测试环境复查只验证待上线版本，原环境复查通过后才记录恢复时间）</span>
           </div>
           <div v-if="rechecks?.recoveredAt"><span class="k">恢复时间：</span>{{ localTime(rechecks.recoveredAt) }}</div>
         </div>
@@ -481,10 +528,10 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
           <el-form-item label="工单标题"><el-input v-model="editForm.title" /></el-form-item>
           <el-form-item label="级别/环境">
             <div style="display: flex; gap: 8px; width: 100%">
-              <el-select v-model="editForm.severity" style="width: 100px">
-                <el-option value="P0" label="P0" /><el-option value="P1" label="P1" /><el-option value="P2" label="P2" />
+              <el-select v-model="editForm.severity" :disabled="managed" style="width: 100px">
+                <el-option v-for="level in editableSeverities(ticket, canWriteP3(options.businessLines, ticket.businessLineCode, editForm.environmentCode))" :key="level" :value="level" :label="level" />
               </el-select>
-              <el-input v-model="editForm.environmentCode" placeholder="PROD / TEST" />
+              <el-input v-model="editForm.environmentCode" :disabled="managed" placeholder="PROD / TEST" />
             </div>
           </el-form-item>
           <el-form-item label="所属系统">
@@ -501,7 +548,7 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
             </div>
           </el-form-item>
           <el-form-item label="问题现象"><el-input v-model="editForm.problemSummary" type="textarea" :rows="3" /></el-form-item>
-          <el-form-item label="关键证据"><el-input v-model="editForm.evidenceSummary" type="textarea" :rows="3" /></el-form-item>
+          <el-form-item label="关键证据"><el-input v-model="editForm.evidenceSummary" :disabled="managed" type="textarea" :rows="3" /></el-form-item>
           <el-form-item label="根因分析"><el-input v-model="editForm.rootCause" type="textarea" :rows="2" /></el-form-item>
           <el-form-item label="修复建议"><el-input v-model="editForm.fixSuggestion" type="textarea" :rows="2" /></el-form-item>
           <el-form-item label="仓库/分支">
@@ -639,6 +686,7 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
 </template>
 
 <style scoped>
+.managed-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
 .drawer-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ticket-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; color: #0f766e; }
 .title-text { font-weight: 600; color: #0f172a; }
