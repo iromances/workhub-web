@@ -5,6 +5,8 @@ import { ArrowRight, DocumentCopy, Download, EditPen, Loading } from '@element-p
 import type { AgentChatActivity, AgentConversationMessage, AgentDeliverable, AgentEvent, AgentOptions } from '@/types/agent'
 import { fetchAgentDeliverableObjectUrl } from '@/api/agent'
 import AgentChatActivityPanel from './AgentChatActivityPanel.vue'
+import AgentChatProcess from './AgentChatProcess.vue'
+import type { ProcessState } from './agentProcess'
 import AgentReportCard from './AgentReportCard.vue'
 import type { StructuredReport } from './structuredAgentReport'
 // 对话气泡里的回复与报告卡片共用 .agent-report 样式，由本组件引入，不再依赖其他页面加载。
@@ -30,6 +32,8 @@ const props = defineProps<{
   activities: AgentChatActivity[]
   events: Record<string, AgentEvent[]>
   eventsLoading: Record<string, boolean>
+  processes: Record<string, ProcessState>
+  elapsedText: string
   canOperate: boolean
   cancellingRunIds?: Record<string, boolean>
   /** 本轮正式报告，按轮次标识存放；未提交报告的轮次不取。 */
@@ -44,6 +48,8 @@ const emit = defineEmits<{
   'cancel-queued': [message: AgentConversationMessage]
   'export-message': [message: AgentConversationMessage]
   'load-process': [message: AgentConversationMessage]
+  'load-steps': [message: AgentConversationMessage]
+  inspect: []
   'download-deliverable': [message: AgentConversationMessage, deliverable: AgentDeliverable]
 }>()
 
@@ -97,6 +103,9 @@ function isQueued(message: AgentConversationMessage): boolean {
 function showProcess(message: AgentConversationMessage): boolean {
   return message.role === 'ASSISTANT' && !isQueued(message) && (!!message.runId || message.id === props.streamingMessageId)
 }
+function hasSteps(message: AgentConversationMessage): boolean {
+  return !!(message.runId && (message.process?.runId === message.runId || props.processes[message.runId]))
+}
 function interrupted(message: AgentConversationMessage): boolean {
   return isInterruptedStatus(statusOf(message))
 }
@@ -107,8 +116,9 @@ function reportOf(message: AgentConversationMessage): StructuredReport | undefin
 /** 点过“查看运行详情”的消息：过程明细保持展开。 */
 const inspected = ref<Record<string, boolean>>({})
 function inspect(message: AgentConversationMessage) {
-  inspected.value = { ...inspected.value, [message.id]: true }
-  emit('load-process', message)
+  inspected.value = { ...inspected.value, [message.runId || message.id]: true }
+  if (hasSteps(message)) emit('load-steps', message)
+  else emit('load-process', message)
 }
 /** 重发只对最后一条已失败或已停止的员工消息生效（后端按关联轮次给出 retryAllowed）。 */
 const retryableMessage = computed<AgentConversationMessage | null>(() => {
@@ -175,12 +185,18 @@ function closePreview() {
     <div v-for="message in messages" :key="message.id" class="message-row" :class="message.role === 'USER' ? 'is-user' : 'is-agent'">
       <template v-if="message.role === 'ASSISTANT'">
         <div class="agent-body">
-          <p v-if="statusNote(message)" class="status-note" :class="`is-${statusTone(statusOf(message))}`">
+          <p v-if="statusNote(message) && (!hasSteps(message) || interrupted(message))" class="status-note" :class="`is-${statusTone(statusOf(message))}`">
             <span>{{ statusNote(message) }}</span>
             <button v-if="interrupted(message)" type="button" class="chat-text-btn is-accent" @click="inspect(message)">查看运行详情</button>
           </p>
           <p v-if="message.errorMessage" class="error-text">{{ message.errorMessage }}</p>
-          <div v-if="thinkingOf(message)" class="thinking-block">
+          <AgentChatProcess
+            v-if="message.runId && !isQueued(message) && hasSteps(message)"
+            :key="message.runId" :state="processes[message.runId]" :summary="message.process"
+            :status="statusOf(message)" :elapsed-text="elapsedText" :force-open="!!inspected[message.runId]"
+            @load="emit('load-steps', message)" @inspect="emit('inspect')"
+          />
+          <div v-else-if="!hasSteps(message) && thinkingOf(message)" class="thinking-block">
             <button type="button" class="thinking-toggle" :aria-expanded="isThinkingOpen(message)" @click="toggleThinking(message)">
               <el-icon v-if="isThinkingLive(message)" class="chat-spin thinking-spin"><Loading /></el-icon>
               <span>{{ thinkingDurationLabel(thinkingDurationOf(message), isThinkingLive(message)) }}</span>
@@ -222,11 +238,12 @@ function closePreview() {
             </div>
           </div>
           <AgentChatActivityPanel
-            v-if="showProcess(message)"
+            v-if="showProcess(message) && (!hasSteps(message) || message.process?.hasMonitor)"
+            :monitor-only="hasSteps(message)"
             :activities="message.id === streamingMessageId ? activities : []"
             :events="message.runId ? (events[message.runId] ?? null) : null"
             :loading="!!(message.runId && eventsLoading[message.runId])"
-            :force-open="!!inspected[message.id]"
+            :force-open="!!inspected[message.runId || message.id]"
             @load="emit('load-process', message)"
           />
           <div class="message-actions" :title="`${agentName} · ${localTime(message.createdAt)}`">

@@ -12,7 +12,7 @@ import AgentMonitorResults from './AgentMonitorResults.vue'
  * 本轮跑过业务监测正式批次时附规则结果表。forceOpen 为 true 时展开（中断消息的“查看运行详情”）。
  * 收起时是一行带边框的摘要（REQ-a94537c5 参考图里的工具摘要行），配色取自 agentChat.css 的变量。
  */
-const props = defineProps<{ activities: AgentChatActivity[]; events: AgentEvent[] | null; loading: boolean; forceOpen?: boolean }>()
+const props = defineProps<{ activities: AgentChatActivity[]; events: AgentEvent[] | null; loading: boolean; forceOpen?: boolean; monitorOnly?: boolean }>()
 const emit = defineEmits<{ load: [] }>()
 const open = ref(false)
 const visibleEvents = computed(() => (props.events ? props.events.filter(event => event.kind !== 'CHAT_THINKING') : null))
@@ -34,15 +34,16 @@ function toggle() {
   <div class="activity-panel">
     <button type="button" class="panel-toggle" :aria-expanded="open" @click="toggle">
       <el-icon class="toggle-icon" :class="{ 'is-open': open }"><ArrowRight /></el-icon>
-      <span>{{ open ? '收起过程明细' : '过程明细' }}{{ totalCount ? ` · ${totalCount} 项` : '' }}</span>
+      <span v-if="monitorOnly">业务监测正式批次</span>
+      <span v-else>{{ open ? '收起过程明细' : '过程明细' }}{{ totalCount ? ` · ${totalCount} 项` : '' }}</span>
     </button>
     <div v-if="open" class="panel-body" v-loading="loading">
       <p v-if="!activities.length && !visibleEvents?.length && !loading" class="empty-hint">暂无过程记录</p>
       <template v-if="monitorResults.length">
-        <div class="panel-section-title">业务监测正式批次</div>
+        <div v-if="!monitorOnly" class="panel-section-title">业务监测正式批次</div>
         <AgentMonitorResults :batches="monitorResults" />
       </template>
-      <template v-if="activities.length">
+      <template v-if="!monitorOnly && activities.length">
         <div class="panel-section-title">实时活动</div>
         <ul class="activity-list">
           <li v-for="(activity, index) in activities" :key="`${activity.kind}-${index}`">
@@ -51,7 +52,7 @@ function toggle() {
           </li>
         </ul>
       </template>
-      <template v-if="visibleEvents?.length">
+      <template v-if="!monitorOnly && visibleEvents?.length">
         <div class="panel-section-title">运行事件</div>
         <ul class="activity-list">
           <li v-for="event in visibleEvents" :key="event.id">

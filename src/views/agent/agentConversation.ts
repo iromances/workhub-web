@@ -5,6 +5,16 @@ export function ascendingMessages(detail: AgentConversationDetail): AgentConvers
   return detail.messages.items.slice().reverse()
 }
 
+/** 尾页查询可能早于跟进消息的发送回执。只替换这次查询覆盖的区间，保留已翻到的历史和刚排队的新消息。 */
+export function mergeConversationTail(current: AgentConversationMessage[], hasMore: boolean, detail: AgentConversationDetail) {
+  const latest = ascendingMessages(detail)
+  const first = latest[0]
+  const last = latest.at(-1)
+  const earlier = first && detail.messages.hasMore ? current.filter(item => item.ordinal < first.ordinal) : []
+  const later = last ? current.filter(item => item.ordinal > last.ordinal) : []
+  return { items: [...earlier, ...latest, ...later], hasMore: earlier.length ? hasMore : detail.messages.hasMore }
+}
+
 /** 详情里的会话信息（不含消息分页），供标题、最近活动、模型覆盖与删除版本号使用。 */
 export function conversationOf(detail: AgentConversationDetail): AgentConversationInfo {
   return {
