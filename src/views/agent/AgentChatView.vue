@@ -74,6 +74,7 @@ const effectiveModel = computed(() => chatModelLabel(
 const effectiveReasoning = computed(() => {
   if (!isCliAgent.value) return ''
   return conversation.value?.reasoningLevel?.trim()
+    || agent.value?.configuration.reasoningLevel?.trim()
     || modelOptions.value?.defaultReasoningLevel?.trim()
     || boundProvider.value?.defaultReasoningLevel?.trim()
     || ''

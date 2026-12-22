@@ -1,31 +1,34 @@
-import type { AgentOptions } from '@/types/agent'
+import type { AgentConfiguration, AgentConfigurationModel, AgentOptions } from '@/types/agent'
 import { businessLineLabel } from '../../constants/businessLine'
 
-/** 「模型」下拉的一项：对应一条接入配置，显示它配好的默认模型（REQ-33693caf）。 */
-export interface AgentModelChoice {
-  /** 接入配置 ID，提交时作为 providerConfigId。 */
-  value: number
-  /** 主文案：接入配置的默认模型；未配置时为空串。 */
+/** 只在用户主动选模型或档位后产生，和员工原有的完整模型标识分开。 */
+export interface ModelSelection {
   model: string
-  /** 次要文案：接入配置名称。 */
-  providerName: string
-  /** 接入配置是否启用。 */
-  enabled: boolean
-  /** 可选：接入配置启用且配置了默认模型。 */
-  selectable: boolean
-  /** 占位项：员工原来绑定的接入配置已被删除，只为让人看懂现状，不对应任何接入配置。 */
-  placeholder?: boolean
+  reasoningLevel: string | null
 }
 
-/**
- * 模型选项：每条接入配置一项，按后端返回顺序。停用或没配默认模型的接入配置留在列表里但不可选，
- * 让人看得到系统里有哪些接入配置、为什么不能选。
- */
-export function modelChoices(providers: AgentOptions['providers'] | undefined): AgentModelChoice[] {
-  return (providers ?? []).map(item => {
-    const model = item.defaultModel?.trim() || ''
-    return { value: item.id, model, providerName: item.name, enabled: item.enabled, selectable: item.enabled && !!model }
-  })
+/** 切换模型时取该模型的默认档位，不沿用上一模型的档位。 */
+export function selectModel(model: AgentConfigurationModel): ModelSelection {
+  const { name, reasoningLevels, defaultReasoningLevel } = model
+  const reasoningLevel = defaultReasoningLevel && reasoningLevels.includes(defaultReasoningLevel)
+    ? defaultReasoningLevel : reasoningLevels[0] ?? null
+  return { model: name, reasoningLevel }
+}
+
+/** 刷新可能移除已选模型或档位，不能自动替换用户刚选的值。 */
+export function availableSelection(model: AgentConfigurationModel | undefined, selection: ModelSelection) {
+  if (!model || selection.model !== model.name) return false
+  return selection.reasoningLevel === null
+    ? model.reasoningLevels.length === 0
+    : model.reasoningLevels.includes(selection.reasoningLevel)
+}
+
+/** 未改模型时，即使目录未加载或原模型已下线，也按原值保存，保留旧员工的继承行为。 */
+export function modelFields(original: AgentConfiguration | undefined, selection: ModelSelection | null) {
+  if (selection) return { providerConfigId: null, ...selection }
+  if (!original) throw new Error('请选择模型')
+  const { providerConfigId, model, reasoningLevel } = original
+  return { providerConfigId, model, reasoningLevel }
 }
 
 /** 岗位编码翻成岗位名称；字典里没有（已停用或删除）时回退为编码，未设置返回空串。 */

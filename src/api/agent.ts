@@ -2,7 +2,7 @@ import type { AxiosResponse } from 'axios'
 import http from './http'
 import { useAuthStore } from '@/stores/auth'
 import type { ApiResponse, PageResponse } from '@/types/http'
-import type { AgentChatActivity, AgentConfiguration, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentOrganization, AgentRelationView, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView, AgentSubordinateRequest } from '@/types/agent'
+import type { AgentChatActivity, AgentConfigurationInput, AgentConfigurationModels, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentOrganization, AgentRelationView, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView, AgentSubordinateRequest } from '@/types/agent'
 
 async function data<T>(call: Promise<AxiosResponse<ApiResponse<T>>>): Promise<T> {
   const response = await call
@@ -11,6 +11,11 @@ async function data<T>(call: Promise<AxiosResponse<ApiResponse<T>>>): Promise<T>
 }
 const segment = encodeURIComponent
 export const fetchAgentOptions = () => data(http.get<ApiResponse<AgentOptions>>('/agents/options'))
+/** 创建与编辑共用的模型目录，编辑时一并读取员工当前生效的选择。 */
+export const fetchAgentConfigurationModels = (agentId?: string, forceRefresh = false) =>
+  data(http.get<ApiResponse<AgentConfigurationModels>>('/agents/configuration-models', {
+    params: { agentId, forceRefresh: forceRefresh || undefined },
+  }))
 /** 对话页可选模型与推理强度（仅 CLI 接入返回列表）。 */
 export const fetchAgentModelOptions = (agentId: string, forceRefresh = false) =>
   data(http.get<ApiResponse<AgentModelOptions>>(`/agents/${segment(agentId)}/model-options`, {
@@ -20,7 +25,7 @@ export const fetchAgentModelOptions = (agentId: string, forceRefresh = false) =>
 export const fetchAgents = (page: number, pageSize = 20) => data(http.get<ApiResponse<PageResponse<AgentDefinition>>>('/agents', { params: { page, pageSize } }))
 export const fetchAgent = (id: string) => data(http.get<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`))
 /** 保存员工配置：请求体只有配置版本与配置本身（REQ-33693caf 起没有预警机器人地址）。 */
-export const saveAgent = (id: string | null, expectedVersion: number | null, configuration: AgentConfiguration) => id
+export const saveAgent = (id: string | null, expectedVersion: number | null, configuration: AgentConfigurationInput) => id
   ? data(http.put<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`, { expectedVersion, configuration }))
   : data(http.post<ApiResponse<AgentDefinition>>('/agents', { expectedVersion, configuration }))
 export const setAgentEnabled = (agent: AgentDefinition, enabled: boolean) => data(http.post<ApiResponse<AgentDefinition>>(`/agents/${segment(agent.id)}/${enabled ? 'enable' : 'disable'}`, { expectedVersion: agent.version }))
