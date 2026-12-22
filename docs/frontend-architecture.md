@@ -198,7 +198,7 @@ AI 接入弹框中的 CLI 通道从后端 `/manage/system/ai-provider/codex-mode
 - 对话页的配色集中在 `agentChat.css` 的变量上（浅色、青绿主色，与 WorkHub 其他页面一致；首版是深色，2026-12-12 按用户意见改回），只挂在 `.agent-chat` 上；回复正文沿用 `agentReport.css`，与下载的 HTML 报告相同。
 - 正式报告：模型在对话里调用 `submit_report` 后，后端在员工消息上给出 `reportAvailable`；前端只对这些轮次调用 `GET /api/agents/{agentId}/runs/{runId}/report`，由 `AgentReportCard` 以 `structuredAgentReport.ts` 的转义渲染展示并提供 HTML 下载。回复正文与报告卡片的 `.agent-report` 样式由 `AgentChatMessages` 引入 `agentReport.css`，不依赖其他页面。
 - 过程明细：按 `GET /api/agents/{agentId}/runs/{runId}` 取事件，页内折叠展示；中断消息的「查看运行详情」直接展开它，本轮跑过业务监测正式批次时附规则结果表（`AgentMonitorResults`）。停止走 `POST /api/agents/{agentId}/runs/{runId}/cancel`，版本以最新详情为准并重试。
-- 配置页 `AgentSettingsView` + `AgentConfigForm`：名称、描述、AI 接入、模型、业务范围、预警级别与方式、企微机器人 Webhook 地址（员工级，后端加密落库，`AgentDefinition.alertWebhook` 明文回显）。「定时」区块只展示并支持暂停/恢复（`GET/PUT /api/agents/{agentId}/schedule`，以定时版本做乐观锁）；周期与定时指令由数字员工在对话里经 `update_schedule` 设置。组织关系（REQ-2f35ccc2）自 2026-12-19 起移到独立页面 `/agents/organization`（REQ-16c4487d），配置页只保留「维护组织关系」入口并带上该员工。
+- 配置页 `AgentSettingsView` + `AgentConfigForm`（创建抽屉 `AgentConfigDialog` 共用同一表单，REQ-33693caf）：名称、岗位（可选，选项是岗位字典 `AgentOptions.positions`）、业务线（可选，留空表示不限；一条业务线在一个环境里算一项，对应 `configuration.scopes` 里的一项）、描述、模型（必选：逐条列出各接入配置配好的默认模型，选中即绑定该接入配置；停用或未配默认模型的可见但不可选；新建不预选）。数字员工没有预警级别、预警方式、预警机器人和并行轮次：`AgentConfiguration` 只有这六项，`saveAgent` 的请求体只有 `expectedVersion` 与 `configuration`（巡检的通报由巡检的通报策略决定）。历史上单独指定过模型的员工会看到沿用提示和「改用默认模型」操作。员工列表有「岗位」列（未设置显示「—」）和「业务线」列（`businessLineText`：去重后的「名称（编码）」，未限定显示「不限」）。「定时」区块只展示并支持暂停/恢复（`GET/PUT /api/agents/{agentId}/schedule`，以定时版本做乐观锁）；周期与定时指令由数字员工在对话里经 `update_schedule` 设置。组织关系（REQ-2f35ccc2）自 2026-12-19 起移到独立页面 `/agents/organization`（REQ-16c4487d），配置页只保留「维护组织关系」入口并带上该员工。
 - 工单中心 `/agent-issues`：勾选同一数字员工的工单「发起修复」（`POST /api/agent-issues/fix`）会新开修复会话并排队一轮，工单上的「修复对话」跳回该会话；审核与测试确认是人工流程，平台只记录结论。
 - 提测页「AI 分支开发」区块由任务标识改为「查看对话」链接（`agentConversationId`）。
 - 类型与 API 分别位于 `src/types/agent.ts`、`src/api/agent.ts`；页面放在 `src/views/agent/`。表单及选择状态留在页面，不新增全局 store。写入携带版本；重发/重试沿用请求标识。
@@ -424,3 +424,16 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 - 测试：`tests/agent-patrol-pages.test.mjs` 新增 1 项（路由位置、组件与权限码、旧地址重定向、两处入口去掉、页面标题），`tests/menu-tree.test.mjs` 的迁移后菜单树加上「巡检中心」并新增 1 项（只有巡检中心时目录照常，没有路由时不显示也不留空目录），`tests/patrol-dashboard.test.mjs` 没改。全量 `node --test tests/*.test.mjs` 在 Node 22.24.0 下 206 项通过，`vue-tsc --noEmit -p tsconfig.app.json`、`tsc --noEmit -p tsconfig.node.json` 与 `vite build` 通过。
 - 发布顺序：后端先行（迁移建菜单、接口接受新权限），再发布前端，两边一起发也可以。前端先发而后端未发时，新路由要的权限点还不存在，所有账号进「巡检中心」都落到无权限页，旧地址跳过去也一样，而工单中心页头的入口已经去掉，这期间没有人能进这个页面。开发服务的前端读主检出，后端重启、迁移执行之前也是这样。
 - 没有在页面上实测：菜单要等后端重启、迁移在开发库执行之后才出现。
+
+## 2026-12-22 数字员工配置简化为通用员工（REQ-33693caf）
+
+创建与配置数字员工的表单是「名称、岗位（可选）、业务线（可选）、描述、模型」五项；规格见后端仓库 REQ-33693caf 的 Proposal、Design、Tasks（v2.0）。数字员工与巡检是两个体系：员工可以是巡检员，也可以是其他岗位；预警级别、预警方式、预警机器人、并行轮次从数字员工上删除，巡检的通报由巡检的通报策略决定。
+
+- 模型：`AgentConfigForm.vue` 的「模型」下拉由 `src/views/agent/agentModelChoice.ts` 的 `modelChoices(providers)` 生成，每条接入配置一项，按后端顺序；主文案是接入配置的默认模型，次要文案是接入配置名称；接入配置停用或没配默认模型时留在列表里但不可选。选中值就是接入配置 ID，提交到 `providerConfigId`，`model` 传 null，表示跟随接入配置的默认模型。新建不预选，未选保存提示「请选择模型」。员工原来绑定的接入配置已被删除时补一项不可选的占位（独立的 key，只在接入配置列表非空且找不到时出现）。
+- 业务线：多选、可搜索、可清空，选项由 `businessLineScopeOptions(options.scopes)` 展开——启用业务线的每个环境一项，值是「业务线编码/环境」，显示「名称（编码） / 环境」。表单用 `agentPresentation.ts` 的 `scopeKey`、`scopesFromKeys` 在下拉值与 `configuration.scopes` 之间换算，数据结构不变。留空提交 `[]`，后端口径是不限。员工原有的业务线已不在选项里（业务线停用）时保留并原样回传，下拉里显示编码。界面上这个属性统一叫「业务线」：列表的「业务线」列（原「授权」列，`businessLineText`：去重后的「名称（编码）」，未限定显示「不限」，业务线不在启用列表里时按编码显示）、配置页提示、组织关系页的说明与标签。
+- 契约：`AgentConfiguration` 只有 `name`、`description`、`providerConfigId`、`model`、`scopes`、`position` 六项；`AgentDefinition` 没有 `alertWebhook`；`saveAgent` 的请求体是 `{ expectedVersion, configuration }`。后端先于前端发布时，旧页面多带的旧键被新后端忽略。
+- 岗位：下拉可搜索、可清空，选项是 `AgentOptions.positions`（后端从岗位字典 `agentPosition` 返回，旧版后端不返回时按空数组处理），提交到 `configuration.position`。岗位不在字典里（已停用或删除）时显示编码并原样回传。列表的「岗位」列用 `positionLabel(code, positions)` 翻成名称，未设置显示「—」。
+- 历史上单独指定过模型的员工（`configuration.model` 非空）在模型下方看到「该员工此前单独指定了模型「X」，保存后继续沿用。」和「改用默认模型」操作；点它或换一个模型后 `model` 变为 null。重新选择同一个模型不会触发变更，所以不能靠「重新选择」来清掉。
+- 测试：`tests/agent-model-choice.test.mjs` 7 项（模型选项顺序与文案、停用与无默认模型的不可选、未加载时为空数组、岗位名称翻译与回退、业务线选项、业务线文案的去重与顺序、「不限」与回退）。全量 `node --test tests/*.test.mjs` 在 Node 22.22.0 下 213 项通过，`vue-tsc --noEmit -p tsconfig.app.json` 与 `tsc --noEmit -p tsconfig.node.json` 通过。
+- 发布顺序：后端先行（迁移恢复岗位字典、把工位指引模板升到 v6、清掉配置里的预警旧键并删除预警地址列；接口返回 `positions`、接受并校验 `position`、不再处理预警字段），再发布前端。前端先发而后端未发时，岗位选不了（按空数组处理），`position` 被旧后端丢弃，缺失的预警字段被旧后端归一化为默认值。
+- 页面实测只起了前端开发服务，接口在页面内替换成固定数据，保存请求只核对了请求体、没有发出（本机没有启动后端：它连的是和生产共用的运行库）。岗位字典的实际选项、保存后的落库结果、工位指引里的岗位说明段和迁移结果要等后端重启、迁移执行之后再核对。
