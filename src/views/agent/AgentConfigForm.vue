@@ -1,73 +1,96 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { saveAgent } from '@/api/agent'
-import type { AgentConfiguration, AgentDefinition, AgentOptions } from '@/types/agent'
+import { Refresh } from '@element-plus/icons-vue'
+import { fetchAgentConfigurationModels, saveAgent } from '@/api/agent'
+import type { AgentConfigurationModels, AgentDefinition, AgentOptions } from '@/types/agent'
 import { errorText, scopeKey, scopesFromKeys } from './agentPresentation'
-import { businessLineScopeOptions, modelChoices, type AgentModelChoice } from './agentModelChoice'
+import { availableSelection, businessLineScopeOptions, modelFields, selectModel, type ModelSelection } from './agentModelChoice'
 
-/**
- * 员工配置表单区块：自 AgentConfigDialog 抽出，可嵌入配置页或弹窗。
- * 维护 名称、岗位、业务线、描述、模型 五项（REQ-33693caf）。数字员工没有预警级别、预警方式、并行轮次与预警机器人，
- * 巡检的通报由巡检的通报策略决定。业务线可选，留空表示不限；一条业务线在一个环境里算一项，与配置里的 scopes 一一对应。
- */
+/** 创建抽屉与配置页共用。员工的模型和推理强度是新会话的默认设置（REQ-33693caf）。 */
 const props = defineProps<{ agent: AgentDefinition | null; options: AgentOptions; disabled?: boolean }>()
 const emit = defineEmits<{ saved: [AgentDefinition] }>()
 const saving = ref(false)
 const error = ref('')
 
-function defaults(): AgentConfiguration {
-  return { name: '', description: '', providerConfigId: 0, model: null, scopes: [], position: null }
-}
-const form = reactive<AgentConfiguration>(defaults())
+const form = reactive({ name: '', description: '', position: '' })
 const positions = computed(() => props.options.positions ?? [])
 const businessLines = computed(() => businessLineScopeOptions(props.options.scopes))
 /** 业务线下拉选中的是「业务线编码/环境」；保存时换回 scopes。员工原有的业务线已不在选项里时保留原值，原样回传。 */
 const selectedScopes = ref<string[]>([])
-/**
- * 模型选项：每条接入配置一项。员工原来绑定的接入配置已被删除时补一项不可选的占位，避免下拉里只显示一个数字。
- * 接入配置列表还没加载到（空数组）时不补：占位与真实选项同值，组件会复用同一个选项而不刷新显示文字，
- * 所以占位用独立的 key，并且只在确实找不到时才出现。
- */
-const choices = computed<AgentModelChoice[]>(() => {
-  const items = modelChoices(props.options.providers)
-  if (items.length && form.providerConfigId && !items.some(item => item.value === form.providerConfigId)) {
-    items.push({ value: form.providerConfigId, model: '', providerName: '原接入配置已不存在', enabled: false, selectable: false, placeholder: true })
-  }
-  return items
+const catalog = ref<AgentConfigurationModels>()
+const catalogLoading = ref(false)
+const catalogError = ref('')
+let catalogEpoch = 0
+// 只有主动选择才建立草稿。目录返回的生效值仅用于回显，不能覆盖原配置。
+const draft = ref<ModelSelection | null>(null)
+const modelName = computed(() => draft.value?.model ?? catalog.value?.currentModel ?? '')
+const selected = computed(() => catalog.value?.models.find(item => item.name === modelName.value))
+const levels = computed(() => selected.value?.reasoningLevels ?? [])
+const reasoningLevel = computed(() => {
+  if (!levels.value.length) return undefined
+  return draft.value ? draft.value.reasoningLevel : catalog.value?.currentReasoningLevel
 })
-const selected = computed(() => choices.value.find(item => item.value === form.providerConfigId))
-/** 历史上单独指定过模型的员工：沿用原值；点「改用默认模型」或换一个模型后，改用接入配置的默认模型。 */
-const legacyModel = computed(() => form.model?.trim() || '')
+const unavailable = computed(() => draft.value
+  ? !availableSelection(selected.value, draft.value)
+  : !!props.agent && !!catalog.value && !catalog.value.currentAvailable)
 
-/** 下拉收起时显示的文字，也是搜索时匹配的文字。 */
-function optionLabel(item: AgentModelChoice) {
-  return `${item.model || '未配置默认模型'} · ${item.providerName}${item.enabled ? '' : '（已停用）'}`
+// 原模型失效时只用占位文字，便于在其他可用选项中重新选择同名模型。
+const modelPlaceholder = computed(() => {
+  if (unavailable.value && modelName.value) return modelName.value
+  if (props.agent && !catalog.value && catalogError.value) return '保留原设置'
+  return '选择模型'
+})
+
+async function loadModels(forceRefresh = false) {
+  const epoch = ++catalogEpoch
+  catalogLoading.value = true
+  catalogError.value = ''
+  try {
+    const result = await fetchAgentConfigurationModels(props.agent?.id, forceRefresh)
+    if (epoch === catalogEpoch) catalog.value = result
+  } catch {
+    if (epoch === catalogEpoch) catalogError.value = '模型列表加载失败，请刷新重试。'
+  } finally {
+    if (epoch === catalogEpoch) catalogLoading.value = false
+  }
 }
 
-function init() {
+watch([() => props.agent?.id, () => props.agent?.version], () => {
   error.value = ''
-  Object.assign(form, defaults(), props.agent ? JSON.parse(JSON.stringify(props.agent.configuration)) : {})
-  selectedScopes.value = (form.scopes ?? []).map(scopeKey)
-}
-watch(() => [props.agent?.id, props.agent?.version], init, { immediate: true })
+  const config = props.agent?.configuration
+  form.name = config?.name ?? ''
+  form.description = config?.description ?? ''
+  form.position = config?.position ?? ''
+  selectedScopes.value = (config?.scopes ?? []).map(scopeKey)
+  draft.value = null
+  catalog.value = undefined
+  void loadModels()
+}, { immediate: true })
 
-function selectModel(id: number | undefined) {
-  form.providerConfigId = id ?? 0
-  form.model = null
+function changeModel(name: string) {
+  const option = catalog.value?.models.find(item => item.name === name)
+  if (option) draft.value = selectModel(option)
+}
+
+function changeLevel(level: string) {
+  draft.value = { model: modelName.value, reasoningLevel: level }
 }
 
 async function submit() {
   if (!form.name.trim()) { error.value = '请填写名称'; return }
   if (!form.description.trim()) { error.value = '请填写描述'; return }
-  if (!form.providerConfigId) { error.value = '请选择模型'; return }
-  // 只在编辑历史员工时可能出现：所选接入配置没有默认模型，员工也没有单独指定模型
-  if (!selected.value?.model && !legacyModel.value) { error.value = '所选模型未配置默认模型，请先在「系统 → AI 配置」中设置'; return }
+  if (draft.value && catalogLoading.value) { error.value = '请等待模型列表加载完成'; return }
+  if (draft.value && unavailable.value) { error.value = '请重新选择可用的模型和推理强度'; return }
   saving.value = true
   error.value = ''
   try {
     const agent = await saveAgent(props.agent?.id || null, props.agent?.version ?? null,
-      { ...form, name: form.name.trim(), scopes: scopesFromKeys(selectedScopes.value), position: form.position?.trim() || null })
+      {
+        ...modelFields(props.agent?.configuration, draft.value),
+        name: form.name.trim(), description: form.description,
+        scopes: scopesFromKeys(selectedScopes.value), position: form.position?.trim() || null,
+      })
     ElMessage.success(props.agent ? 'Agent 配置已保存' : 'Agent 已创建，启用后即可对话')
     emit('saved', agent)
   } catch (cause) { error.value = errorText(cause) } finally { saving.value = false }
@@ -94,20 +117,31 @@ defineExpose({ submit, saving })
       <el-form-item label="描述" required>
         <el-input v-model="form.description" type="textarea" :autosize="{ minRows: 8, maxRows: 24 }" maxlength="12000" placeholder="说明我是谁，主要职责是什么" />
       </el-form-item>
-      <el-form-item label="模型" required>
-        <el-select :model-value="form.providerConfigId || undefined" placeholder="选择模型" filterable :no-data-text="choices.length ? '没有匹配的模型' : '暂无可用模型'" @update:model-value="selectModel($event)">
-          <el-option v-for="item in choices" :key="item.placeholder ? `missing-${item.value}` : item.value" :value="item.value" :label="optionLabel(item)" :disabled="!item.selectable">
-            <span class="model-primary">{{ item.model || '未配置默认模型' }}</span>
-            <span class="model-secondary">{{ item.providerName }}{{ item.enabled ? '' : '（已停用）' }}</span>
-          </el-option>
-        </el-select>
-        <p v-if="choices.length" class="form-hint">来自「系统 → AI 配置」中各接入配置的默认模型。</p>
-        <p v-else class="form-hint">暂无可用模型，请先在「系统 → AI 配置」的接入配置里设置默认模型。</p>
-        <p v-if="legacyModel" class="form-hint">
-          该员工此前单独指定了模型「{{ legacyModel }}」，保存后继续沿用。
-          <el-button link type="primary" class="form-hint-action" @click="form.model = null">改用默认模型</el-button>
-        </p>
-      </el-form-item>
+      <div class="model-row">
+        <el-form-item label="模型" required>
+          <div class="model-picker">
+            <el-select :model-value="unavailable ? undefined : modelName || undefined" filterable
+              :placeholder="modelPlaceholder" :loading="catalogLoading" no-data-text="暂无可用模型"
+              @update:model-value="changeModel">
+              <el-option v-for="item in catalog?.models" :key="item.name" :label="item.name" :value="item.name" />
+            </el-select>
+            <el-button link type="primary" :icon="Refresh" :loading="catalogLoading" title="刷新模型列表"
+              aria-label="刷新模型列表" @click="loadModels(true)" />
+          </div>
+        </el-form-item>
+        <el-form-item label="推理强度">
+          <el-select :model-value="reasoningLevel ?? undefined" :disabled="catalogLoading || !levels.length || unavailable"
+            :placeholder="!modelName ? '请先选择模型' : '默认'" @update:model-value="changeLevel">
+            <el-option v-for="level in levels" :key="level" :label="level" :value="level" />
+          </el-select>
+        </el-form-item>
+      </div>
+      <div class="model-feedback" role="status">
+        <p v-if="catalogError">{{ catalogError }}</p>
+        <p v-else-if="catalog && !catalog.models.length">暂无可用模型，请稍后刷新。</p>
+        <p v-else-if="catalog?.partial">部分模型未能加载，可先选择已有模型或刷新重试。</p>
+        <p v-if="unavailable">{{ draft ? '所选模型或推理强度已不可用，请重新选择模型。' : '原模型设置暂不可用，未重新选择时将保留原配置。' }}</p>
+      </div>
     </el-form>
   </div>
 </template>
@@ -115,9 +149,12 @@ defineExpose({ submit, saving })
 <style scoped>
 .el-select { width: 100%; }
 .feedback { margin-bottom: 16px; }
-.form-hint { color: var(--el-text-color-secondary); font-size: 12px; margin: 4px 0 0; }
-.form-hint + .form-hint { margin-top: 2px; }
-.model-primary { color: var(--el-text-color-primary); }
-.model-secondary { margin-left: 10px; color: var(--el-text-color-secondary); font-size: 12px; }
-.form-hint-action { font-size: 12px; vertical-align: baseline; padding: 0; height: auto; }
+.model-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.model-picker { display: flex; align-items: center; gap: 8px; width: 100%; }
+.model-picker .el-select { flex: 1; min-width: 0; }
+.model-feedback { margin-left: 100px; color: var(--el-color-warning-dark-2); font-size: 12px; }
+.model-feedback p { margin: 0 0 4px; }
+@media (max-width: 760px) {
+  .model-row { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

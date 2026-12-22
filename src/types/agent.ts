@@ -1,14 +1,29 @@
 export interface AgentScope { businessLineCode: string; environmentCode: string }
-/** 数字员工的配置：名称、描述、模型、业务线、岗位。预警级别、预警方式、并行轮次已从数字员工上删除（REQ-33693caf）。 */
+/** 数字员工的配置：名称、描述、模型、推理强度、业务线、岗位。预警级别、预警方式、并行轮次已从数字员工上删除（REQ-33693caf）。 */
 export interface AgentConfiguration {
   name: string
   description: string
   providerConfigId: number
   model: string | null
+  reasoningLevel?: string | null
   /** 员工负责的业务线与环境；空数组表示不限。 */
   scopes: AgentScope[]
   /** 岗位字典 agentPosition 的编码；可选，未设置为 null（REQ-33693caf）。 */
   position?: string | null
+}
+/** 新建或主动调整模型时传空 ID，由后端按模型和强度匹配。已保存的员工始终有 ID。 */
+export type AgentConfigurationInput = Omit<AgentConfiguration, 'providerConfigId'> & { providerConfigId: number | null }
+export interface AgentConfigurationModel {
+  name: string
+  reasoningLevels: string[]
+  defaultReasoningLevel: string | null
+}
+export interface AgentConfigurationModels {
+  models: AgentConfigurationModel[]
+  partial: boolean
+  currentModel: string | null
+  currentReasoningLevel: string | null
+  currentAvailable: boolean
 }
 export interface AgentDefinition {
   id: string

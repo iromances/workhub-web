@@ -6,39 +6,49 @@ import { loadTsModule } from './load-ts-module.mjs'
 /** 纯逻辑模块连同它相对导入的依赖（业务线名称函数）一起转译加载，沿用 agent-organization.test.mjs 的做法。 */
 const choice = await loadTsModule(new URL('../src/views/agent/agentModelChoice.ts', import.meta.url))
 
-const provider = (id, name, defaultModel, enabled = true) => ({ id, code: `code-${id}`, name, channelType: 'CLI', defaultModel, enabled })
+const glm = { name: 'glm-5.4', reasoningLevels: ['high', 'max'], defaultReasoningLevel: 'max' }
+const automatic = { name: 'auto', reasoningLevels: [], defaultReasoningLevel: null }
 
-test('模型选项与接入配置一一对应，按后端顺序，主文案是默认模型、次要文案是接入配置名称', () => {
-  const providers = [
-    provider(1, 'Codex CLI通道', 'gpt-5.6-sol'),
-    provider(3, '先行通-GLM CLI通道', 'glm-5.4'),
-    provider(4, '本机 Windows ZCode（黑盒测试） CLI通道', 'new-provider/glm-5.3'),
-  ]
-  assert.deepEqual(choice.modelChoices(providers), [
-    { value: 1, model: 'gpt-5.6-sol', providerName: 'Codex CLI通道', enabled: true, selectable: true },
-    { value: 3, model: 'glm-5.4', providerName: '先行通-GLM CLI通道', enabled: true, selectable: true },
-    { value: 4, model: 'new-provider/glm-5.3', providerName: '本机 Windows ZCode（黑盒测试） CLI通道', enabled: true, selectable: true },
-  ])
-  // 顺序跟随入参，不自行排序
-  assert.deepEqual(choice.modelChoices([providers[2], providers[0]]).map(item => item.value), [4, 1])
+test('创建和配置只提供模型和推理强度两个模型相关下拉，不展示接入名称', () => {
+  const view = readFileSync(new URL('../src/views/agent/AgentConfigForm.vue', import.meta.url), 'utf8')
+  const labels = Array.from(view.matchAll(/<el-form-item\b[^>]*\blabel="([^"]+)"/g), match => match[1])
+  assert.deepEqual(labels, ['名称', '岗位', '业务线', '描述', '模型', '推理强度'])
+  assert.doesNotMatch(view, /providerName|options\.providers|AI 接入/)
 })
 
-test('停用或没配默认模型的接入配置保留在选项里但不可选', () => {
-  const items = choice.modelChoices([
-    provider(1, '已停用的通道', 'gpt-5.6-sol', false),
-    provider(2, '没配默认模型', null),
-    provider(3, '默认模型是空白', '   '),
-    provider(4, '默认模型带首尾空白', '  glm-5.4  '),
-  ])
-  assert.deepEqual(items.map(item => item.selectable), [false, false, false, true])
-  // 停用的那条本身是配好默认模型的，只是接入配置停用了
-  assert.deepEqual(items.map(item => item.enabled), [false, true, true, true])
-  assert.deepEqual(items.map(item => item.model), ['gpt-5.6-sol', '', '', 'glm-5.4'])
+test('选择模型时取它支持的默认强度，不支持时取第一档，无档位时切回默认', () => {
+  assert.deepEqual(choice.selectModel(glm), { model: 'glm-5.4', reasoningLevel: 'max' })
+  assert.equal(choice.selectModel({ ...glm, defaultReasoningLevel: 'low' }).reasoningLevel, 'high')
+  assert.equal(choice.selectModel({ ...glm, defaultReasoningLevel: null }).reasoningLevel, 'high')
+  assert.deepEqual(choice.selectModel(automatic), { model: 'auto', reasoningLevel: null })
 })
 
-test('接入配置还没加载到或旧版后端没有返回时，选项为空数组而不是报错', () => {
-  assert.deepEqual(choice.modelChoices(undefined), [])
-  assert.deepEqual(choice.modelChoices([]), [])
+test('目录刷新移除了已选模型或档位时原选择失效，不用其他模型的档位替代', () => {
+  const selection = choice.selectModel(glm)
+  assert.ok(choice.availableSelection(glm, selection))
+  assert.ok(choice.availableSelection(automatic, choice.selectModel(automatic)))
+  assert.equal(choice.availableSelection(undefined, selection), false)
+  assert.equal(choice.availableSelection({ ...glm, name: 'other' }, selection), false)
+  assert.equal(choice.availableSelection({ ...glm, reasoningLevels: ['high'] }, selection), false)
+  assert.equal(choice.availableSelection(glm, { model: glm.name, reasoningLevel: null }), false)
+})
+
+test('只改其他字段保留原绑定、完整模型标识和推理强度，也保留旧员工继承默认值的行为', () => {
+  const original = { providerConfigId: 31, model: 'vendor/glm-5.4', reasoningLevel: 'high' }
+  assert.deepEqual(choice.modelFields(original, null), original)
+  const legacy = { providerConfigId: 7, model: null }
+  assert.deepEqual(JSON.parse(JSON.stringify(choice.modelFields(legacy, null))), legacy)
+})
+
+test('新建必须选模型。新建或明确选择后按展示名和强度保存，交给后端匹配', () => {
+  assert.throws(() => choice.modelFields(undefined, null), /请选择模型/)
+  assert.deepEqual(choice.modelFields(undefined, choice.selectModel(glm)),
+    { providerConfigId: null, model: 'glm-5.4', reasoningLevel: 'max' })
+  const original = { providerConfigId: 31, model: 'vendor/glm-5.4', reasoningLevel: 'high' }
+  assert.deepEqual(choice.modelFields(original, choice.selectModel(glm)),
+    { providerConfigId: null, model: 'glm-5.4', reasoningLevel: 'max' })
+  assert.deepEqual(choice.modelFields(original, choice.selectModel(automatic)),
+    { providerConfigId: null, model: 'auto', reasoningLevel: null })
 })
 
 test('岗位编码翻成名称，字典里没有的回退为编码，未设置返回空串', () => {

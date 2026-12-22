@@ -9,7 +9,7 @@ import AgentConfigForm from './AgentConfigForm.vue'
 import { errorText, localTime } from './agentPresentation'
 
 /**
- * 配置子页：基本配置（名称、岗位、业务线、描述、模型）与定时。定时挂在员工上——周期和每次要执行的内容由数字员工在对话里设置，
+ * 配置子页：基本配置（名称、岗位、业务线、描述、模型与推理强度）与定时。定时挂在员工上——周期和每次要执行的内容由数字员工在对话里设置，
  * 这里只展示并支持暂停与恢复；非归属人且无 agent:manage 时只读。
  * 组织关系（REQ-2f35ccc2）已移到独立菜单「Agent团队 → 组织关系」（REQ-16c4487d），这里只留入口并带上该员工。
  */
@@ -77,7 +77,7 @@ onMounted(load)
 
     <section class="settings-section">
       <header class="section-head">
-        <div><h3>基本配置</h3><p class="section-hint">名称、岗位、业务线、描述与模型；保存后下一轮对话即按新配置执行。</p></div>
+        <div><h3>基本配置</h3><p class="section-hint">模型和推理强度将作为员工的默认设置，已单独设置的会话沿用会话选择。</p></div>
         <el-button v-if="canEdit" type="primary" :loading="configForm?.saving" @click="configForm?.submit()">保存配置</el-button>
       </header>
       <AgentConfigForm v-if="agent" ref="configForm" :agent="agent" :options="options" :disabled="!canEdit" @saved="onAgentSaved" />
