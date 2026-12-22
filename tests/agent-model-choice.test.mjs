@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { loadTsModule } from './load-ts-module.mjs'
 
@@ -71,21 +72,8 @@ test('业务线下拉：启用的每条业务线的每个环境一项，值是�
   assert.deepEqual(choice.businessLineScopeOptions(undefined), [])
 })
 
-test('员工列表的业务线文案：去重后的「名称（编码）」，顺序跟随员工配置', () => {
-  assert.equal(choice.businessLineText([
-    { businessLineCode: 'BL000004', environmentCode: 'PROD' },
-    { businessLineCode: 'BL000001', environmentCode: 'PROD' },
-    { businessLineCode: 'BL000001', environmentCode: 'UAT' },
-  ], lines), '消费分期（BL000004）、保费分期（BL000001）')
-  assert.equal(choice.businessLineText([{ businessLineCode: 'BL000002', environmentCode: 'PROD' }], lines), 'BL000002')
-})
-
-test('员工列表的业务线文案：未限定显示「不限」，业务线已不在启用列表里时按编码显示', () => {
-  assert.equal(choice.businessLineText([], lines), '不限')
-  // 旧版后端的存量数据可能没有 scopes
-  assert.equal(choice.businessLineText(undefined, lines), '不限')
-  assert.equal(choice.businessLineText(null, lines), '不限')
-  // 业务线停用后不出现在选项里：按编码显示，不丢信息
-  assert.equal(choice.businessLineText([{ businessLineCode: 'BL000099', environmentCode: 'PROD' }], lines), 'BL000099')
-  assert.equal(choice.businessLineText([{ businessLineCode: 'BL000001', environmentCode: 'PROD' }], undefined), 'BL000001')
+test('数字员工列表只展示 Agent、岗位、状态和操作', () => {
+  const view = readFileSync(new URL('../src/views/agent/AgentWorkbenchView.vue', import.meta.url), 'utf8')
+  const labels = Array.from(view.matchAll(/<el-table-column\b[^>]*\blabel="([^"]+)"/g), match => match[1])
+  assert.deepEqual(labels, ['Agent', '岗位', '状态', '操作'])
 })
