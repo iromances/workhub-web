@@ -150,6 +150,47 @@ export interface AgentConversation extends AgentConversationInfo {
 
 export type AgentMessageRole = 'USER' | 'ASSISTANT'
 
+export interface AgentProcessStep {
+  runId: string
+  messageId: string
+  seq: number
+  stepId: string
+  order: number
+  kind: 'PHASE' | 'SUMMARY' | 'TOOL'
+  source: 'SYSTEM' | 'MODEL' | 'CLI' | 'WORKHUB_MCP'
+  status: 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'DENIED' | 'CANCELLED' | 'UNKNOWN'
+  label: string
+  tool?: string | null
+  startedAt?: string | null
+  durationMs?: number | null
+  resultSummary?: string | null
+  errorCode?: string | null
+  truncated: boolean
+  parentStepId?: string | null
+}
+
+export interface AgentProcessSummary {
+  runId: string
+  toolCount: number
+  summaryCount: number
+  hasIssues: boolean
+  incomplete: boolean
+  elapsedMillis: number
+  hasMonitor: boolean
+}
+
+export interface AgentProcessPage {
+  runId: string
+  messageId: string
+  steps: AgentProcessStep[]
+  nextAfter: number
+  through: number
+  hasMore: boolean
+  incomplete: boolean
+  status: string
+  elapsedMillis: number
+}
+
 /** 会话消息：ASSISTANT 的 content 在轮次结束后由回复写入，status 按关联轮次合成。 */
 export interface AgentConversationMessage {
   id: string
@@ -172,6 +213,8 @@ export interface AgentConversationMessage {
   thinking?: string | null
   /** 模型累计思考耗时（毫秒）。 */
   thinkingDurationMs?: number | null
+  /** v2 只随消息列表返回聚合信息，展开时按轮次读取公开步骤。 */
+  process?: AgentProcessSummary | null
 }
 
 /** 会话详情：会话字段平铺；messages 按 ordinal 倒序分页（新→旧），向前翻页用 beforeOrdinal。 */

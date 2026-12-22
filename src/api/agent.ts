@@ -2,6 +2,7 @@ import type { AxiosResponse } from 'axios'
 import http from './http'
 import { useAuthStore } from '@/stores/auth'
 import type { ApiResponse, PageResponse } from '@/types/http'
+import type { AgentProcessPage, AgentProcessStep } from '@/types/agent'
 import type { AgentChatActivity, AgentConfigurationInput, AgentConfigurationModels, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentOrganization, AgentRelationView, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView, AgentSubordinateRequest } from '@/types/agent'
 
 async function data<T>(call: Promise<AxiosResponse<ApiResponse<T>>>): Promise<T> {
@@ -135,13 +136,30 @@ function bearerHeader(): string {
   return authStore.token ? `Bearer ${authStore.token}` : ''
 }
 
-/** ===== 对话流（SSE）：EventSource 不能携带 Authorization 头，用 fetch 读取流自实现。 ===== */
+export const fetchAgentProcess = (agentId: string, conversationId: string, runId: string, after: number, through?: number) =>
+  data(http.get<ApiResponse<AgentProcessPage>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}/process`, {
+    params: { runId, after, limit: 100, through }, timeout: 10000,
+  }))
+
+/** EventSource 不能携带 Authorization 头，用 fetch 读取流。 */
+interface ProcessFrame {
+  runId: string
+  messageId: string
+  status: string
+  through: number
+  incomplete: boolean
+  elapsedMillis: number
+}
+
 export type AgentConversationStreamEvent =
-  | { type: 'snapshot'; messageId: string; text: string; thinking: string; thinkingDurationMs: number; status: string; activities: AgentChatActivity[] }
-  | { type: 'delta'; messageId: string; text: string }
+  | (ProcessFrame & { type: 'snapshot'; processVersion: number; runStatus: string; text: string; thinking: string; thinkingDurationMs: number; activities: AgentChatActivity[] })
+  | { type: 'delta'; runId: string; messageId: string; text: string }
+  | { type: 'step'; step: AgentProcessStep }
+  | { type: 'phase'; runId: string; messageId: string; label: string }
+  | { type: 'heartbeat'; runId: string; through: number }
   | { type: 'thinking'; messageId: string; text: string; durationMs: number }
   | { type: 'activity'; messageId: string; activity: AgentChatActivity }
-  | { type: 'done'; messageId: string; status: string }
+  | (ProcessFrame & { type: 'done' })
   | { type: 'error'; message: string }
 
 export interface AgentConversationStreamSession { close(): void }
@@ -157,7 +175,7 @@ export interface AgentConversationStreamListener {
 export function subscribeAgentConversationStream(
   agentId: string,
   conversationId: string,
-  query: { runId?: string; after?: number },
+  query: { runId?: string; after?: number; processVersion?: 2 },
   listener: AgentConversationStreamListener,
 ): AgentConversationStreamSession {
   const controller = new AbortController()
@@ -166,47 +184,67 @@ export function subscribeAgentConversationStream(
     try {
       const params = new URLSearchParams()
       if (query.runId) params.set('runId', query.runId)
+      if (query.processVersion) params.set('processVersion', String(query.processVersion))
       if (query.after !== undefined) params.set('after', String(query.after))
       const base = import.meta.env.VITE_API_BASE_URL
       const response = await fetch(`${base}/agents/${segment(agentId)}/conversations/${segment(conversationId)}/stream?${params.toString()}`, {
-        headers: { Authorization: bearerHeader(), Accept: 'text/event-stream' },
+        headers: { Authorization: bearerHeader(), Accept: 'text/event-stream, application/json;q=0.8' },
         signal: controller.signal,
         cache: 'no-store',
       })
-      if (!response.ok || !response.body) throw new Error(`流连接建立失败（${response.status}）`)
+      if (!response.ok || !response.body) throw Object.assign(new Error('流连接建立失败'), { status: response.status })
+      if (response.headers.get('content-type')?.includes('application/json')) {
+        const body = await response.json() as { message?: string }
+        throw Object.assign(new Error('未收到会话流'), { status: body?.message?.includes('登录已失效') ? 401 : 0 })
+      }
       await readEventStream(response.body, frame => {
-        if (finished) return
+        if (finished || controller.signal.aborted) return
         const payload = parseFrameData(frame.data)
+        const runId = text(payload.runId)
+        if (query.runId && runId && query.runId !== runId) throw new Error('轮次不匹配')
+        const state: ProcessFrame = {
+          runId, messageId: text(payload.messageId), status: text(payload.status),
+          through: numberOf(payload.through), incomplete: payload.incomplete === true, elapsedMillis: numberOf(payload.elapsedMillis),
+        }
         if (frame.event === 'snapshot') {
           listener.onEvent({
             type: 'snapshot',
-            messageId: text(payload.messageId),
+            ...state,
+            processVersion: numberOf(payload.processVersion),
+            runStatus: text(payload.runStatus),
             text: text(payload.text),
             thinking: text(payload.thinking),
             thinkingDurationMs: numberOf(payload.thinkingDurationMs),
-            status: text(payload.status),
             activities: activities(payload.activities),
           })
+        } else if (frame.event === 'step') {
+          listener.onEvent({ type: 'step', step: payload as unknown as AgentProcessStep })
+        } else if (frame.event === 'phase') {
+          listener.onEvent({ type: 'phase', runId, messageId: state.messageId, label: text(payload.label) })
+        } else if (frame.event === 'heartbeat') {
+          listener.onEvent({ type: 'heartbeat', runId, through: state.through })
         } else if (frame.event === 'delta') {
-          listener.onEvent({ type: 'delta', messageId: text(payload.messageId), text: text(payload.text) })
+          listener.onEvent({ type: 'delta', runId, messageId: state.messageId, text: text(payload.text) })
         } else if (frame.event === 'thinking') {
           listener.onEvent({ type: 'thinking', messageId: text(payload.messageId), text: text(payload.text), durationMs: numberOf(payload.durationMs) })
         } else if (frame.event === 'activity') {
-          listener.onEvent({ type: 'activity', messageId: text(payload.messageId), activity: oneActivity(payload) })
+          const item = payload.activity && typeof payload.activity === 'object' ? payload.activity as Record<string, unknown> : payload
+          listener.onEvent({ type: 'activity', messageId: state.messageId, activity: oneActivity(item) })
         } else if (frame.event === 'done') {
+          listener.onEvent({ type: 'done', ...state })
           finished = true
-          listener.onEvent({ type: 'done', messageId: text(payload.messageId), status: text(payload.status) })
           listener.onDone()
           controller.abort()
         } else if (frame.event === 'error') {
           listener.onEvent({ type: 'error', message: text(payload.message) || '流连接错误' })
-          throw new Error(text(payload.message) || '流连接错误')
+          throw Object.assign(new Error('流连接错误'), { status: payload.code === 'ACCESS_REVOKED' ? 403 : 0 })
         }
         // 其余事件（含心跳注释帧与 message 默认事件）忽略。
       })
-      if (!finished) listener.onFailure(new Error('流连接已结束'))
+      if (!finished && !controller.signal.aborted) listener.onFailure(new Error('流连接已结束'))
     } catch (cause) {
       if (finished || controller.signal.aborted) return
+      controller.abort()
       listener.onFailure(cause)
     }
   })()

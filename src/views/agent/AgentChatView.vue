@@ -12,6 +12,7 @@ import {
   fetchAgentConversations,
   fetchAgentModelOptions,
   fetchAgentOptions,
+  fetchAgentProcess,
   fetchAgentRun,
   fetchStructuredAgentReport,
   retryAgentConversationMessage,
@@ -24,6 +25,8 @@ import { useAuthStore } from '@/stores/auth'
 import type { AgentChatActivity, AgentConversation, AgentConversationDetail, AgentConversationInfo, AgentConversationMessage, AgentDefinition, AgentDeliverable, AgentEvent, AgentModelOptions, AgentOptions, AgentRun } from '@/types/agent'
 import AgentConversationList from './AgentConversationList.vue'
 import AgentChatMessages from './AgentChatMessages.vue'
+import { catchUp, denied, mergeStep, newProcess, responseStatus, type ProcessState } from './agentProcess'
+import { watchAgentTurn } from './agentTurnStream'
 import {
   ascendingMessages,
   chatModelLabel,
@@ -32,6 +35,7 @@ import {
   conversationSourceLabel,
   firstReplyingMessage,
   isReplyingStatus,
+  mergeConversationTail,
   queuedAssistantMessages,
   reasoningEffortLabel,
   reconcileReasoningEffort,
@@ -109,8 +113,24 @@ const convError = ref('')
 const convCreateError = ref('')
 /** 会话列表收起状态：留在本标签页里，切去记忆、配置再回来时不丢。 */
 const SIDE_KEY = 'workhub_agent_chat_side_collapsed'
-const sideCollapsed = ref(sessionStorage.getItem(SIDE_KEY) === '1')
-watch(sideCollapsed, value => { if (value) sessionStorage.setItem(SIDE_KEY, '1'); else sessionStorage.removeItem(SIDE_KEY) })
+const chatRoot = ref<HTMLElement | null>(null)
+const compact = ref(false)
+const drawerOpen = ref(false)
+const desktopCollapsed = ref(sessionStorage.getItem(SIDE_KEY) === '1')
+const sideCollapsed = computed({
+  get: () => compact.value ? !drawerOpen.value : desktopCollapsed.value,
+  set: value => {
+    if (compact.value) drawerOpen.value = !value
+    else desktopCollapsed.value = value
+  },
+})
+watch(desktopCollapsed, value => { if (value) sessionStorage.setItem(SIDE_KEY, '1'); else sessionStorage.removeItem(SIDE_KEY) })
+const measureChat = new ResizeObserver(entries => {
+  const width = entries[0]?.contentRect.width
+  if (width) compact.value = width < 700
+})
+onMounted(() => { if (chatRoot.value) measureChat.observe(chatRoot.value) })
+onUnmounted(() => measureChat.disconnect())
 
 const conversation = ref<AgentConversationInfo | null>(null)
 const pageTitle = computed(() => (conversationId.value ? conversation.value?.title || '会话' : '新会话'))
@@ -136,6 +156,11 @@ const streamStatus = ref<string | null>(null)
 const activities = ref<AgentChatActivity[]>([])
 const processEvents = ref<Record<string, AgentEvent[]>>({})
 const processLoading = ref<Record<string, boolean>>({})
+const processes = ref<Record<string, ProcessState>>({})
+const hasProgress = computed(() => !!(activeRun.value && processes.value[activeRun.value.id]))
+const followLatest = ref(true)
+const newProgress = ref(false)
+const recovering = ref(false)
 /** 本轮提交的正式报告（REQ-c051a911）：后端在消息上给出 reportAvailable，前端只对这些轮次取报告。 */
 const reports = ref<Record<string, StructuredReport | null>>({})
 const reportLoading = ref<Record<string, boolean>>({})
@@ -147,8 +172,6 @@ const providers = ref<AgentOptions['providers']>([])
 const scrollBox = ref<HTMLElement | null>(null)
 const composerInput = ref<HTMLTextAreaElement | null>(null)
 let streamSession: AgentConversationStreamSession | null = null
-let pollTimer: number | null = null
-let watchdogTimer: number | null = null
 let sendKey = requestKey()
 let retryKey = requestKey()
 let messageEpoch = 0
@@ -175,6 +198,16 @@ function startTurnClock(run: AgentRun) {
 function stopTurnClock() {
   if (turnTimer !== null) { window.clearInterval(turnTimer); turnTimer = null }
 }
+
+function updateRunningStatus(status: string, elapsedMillis: number) {
+  if (!isReplyingStatus(status)) return
+  // 排队不计入执行耗时。流重连或切换至补读时以同一轮已用时间校准。
+  if (streamStatus.value === 'QUEUED' || elapsedMillis > turnSeconds.value * 1000) {
+    turnStartedAt = Date.now() - elapsedMillis
+    turnSeconds.value = Math.floor(elapsedMillis / 1000)
+  }
+  if (streamStatus.value !== 'CANCELLING') streamStatus.value = status
+}
 /** 输入框上方的「处理中」小胶囊：显示最近一步的名称。 */
 const latestActivity = computed(() => activities.value[activities.value.length - 1]?.label || '')
 
@@ -197,30 +230,33 @@ async function loadConversations(quiet = false) {
 }
 
 function selectConversation(target: AgentConversation) {
+  drawerOpen.value = false
   if (target.id !== conversationId.value) void router.push({ name: 'agent-conversations', params: { agentId: agentId.value, conversationId: target.id } })
 }
 
 /** 应用会话详情：会话信息 + 按时间正序的消息流 + 是否还有更早的消息；有正式报告的轮次顺带取报告。 */
 function applyDetail(result: AgentConversationDetail) {
   conversation.value = conversationOf(result)
-  messages.value = ascendingMessages(result)
-  hasMore.value = result.messages.hasMore
+  const merged = mergeConversationTail(messages.value, hasMore.value, result)
+  messages.value = merged.items
+  hasMore.value = merged.hasMore
   for (const item of result.messages.items) {
     if (item.reportAvailable && item.runId) void loadReport(item.runId)
   }
 }
 
 async function loadReport(runId: string) {
+  const epoch = messageEpoch
   if (runId in reports.value || reportLoading.value[runId] || reportErrors.value[runId]) return
   reportLoading.value = { ...reportLoading.value, [runId]: true }
   try {
     const response = await fetchStructuredAgentReport(agentId.value, runId)
-    if (!active) return
+    if (!active || epoch !== messageEpoch) return
     reports.value = { ...reports.value, [runId]: response.available ? response.report || null : null }
   } catch (cause) {
-    if (active) reportErrors.value = { ...reportErrors.value, [runId]: errorText(cause) }
+    if (active && epoch === messageEpoch) reportErrors.value = { ...reportErrors.value, [runId]: errorText(cause) }
   } finally {
-    reportLoading.value = { ...reportLoading.value, [runId]: false }
+    if (epoch === messageEpoch) reportLoading.value = { ...reportLoading.value, [runId]: false }
   }
 }
 
@@ -300,7 +336,7 @@ function resetConversationModel() {
 async function loadConversation(earlier = false) {
   const cid = conversationId.value
   if (!cid) return
-  const epoch = ++messageEpoch
+  const epoch = earlier ? messageEpoch : ++messageEpoch
   if (earlier) loadingEarlier.value = true
   else loadingMessages.value = true
   messageError.value = ''
@@ -310,179 +346,221 @@ async function loadConversation(earlier = false) {
     if (epoch !== messageEpoch || conversationId.value !== cid || !active) return
     if (earlier) {
       // 向前翻页：只补充尚未加载的更早消息，保留当前消息流。
+      const height = scrollBox.value?.scrollHeight ?? 0
       const known = new Set(messages.value.map(item => item.id))
       messages.value = [...ascendingMessages(result).filter(item => !known.has(item.id)), ...messages.value]
+      hasMore.value = result.messages.hasMore
+      await nextTick()
+      if (scrollBox.value && epoch === messageEpoch) scrollBox.value.scrollTop += scrollBox.value.scrollHeight - height
     } else {
       applyDetail(result)
       const activeMsg = firstReplyingMessage(messages.value)
-      if (activeMsg) await resumeTurn(activeMsg)
+      if (activeMsg) resumeTurn(activeMsg)
       else cleanupTurn()
+      void scrollToEnd(false)
     }
-    hasMore.value = result.messages.hasMore
-    void scrollToEnd(false)
-  } catch (cause) { if (epoch === messageEpoch) messageError.value = errorText(cause) }
+  } catch (cause) {
+    if (epoch === messageEpoch) {
+      if (denied(cause)) accessLost()
+      else messageError.value = errorText(cause)
+    }
+  }
   finally {
     if (epoch === messageEpoch) { loadingMessages.value = false; loadingEarlier.value = false }
   }
 }
 
-watch(conversationId, () => {
+watch([agentId, conversationId], () => {
+  drawerOpen.value = false
   cleanupTurn()
+  clearConversation()
+  followLatest.value = true
+  newProgress.value = false
   editingHint.value = false
   modelPopoverOpen.value = false
   messageEpoch++
-  if (!conversationId.value) {
-    conversation.value = null
-    messages.value = []
-    hasMore.value = false
-    return
-  }
+  if (!conversationId.value) return
   void loadConversation(false)
 }, { immediate: true })
 
-/** 恢复进行中的轮次：按轮次详情读取运行（顺带取得过程事件），读取失败时按消息状态兜底。 */
-async function resolveRun(message: AgentConversationMessage): Promise<AgentRun | null> {
-  if (!message.runId) return null
-  try {
-    const detail = await fetchAgentRun(agentId.value, message.runId)
-    processEvents.value = { ...processEvents.value, [detail.run.id]: detail.events }
-    return detail.run
-  } catch { return null }
+function clearConversation() {
+  conversation.value = null
+  messages.value = []
+  hasMore.value = false
+  processes.value = {}
+  processEvents.value = {}
+  processLoading.value = {}
+  reports.value = {}
+  reportErrors.value = {}
+  reportLoading.value = {}
+  loadingMessages.value = false
+  loadingEarlier.value = false
 }
 
-async function resumeTurn(message: AgentConversationMessage) {
+function accessLost() {
+  messageEpoch++
+  cleanupTurn()
+  clearConversation()
+  messageError.value = '当前会话不可访问，请重新确认权限。'
+}
+
+/** 恢复时只需要消息与轮次标识，停止时会另取最新版本。 */
+function resumeTurn(message: AgentConversationMessage) {
   if (!message.runId) return
-  const run = await resolveRun(message)
-  const fallback: AgentRun = {
+  startTurn({
     id: message.runId, agentId: agentId.value, status: message.status || 'RUNNING',
-    stepCount: 0, elapsedMillis: 0, cancelRequested: false, resultText: null, errorMessage: null, retryAllowed: false,
-    version: 0, createdAt: message.createdAt, updatedAt: message.createdAt, conversationId: message.conversationId,
-  }
-  startTurn(run ?? fallback, message)
+    stepCount: 0, elapsedMillis: message.process?.elapsedMillis ?? 0, cancelRequested: false,
+    resultText: null, errorMessage: null, retryAllowed: false, version: 0, createdAt: message.createdAt,
+    updatedAt: message.createdAt, conversationId: message.conversationId,
+  }, message)
+}
+
+function processOf(runId: string, messageId: string) {
+  processes.value[runId] ??= newProcess(runId, messageId)
+  return processes.value[runId]
 }
 
 function startTurn(run: AgentRun, message: Pick<AgentConversationMessage, 'id' | 'content'>) {
-  cleanupTimers()
+  cleanupTurn()
   activeRun.value = run
   streamingMessageId.value = message.id
-  streamText.value = ''
-  streamThinking.value = ''
-  streamThinkingDurationMs.value = 0
   streamStatus.value = run.status || 'RUNNING'
-  activities.value = []
   startTurnClock(run)
-  openStream(run.id)
+  openStream(run.id, message.id)
 }
 
-function openStream(runId: string) {
-  streamSession?.close()
+function openStream(runId: string, messageId: string) {
+  const aid = agentId.value
   const cid = conversationId.value
-  streamSession = subscribeAgentConversationStream(agentId.value, cid, { runId }, {
-    onEvent: event => {
-      clearWatchdog()
-      if (event.type === 'snapshot' && event.messageId === streamingMessageId.value) {
+  const read = (after: number, through?: number) => fetchAgentProcess(aid, cid, runId, after, through)
+  streamSession = watchAgentTurn({
+    runId, messageId,
+    connect: listener => subscribeAgentConversationStream(aid, cid, {
+      runId, processVersion: 2, after: processes.value[runId]?.after ?? 0,
+    }, listener),
+    reset() { delete processes.value[runId] },
+    connectionChanged(offline) { recovering.value = offline },
+    onDenied: accessLost,
+    apply(event) {
+      if (event.type === 'snapshot') {
+        if (event.processVersion === 2) {
+          const state = processOf(runId, messageId)
+          state.error = false
+          state.incomplete ||= event.incomplete
+          state.elapsedMillis = event.elapsedMillis
+          streamThinking.value = ''
+          activities.value = []
+          updateRunningStatus(event.runStatus || event.status, event.elapsedMillis)
+        } else {
+          delete processes.value[runId]
+          streamThinking.value = event.thinking
+          streamThinkingDurationMs.value = event.thinkingDurationMs
+          activities.value = event.activities
+        }
+        if (event.text || !isReplyingStatus(event.status)) streamText.value = event.text
+        if (event.processVersion !== 2) streamStatus.value = event.status
+      } else if (event.type === 'phase') {
+        processOf(runId, messageId).phase = event.label
+      } else if (event.type === 'step') {
+        if (!mergeStep(processOf(runId, messageId), event.step)) return
+      } else if (event.type === 'delta') {
+        if (processes.value[runId]) processes.value[runId].phase = undefined
         streamText.value = event.text
-        streamThinking.value = event.thinking
-        streamThinkingDurationMs.value = event.thinkingDurationMs
-        if (event.status) streamStatus.value = event.status
-        activities.value = event.activities
-        void scrollToEnd(false)
-      } else if (event.type === 'delta' && event.messageId === streamingMessageId.value) {
-        // delta 为文本快照，整段替换。
-        streamText.value = event.text
-        void scrollToEnd(false)
-      } else if (event.type === 'thinking' && event.messageId === streamingMessageId.value) {
-        // thinking 为思维链整段快照与累计思考耗时。
+      } else if (event.type === 'thinking') {
         streamThinking.value = event.text
         streamThinkingDurationMs.value = event.durationMs
-        void scrollToEnd(false)
-      } else if (event.type === 'activity' && event.messageId === streamingMessageId.value) {
+      } else if (event.type === 'activity') {
         activities.value = [...activities.value, event.activity]
       } else if (event.type === 'done') {
         if (event.status) streamStatus.value = event.status
+        const state = processes.value[runId]
+        if (state) {
+          state.elapsedMillis = event.elapsedMillis
+          state.incomplete ||= event.incomplete
+        }
+      } else return
+      void scrollToEnd(false)
+    },
+    async onDone(through, current) {
+      const state = processes.value[runId]
+      if (state && through > state.after) await catchUp(state, read, current, through)
+      if (!current()) return
+      if (state) state.loaded = true
+      await finishTurn(current)
+    },
+    async poll(current) {
+      const result = await fetchAgentConversation(aid, cid, { size: 50 })
+      if (!current()) return
+      const item = result.messages.items.find(row => row.id === messageId && row.runId === runId)
+      if (item?.process || processes.value[runId]) {
+        const state = processOf(runId, messageId)
+        const after = state.after
+        try {
+          const page = await catchUp(state, read, current)
+          if (current() && page) {
+            state.error = false
+            updateRunningStatus(page.status, page.elapsedMillis)
+          }
+        } catch (cause) {
+          if (!current()) return
+          if (denied(cause)) throw cause
+          if (responseStatus(cause) === 400) { state.rows.clear(); state.after = 0 }
+          // 补读失败也要接收已确认的最终答复，允许从历史面板再次补读。
+          state.error = true
+          state.loaded = false
+        }
+        if (!current()) return
+        if (state.after !== after) void scrollToEnd(false)
+      }
+      applyDetail(result)
+      if (!item || !isReplyingStatus(item.status)) {
+        cleanupTurn()
+        const next = firstReplyingMessage(messages.value)
+        if (next) resumeTurn(next)
+        void loadConversations(true)
+        void scrollToEnd(false)
       }
     },
-    onDone: () => { void finishTurn() },
-    onFailure: () => { startPolling() },
   })
-  // 连接建立后短时间内没有任何事件（如多实例下运行不在本实例）同样降级为轮询。
-  clearWatchdog()
-  watchdogTimer = window.setTimeout(() => startPolling(), 10000)
 }
 
-async function finishTurn() {
+async function finishTurn(current: () => boolean) {
   const cid = conversationId.value
   const epoch = messageEpoch
   const streamedId = streamingMessageId.value
   const streamedText = streamText.value
   const endedStatus = streamStatus.value
-  cleanupTurn()
+  keepStreamedReply(streamedId, streamedText, endedStatus)
   if (!cid) return
   try {
     const result = await fetchAgentConversation(agentId.value, cid, { size: 50 })
-    if (epoch !== messageEpoch || conversationId.value !== cid || !active) return
+    if (!current() || epoch !== messageEpoch || conversationId.value !== cid || !active) return
     applyDetail(result)
-    void scrollToEnd(false)
-    // 同会话有排队中的后续消息时，本轮结束后自动接续下一轮。
-    const next = firstReplyingMessage(messages.value)
-    if (next) await resumeTurn(next)
-  } catch {
-    // 详情读取失败时保留已流式收到的回复，真实回复不能从页面上消失。
-    keepStreamedReply(streamedId, streamedText, endedStatus)
+  } catch (cause) {
+    if (!current() || epoch !== messageEpoch || !active) return
+    if (denied(cause)) return accessLost()
+    messageError.value = '已保留本轮回复，暂时无法刷新会话详情。'
   }
+  if (streamingMessageId.value !== streamedId) return
+  cleanupTurn()
+  void scrollToEnd(false)
+  const next = firstReplyingMessage(messages.value)
+  if (next) resumeTurn(next)
   void loadConversations(true)
 }
 
 /** 轮次已结束但详情读取失败：用流式文本回填空的员工消息，状态取流结束时的状态。 */
 function keepStreamedReply(messageId: string, text: string, status: string | null) {
-  if (!messageId || !text) return
+  if (!messageId) return
   const index = messages.value.findIndex(item => item.id === messageId)
-  if (index < 0 || messages.value[index].content) return
+  if (index < 0) return
   const streamed = messages.value[index]
-  messages.value = [...messages.value.slice(0, index), { ...streamed, content: text, status: status || streamed.status }, ...messages.value.slice(index + 1)]
+  messages.value[index] = { ...streamed, content: text || streamed.content, status: status || streamed.status }
 }
 
-function startPolling() {
-  if (pollTimer !== null) return
-  pollTimer = window.setInterval(() => void pollOnce(), 3000)
-}
-function stopPolling() {
-  if (pollTimer !== null) { window.clearInterval(pollTimer); pollTimer = null }
-}
-async function pollOnce() {
-  const cid = conversationId.value
-  if (!cid || !streamingMessageId.value) { stopPolling(); return }
-  const epoch = messageEpoch
-  try {
-    const result = await fetchAgentConversation(agentId.value, cid, { size: 50 })
-    if (epoch !== messageEpoch || conversationId.value !== cid || !active) { stopPolling(); return }
-    applyDetail(result)
-    const current = messages.value.find(item => item.id === streamingMessageId.value)
-    // 当前轮次结束即停，若有后续排队消息则自动接续下一轮。
-    if (!current || !isReplyingStatus(current.status)) {
-      const next = firstReplyingMessage(messages.value)
-      if (next) {
-        await resumeTurn(next)
-      } else {
-        cleanupTurn()
-      }
-      void loadConversations(true)
-    } else if (!streamText.value) {
-      streamStatus.value = current.status
-    }
-  } catch { /* 下个周期重试 */ }
-}
-
-function clearWatchdog() {
-  if (watchdogTimer !== null) { window.clearTimeout(watchdogTimer); watchdogTimer = null }
-}
-function cleanupTimers() {
-  stopPolling()
-  clearWatchdog()
-  stopTurnClock()
-}
 function cleanupTurn() {
-  cleanupTimers()
+  stopTurnClock()
+  recovering.value = false
   streamSession?.close()
   streamSession = null
   activeRun.value = null
@@ -575,6 +653,8 @@ function clearEditDraft() {
 async function cancelQueuedMessage(message: AgentConversationMessage) {
   const runId = message.runId
   if (!runId || !canOperate.value || cancellingRunIds.value[runId]) return
+  const epoch = messageEpoch
+  const cid = message.conversationId
   cancellingRunIds.value = { ...cancellingRunIds.value, [runId]: true }
   turnError.value = ''
   try {
@@ -583,15 +663,14 @@ async function cancelQueuedMessage(message: AgentConversationMessage) {
       cancelRequested: false, resultText: null, errorMessage: null, retryAllowed: false,
       version: 0, createdAt: message.createdAt, updatedAt: message.createdAt, conversationId: message.conversationId,
     })
+    if (epoch !== messageEpoch || !active || cid !== conversationId.value) return
     ElMessage.success('已取消排队')
-    const cid = conversationId.value
-    if (cid) {
-      const result = await fetchAgentConversation(agentId.value, cid, { size: 50 })
-      if (conversationId.value === cid && active) applyDetail(result)
-    }
+    const result = await fetchAgentConversation(message.agentId, cid, { size: 50 })
+    if (epoch !== messageEpoch || !active || cid !== conversationId.value) return
+    applyDetail(result)
     void loadConversations(true)
   } catch (cause) {
-    turnError.value = errorText(cause)
+    if (epoch === messageEpoch && active) turnError.value = errorText(cause)
   } finally {
     const next = { ...cancellingRunIds.value }
     delete next[runId]
@@ -602,27 +681,30 @@ async function cancelQueuedMessage(message: AgentConversationMessage) {
 async function stopTurn() {
   const run = activeRun.value
   if (!run) return
+  const current = () => active && activeRun.value?.id === run.id
   const queued = queuedMessages.value.length
   const prompt = queued
     ? `停止当前回复？排队中的 ${queued} 条消息将在本轮停止后依次继续（可在消息旁单独取消）。`
     : '停止本轮回复？已发出的工具操作仍会等待结果。'
   try { await ElMessageBox.confirm(prompt, '停止回复', { type: 'warning', confirmButtonText: '请求停止', cancelButtonText: '继续等待' }) }
   catch { return }
+  if (!current()) return
   stopping.value = true
   turnError.value = ''
   try {
     await cancelWithLatestVersion(run)
+    if (!current() || !isReplyingStatus(streamStatus.value)) return
     ElMessage.success('已发送停止请求')
     streamStatus.value = 'CANCELLING'
-  } catch (cause) { turnError.value = errorText(cause) }
+  } catch (cause) { if (current()) turnError.value = errorText(cause) }
   finally { stopping.value = false }
 }
 
 /** 轮次版本在执行过程中递增，发送时拿到的版本会过期：每次先取最新版本再取消，期间再变化则重取重试。 */
 async function cancelWithLatestVersion(run: AgentRun, attempts = 3): Promise<void> {
-  const latest = (await fetchAgentRun(agentId.value, run.id)).run
+  const latest = (await fetchAgentRun(run.agentId, run.id)).run
   try {
-    await cancelAgentRun(agentId.value, latest)
+    await cancelAgentRun(run.agentId, latest)
   } catch (cause) {
     if (attempts <= 1 || !errorText(cause).includes('版本已变化')) throw cause
     return cancelWithLatestVersion(run, attempts - 1)
@@ -704,16 +786,45 @@ function onPageChange(page: number) {
   void loadConversations()
 }
 
-/** 过程明细：按轮次详情取事件；进行中的轮次在恢复时已取到，这里只补已结束的轮次。 */
+/** 新版历史只从受会话授权限制的过程接口读取。 */
+async function loadSteps(message: AgentConversationMessage) {
+  const runId = message.runId
+  if (!runId || message.id === streamingMessageId.value) return
+  const state = processOf(runId, message.id)
+  if (state.loaded || state.loading) return
+  const epoch = messageEpoch
+  const current = () => active && epoch === messageEpoch && state === processes.value[runId]
+  const read = (after: number, through?: number) => fetchAgentProcess(message.agentId, message.conversationId, runId, after, through)
+  state.loading = true
+  state.error = false
+  try {
+    await catchUp(state, read, current)
+  } catch (cause) {
+    if (!current()) return
+    if (denied(cause)) return accessLost()
+    if (responseStatus(cause) === 400) { state.rows.clear(); state.after = 0 }
+    state.error = true
+  } finally {
+    state.loading = false
+    if (current()) measureReadingPosition()
+  }
+}
+
+/** 历史旧版活动，或用户单独点开的正式监测结果。 */
 async function loadProcess(message: AgentConversationMessage) {
   const runId = message.runId
+  const epoch = messageEpoch
   if (!runId || processEvents.value[runId] || processLoading.value[runId]) return
   processLoading.value = { ...processLoading.value, [runId]: true }
   try {
     const detail = await fetchAgentRun(agentId.value, runId)
-    processEvents.value = { ...processEvents.value, [runId]: detail.events }
-  } catch { /* 过程明细读取失败时保留空态，可重试 */ }
-  finally { processLoading.value = { ...processLoading.value, [runId]: false } }
+    if (active && epoch === messageEpoch && detail.run.id === runId) {
+      processEvents.value[runId] = message.process
+        ? detail.events.filter(event => event.kind === 'BUSINESS_MONITOR_RESULT') : detail.events
+    }
+  } catch (cause) {
+    if (active && epoch === messageEpoch && denied(cause)) accessLost()
+  } finally { processLoading.value[runId] = false }
 }
 
 async function downloadDeliverable(message: AgentConversationMessage, deliverable: AgentDeliverable) {
@@ -758,12 +869,29 @@ function exportConversation() {
 }
 
 async function scrollToEnd(force = false) {
+  if (!force && !followLatest.value) {
+    newProgress.value = true
+    return
+  }
   await nextTick()
   const box = scrollBox.value
   if (!box) return
-  if (force || box.scrollHeight - box.scrollTop - box.clientHeight < 200) box.scrollTop = box.scrollHeight
+  if (force || followLatest.value) {
+    box.scrollTop = box.scrollHeight
+    followLatest.value = true
+    newProgress.value = false
+  }
 }
-watch(streamText, () => void scrollToEnd(false))
+function followScroll() {
+  const box = scrollBox.value
+  if (!box) return
+  followLatest.value = box.scrollHeight - box.scrollTop - box.clientHeight < 48
+  if (followLatest.value) newProgress.value = false
+}
+function measureReadingPosition() {
+  // 展开较早步骤会改变内容高度，浏览器不一定触发 scroll。
+  void nextTick(followScroll)
+}
 
 onMounted(() => { void loadOptions(); void loadConversations().then(() => { initialized = true }) })
 onActivated(() => {
@@ -773,18 +901,20 @@ onActivated(() => {
     if (conversationId.value) void loadConversation(false)
   }
 })
-onDeactivated(() => { active = false; messageEpoch++; conversationEpoch++; cleanupTurn() })
+onDeactivated(() => { active = false; messageEpoch++; conversationEpoch++; cleanupTurn(); clearConversation() })
 onUnmounted(() => { active = false; cleanupTurn() })
 </script>
 
 <template>
-  <div class="agent-chat page-card">
+  <div ref="chatRoot" class="agent-chat page-card" :class="{ compact }" @keydown.esc="drawerOpen = false">
+    <button v-if="compact && drawerOpen" class="drawer-backdrop" type="button" aria-label="关闭会话列表" @click="drawerOpen = false"></button>
     <aside class="chat-side" :class="{ 'is-collapsed': sideCollapsed }" aria-label="会话列表">
       <template v-if="!sideCollapsed">
         <div class="side-head">
           <span class="agent-avatar">{{ agentName.slice(0, 1).toUpperCase() }}</span>
           <span class="side-name" :title="agentName">{{ agentName }}</span>
           <span class="enable-dot" :class="{ 'is-on': agent?.enabled }" :title="agent?.enabled ? '已启用' : '已停用'"></span>
+          <button v-if="compact" type="button" class="chat-icon-btn" aria-label="收起会话列表" @click="drawerOpen = false"><el-icon><Close /></el-icon></button>
         </div>
         <AgentConversationList
           :conversations="conversations" :active-id="conversationId" :loading="convLoading"
@@ -799,7 +929,7 @@ onUnmounted(() => { active = false; cleanupTurn() })
       </template>
     </aside>
 
-    <section class="chat-main">
+    <section class="chat-main" :inert="compact && drawerOpen">
       <header class="chat-topbar">
         <span class="topbar-title" :title="pageTitle">{{ pageTitle }}</span>
         <span v-if="conversation?.source && conversation.source !== 'USER'" class="chat-source-badge">{{ conversationSourceLabel(conversation.source) }}</span>
@@ -828,25 +958,26 @@ onUnmounted(() => { active = false; cleanupTurn() })
       </div>
 
       <template v-if="conversationId">
-        <div ref="scrollBox" class="chat-scroll">
+        <div ref="scrollBox" class="chat-scroll" @scroll.passive="followScroll">
           <div class="chat-thread">
             <p v-if="messageError" class="chat-notice">{{ messageError }}</p>
             <p v-if="loadingMessages && !messages.length" class="chat-hint">正在读取消息…</p>
+            <div v-if="hasMore" class="earlier">
+              <button type="button" class="chat-text-btn" :disabled="loadingEarlier" @click="loadConversation(true)">{{ loadingEarlier ? '正在读取…' : '加载更早消息' }}</button>
+            </div>
             <AgentChatMessages
               :agent-id="agentId" :messages="messages" :agent-name="agentName"
               :streaming-message-id="streamingMessageId" :stream-text="streamText"
               :stream-thinking="streamThinking" :stream-thinking-duration-ms="streamThinkingDurationMs"
               :stream-status="streamStatus"
               :activities="activities" :events="processEvents" :events-loading="processLoading"
+              :processes="processes" :elapsed-text="elapsedText" @load-steps="loadSteps" @inspect="measureReadingPosition"
               :reports="reports" :report-loading="reportLoading" :report-errors="reportErrors" :business-lines="businessLines"
               :can-operate="canOperate" :cancelling-run-ids="cancellingRunIds"
               @retry="retryMessage" @edit="editUserMessage" @cancel-queued="cancelQueuedMessage"
               @export-message="exportMessage" @load-process="loadProcess" @download-deliverable="downloadDeliverable"
             />
-            <div v-if="hasMore" class="earlier">
-              <button type="button" class="chat-text-btn" :disabled="loadingEarlier" @click="loadConversation(true)">{{ loadingEarlier ? '正在读取…' : '加载更早消息' }}</button>
-            </div>
-            <div v-if="streamingMessageId" class="working-row" role="status">
+            <div v-if="streamingMessageId && !hasProgress" class="working-row" role="status">
               <el-icon class="chat-spin"><Loading /></el-icon>
               <span>{{ streamStatus === 'CANCELLING' ? '正在停止' : streamText ? '工作中' : '正在组织回复' }}</span>
               <span class="working-time">{{ elapsedText }}</span>
@@ -855,10 +986,13 @@ onUnmounted(() => { active = false; cleanupTurn() })
         </div>
 
         <div class="chat-composer">
+          <p v-if="recovering" class="chat-hint" role="status">实时连接中断，正在补查本轮进展…</p>
           <p v-if="turnError" class="chat-notice turn-notice">{{ turnError }}</p>
-          <div v-if="streamingMessageId" class="processing-pill">
+          <button v-if="newProgress" type="button" class="chat-text-btn is-accent" @click="scrollToEnd(true)">有新进展 <el-icon><ArrowDown /></el-icon></button>
+          <div v-if="streamingMessageId && (!hasProgress || queuedMessages.length)" class="processing-pill">
             <el-icon class="chat-spin"><Loading /></el-icon>
-            <span>处理中{{ latestActivity ? ` · ${latestActivity}` : '' }}{{ queuedMessages.length ? ` · 另有 ${queuedMessages.length} 条排队中` : '' }}</span>
+            <span v-if="hasProgress">{{ queuedMessages.length }} 条消息排队中</span>
+            <span v-else>处理中{{ latestActivity ? ` · ${latestActivity}` : '' }}{{ queuedMessages.length ? ` · 另有 ${queuedMessages.length} 条排队中` : '' }}</span>
           </div>
           <div class="composer-box">
             <div v-if="editingHint" class="editing-banner">
@@ -1014,7 +1148,7 @@ onUnmounted(() => { active = false; cleanupTurn() })
 .topbar-time { flex: none; color: var(--chat-text-3); font-size: 12px; }
 .chat-notices { display: grid; flex: none; gap: 8px; padding: 10px 16px 0; }
 
-.chat-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.chat-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; }
 .chat-thread { display: flex; flex-direction: column; gap: 4px; max-width: 880px; min-height: 100%; margin: 0 auto; padding: 28px 24px 12px; }
 .chat-hint { margin: 0; color: var(--chat-text-3); font-size: 13px; }
 .earlier { display: flex; justify-content: center; padding-top: 12px; }
@@ -1086,4 +1220,13 @@ onUnmounted(() => { active = false; cleanupTurn() })
 .empty-text { margin: 0; max-width: 420px; color: var(--chat-text-2); font-size: 13px; line-height: 1.6; }
 .empty-button { margin-top: 12px; padding: 8px 16px; border: 0; border-radius: 999px; background: var(--chat-send-bg); color: var(--chat-send-fg); cursor: pointer; font: inherit; font-size: 14px; }
 .empty-button:hover { background: var(--chat-send-bg-hover); }
+.agent-chat.compact { position: relative; }
+.drawer-backdrop { position: absolute; inset: 0; background: rgb(15 23 42 / 20%); border: 0; z-index: 2; }
+.compact .chat-side { position: absolute; inset: 0 auto 0 0; max-width: 90%; z-index: 3; }
+.compact .chat-side.is-collapsed, .compact .topbar-time { display: none; }
+.compact .chat-topbar { padding-inline: 12px; }
+.compact .chat-thread { padding: 16px 14px 8px; }
+.compact .chat-composer { padding: 0 10px 10px; }
+.compact .composer-box { padding: 10px 12px; }
+.compact .model-chip, .compact .model-trigger { max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
