@@ -88,11 +88,42 @@ test('横轴日期：短格式，只标首、中、末；长区间多标两个',
   assert.deepEqual(dash.xAxisLabels(quarter).map(item => item.index), [0, 22, 44, 66, 89])
 })
 
-test('下钻带上筛选与级别；列表没有环境筛选，所以环境不带给工单中心', () => {
-  assert.deepEqual(dash.drillQuery({}, 'P0'), { severity: 'P0' })
-  assert.deepEqual(dash.drillQuery({ businessLineCode: 'BL000012', environmentCode: 'PROD', sourceType: 'AGENT_PATROL' }, 'P1'),
-    { severity: 'P1', businessLineCode: 'BL000012', sourceType: 'AGENT_PATROL' })
-  assert.deepEqual(dash.drillQuery({ businessLineCode: undefined, environmentCode: '', sourceType: undefined }, 'P2'), { severity: 'P2' })
+test('从级别卡片下钻到清单保留环境与未关闭口径，含已上线开关可往返', () => {
+  const scope = { businessLineCode: 'BL000012', environmentCode: 'PROD', sourceType: 'AGENT_PATROL' }
+  for (const includeReleased of [false, true]) {
+    const query = dash.drillQuery({ ...scope, includeReleased }, 'P1')
+    assert.deepEqual(query, { ...scope, severity: 'P1', openOnly: 'true', includeReleased: String(includeReleased) })
+    const filter = dash.readDrillFilters(query)
+    assert.deepEqual(filter, { ...scope, severity: 'P1', openOnly: true, includeReleased })
+    assert.deepEqual(dash.ticketScopeParams(filter), filter)
+    assert.equal(dash.statusInScope('RELEASED', filter), includeReleased)
+    assert.equal(dash.statusInScope('CLOSED', filter), false)
+    assert.equal(dash.statusInScope('PENDING_DEV', filter), true)
+  }
+  assert.deepEqual(dash.drillQuery({ environmentCode: '' }, 'P2'), { severity: 'P2', openOnly: 'true', includeReleased: 'false' })
+})
+
+test('旧链接保留全部状态，不把字符串 false 当真；清空条件后返回页面不会带回上次下钻', () => {
+  const legacy = dash.readDrillFilters({ severity: ['P0'], openOnly: 'false', includeReleased: 'true' })
+  assert.equal(legacy.openOnly, false)
+  assert.equal(legacy.includeReleased, false)
+  assert.equal(dash.statusInScope('CLOSED', legacy), true)
+  assert.deepEqual(dash.ticketScopeParams(legacy), { severity: 'P0' })
+  const drill = { ...dash.drillQuery({ environmentCode: 'PROD', includeReleased: true }, 'P0'), ticketId: '7' }
+  const test = dash.replaceDrillQuery(drill, { ...dash.readDrillFilters(drill), environmentCode: 'TEST', includeReleased: false })
+  assert.deepEqual(test, { ...drill, environmentCode: 'TEST', includeReleased: 'false' })
+  const cleared = dash.replaceDrillQuery(test, dash.readDrillFilters({}))
+  assert.deepEqual(cleared, { ticketId: '7' })
+  assert.deepEqual(dash.ticketScopeParams(dash.readDrillFilters(cleared)), {})
+  assert.equal(dash.readDrillFilters({ severity: 'P3' }).severity, '')
+})
+
+test('只有巡检中心查看权限时禁用下钻，不调用需要工单权限的选项接口', () => {
+  const page = readFileSync(new URL('../src/views/intake/PatrolDashboardView.vue', import.meta.url), 'utf8')
+  assert.ok(page.includes("auth.hasPermission('demand:ticket:view')"))
+  assert.match(page, /:disabled="!canDrill/)
+  assert.match(page, /function goToTickets[^}]*if \(!canDrill\.value/)
+  assert.ok(!page.includes('fetchIterationTicketOptions'))
 })
 
 test('级别色调与折线颜色固定：P0 红、P1 橙、P2 灰', () => {

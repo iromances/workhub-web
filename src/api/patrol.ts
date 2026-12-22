@@ -7,6 +7,7 @@ import type {
   OncallRosterEntry,
   OncallRosterPayload,
   PatrolConfigOptions,
+  TicketDashboardOptions,
   TicketDashboardOverview,
   TicketDashboardQuery,
   TicketDashboardTrend,
@@ -50,12 +51,14 @@ export const updateNotifyPolicy = (id: number, payload: NotifyPolicyPayload) =>
 export const deleteNotifyPolicy = (id: number) =>
   unwrap(http.delete<ApiResponse<void>>(`/ops/notify-policy/${id}`))
 
-export const fetchTicketDashboardOverview = (query: TicketDashboardQuery, includeReleased = false) =>
-  unwrap(http.get<ApiResponse<TicketDashboardOverview>>('/iteration-tickets/dashboard/overview', {
-    params: { ...query, includeReleased },
-  }))
+/** 巡检中心只需要业务线与环境，避免请求含人员、构建配置的工单选项。 */
+export const fetchTicketDashboardOptions = () =>
+  unwrap(http.get<ApiResponse<TicketDashboardOptions>>('/iteration-tickets/dashboard/options'))
 
-export const fetchTicketDashboardTrend = (query: TicketDashboardQuery, days: number) =>
+export const fetchTicketDashboardOverview = (query: TicketDashboardQuery) =>
+  unwrap(http.get<ApiResponse<TicketDashboardOverview>>('/iteration-tickets/dashboard/overview', { params: query }))
+
+export const fetchTicketDashboardTrend = ({ businessLineCode, environmentCode, sourceType }: TicketDashboardQuery, days: number) =>
   unwrap(http.get<ApiResponse<TicketDashboardTrend>>('/iteration-tickets/dashboard/trend', {
-    params: { ...query, days },
+    params: { businessLineCode, environmentCode, sourceType, days },
   }))

@@ -5,13 +5,13 @@
  * 「Agent团队」下的独立菜单（/agents/patrol-center，agent:patrol-center:view），点级别卡片下钻到工单中心。项目没有图表库，趋势用页面内 SVG 画。
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { fetchIterationTicketOptions } from '@/api/iteration-ticket'
-import { fetchTicketDashboardOverview, fetchTicketDashboardTrend } from '@/api/patrol'
+import { fetchTicketDashboardOptions, fetchTicketDashboardOverview, fetchTicketDashboardTrend } from '@/api/patrol'
 import { businessLineLabel } from '@/constants/businessLine'
-import type { IterationTicketOptions } from '@/types/iteration-ticket'
+import { useAuthStore } from '@/stores/auth'
 import type {
+  TicketDashboardOptions,
   TicketDashboardOverview,
   TicketDashboardQuery,
   TicketDashboardSeverityCount,
@@ -41,6 +41,9 @@ import {
 } from './patrolDashboard'
 
 const router = useRouter()
+const route = useRoute()
+const auth = useAuthStore()
+const canDrill = computed(() => auth.hasPermission('demand:ticket:view'))
 
 const filters = ref({ businessLineCode: '', environmentCode: '', sourceType: '', includeReleased: false })
 const days = ref(30)
@@ -48,13 +51,14 @@ const metric = ref<TrendMetric>('openCount')
 const loading = ref(false)
 const overview = ref<TicketDashboardOverview | null>(null)
 const trend = ref<TicketDashboardTrend | null>(null)
-const options = ref<IterationTicketOptions>({ businessLines: [], users: [], agents: [], jenkinsBindings: [], systems: [] })
+const options = ref<TicketDashboardOptions>({ businessLines: [] })
 
-/** 同时作用于卡片与趋势的筛选条件；空值不传。 */
+/** 当前卡片和下钻共用同一份查询。已上线选项不改变历史趋势的口径。 */
 const query = computed<TicketDashboardQuery>(() => ({
   businessLineCode: filters.value.businessLineCode || undefined,
   environmentCode: filters.value.environmentCode || undefined,
   sourceType: filters.value.sourceType || undefined,
+  includeReleased: filters.value.includeReleased,
 }))
 
 const sourceChoices = Object.entries(TICKET_SOURCE_LABELS).map(([value, label]) => ({ value, label }))
@@ -82,40 +86,42 @@ function onLineChange() {
   if (filters.value.environmentCode && !environmentChoices.value.includes(filters.value.environmentCode)) {
     filters.value.environmentCode = ''
   }
-  void load()
 }
 
 async function loadOptions() {
   try {
-    options.value = await fetchIterationTicketOptions()
+    options.value = await fetchTicketDashboardOptions()
   } catch { /* 下拉加载失败不阻塞统计 */ }
 }
 
+let requestId = 0
 async function load() {
+  const id = ++requestId
   loading.value = true
   try {
     const [overviewData, trendData] = await Promise.all([
-      fetchTicketDashboardOverview(query.value, filters.value.includeReleased),
+      fetchTicketDashboardOverview(query.value),
       fetchTicketDashboardTrend(query.value, days.value),
     ])
+    if (id !== requestId) return
     overview.value = overviewData
     trend.value = trendData
     hoverIndex.value = null
   } catch (err) {
+    if (id !== requestId) return
+    overview.value = null
+    trend.value = null
     ElMessage.error(err instanceof Error ? err.message : '加载巡检中心数据失败')
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
 
 /** 下钻：带着当前筛选与点击的级别去工单中心。 */
 function goToTickets(severity: string) {
+  if (!canDrill.value || loading.value || !overview.value) return
   void router.push({ name: 'demands-tickets', query: drillQuery(query.value, severity) })
 }
-
-watch([days, metric, () => filters.value.includeReleased, () => filters.value.sourceType, () => filters.value.environmentCode], () => {
-  void load()
-})
 
 // ---- 趋势图：页面内 SVG，画布按 viewBox 等比缩放 ----
 const CHART = { width: 760, height: 280 }
@@ -153,9 +159,11 @@ function onChartMove(event: MouseEvent) {
   hoverIndex.value = nearestIndex(offsetX, series.value.dates.length, CHART.width, INSET)
 }
 
-onMounted(async () => {
-  await Promise.all([loadOptions(), load()])
-})
+onMounted(loadOptions)
+// KeepAlive 返回时保留原筛选并刷新数据，离开页面时不监听其他页面的查询参数。
+watch(() => route.name === 'agent-patrol-center' ? [query.value, days.value] : null, active => {
+  if (active) void load()
+}, { immediate: true })
 </script>
 
 <template>
@@ -208,6 +216,7 @@ onMounted(async () => {
         :key="severity"
         type="button"
         class="severity-card"
+        :disabled="!canDrill || loading || !overview"
         :style="{ '--tone': SEVERITY_COLORS[severity] }"
         @click="goToTickets(severity)"
       >
@@ -215,24 +224,24 @@ onMounted(async () => {
           <el-tag :type="severityTone(severity)" effect="dark" size="small">{{ severity }}</el-tag>
           <span class="card-title">{{ severity }} 级问题</span>
         </div>
-        <div class="card-count">{{ severityCount(severity)?.openCount ?? 0 }}</div>
+        <div class="card-count">{{ severityCount(severity)?.openCount ?? '—' }}</div>
         <div class="card-sub">
           <span :class="{ hot: (severityCount(severity)?.respondOverdue ?? 0) > 0 }">响应超时 {{ severityCount(severity)?.respondOverdue ?? 0 }}</span>
           <span :class="{ hot: (severityCount(severity)?.resolveOverdue ?? 0) > 0 }">解决超时 {{ severityCount(severity)?.resolveOverdue ?? 0 }}</span>
         </div>
-        <div class="card-hint">点击查看该级别的工单</div>
+        <div class="card-hint">{{ canDrill ? '查看该级别的未关闭工单' : '无工单查看权限' }}</div>
       </button>
-      <div class="severity-card summary-card">
+      <button type="button" class="severity-card summary-card" :disabled="!canDrill || loading || !overview" @click="goToTickets('')">
         <div class="card-head">
           <span class="card-title">合计</span>
         </div>
-        <div class="card-count">{{ overview?.openTotal ?? 0 }}</div>
+        <div class="card-count">{{ overview?.openTotal ?? '—' }}</div>
         <div class="card-sub">
           <span :class="{ hot: (overview?.respondOverdueTotal ?? 0) > 0 }">响应超时 {{ overview?.respondOverdueTotal ?? 0 }}</span>
           <span :class="{ hot: (overview?.resolveOverdueTotal ?? 0) > 0 }">解决超时 {{ overview?.resolveOverdueTotal ?? 0 }}</span>
         </div>
         <div class="card-hint">{{ openScopeText }}</div>
-      </div>
+      </button>
     </div>
 
     <!-- 历史趋势：三条级别折线 -->
@@ -242,7 +251,7 @@ onMounted(async () => {
           <h3>历史趋势</h3>
           <p class="muted">
             近 {{ days }} 天<template v-if="trend">（{{ trend.fromDate }} 至 {{ trend.toDate }}）</template>，按服务器时区的自然日统计；
-            「日末未关闭」含此前创建、当天仍未关闭的工单。鼠标移到图上看每天的数。
+            「日末未关闭」始终包含已上线工单，按当前级别统计。上方的已上线选项只影响卡片与下钻。
           </p>
         </div>
         <div class="trend-controls">
@@ -354,11 +363,11 @@ onMounted(async () => {
 .severity-card {
   display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; text-align: left;
   background: var(--el-bg-color); border: 1px solid var(--el-border-color-lighter); border-top: 3px solid var(--tone, var(--el-border-color));
-  border-radius: 6px; font: inherit; color: inherit; cursor: default; transition: box-shadow 0.15s ease, transform 0.15s ease;
+  border-radius: 6px; font: inherit; color: inherit; cursor: pointer; transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
-.severity-card:not(.summary-card) { cursor: pointer; }
-.severity-card:not(.summary-card):hover { box-shadow: var(--el-box-shadow-light); transform: translateY(-1px); }
-.severity-card:not(.summary-card):focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+.severity-card:disabled { cursor: default; }
+.severity-card:enabled:hover { box-shadow: var(--el-box-shadow-light); transform: translateY(-1px); }
+.severity-card:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
 .card-head { display: flex; align-items: center; gap: 8px; color: var(--el-text-color-regular); font-size: 14px; }
 .card-title { font-weight: 600; }
 .card-count { font-size: 32px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }

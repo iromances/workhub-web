@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -18,6 +18,7 @@ import type {
   IterationTicketStatus,
 } from '@/types/iteration-ticket'
 import { localTime } from '@/views/agent/agentPresentation'
+import { readDrillFilters, replaceDrillQuery, statusInScope, ticketScopeParams } from './patrolDashboard'
 import IterationTicketDetailDrawer from './IterationTicketDetailDrawer.vue'
 import IterationTicketTransitionDialog from './IterationTicketTransitionDialog.vue'
 import {
@@ -31,6 +32,7 @@ import {
   statusTagType,
   systemFilterOptions,
   TICKET_ACTION_LABELS,
+  TICKET_SOURCE_LABELS,
   TICKET_STATUS_META,
 } from './iterationTicket'
 
@@ -53,15 +55,13 @@ const statusCounts = ref<Record<string, number>>({})
 const page = ref(1)
 const pageSize = ref(20)
 
-const filter = ref({
-  status: '',
-  businessLineCode: '',
-  systemName: '',
-  severity: '',
-  sourceType: '',
-  developer: '',
-  keyword: '',
-})
+const sourceLabels: Record<string, string> = TICKET_SOURCE_LABELS
+
+function defaultFilters() {
+  return { ...readDrillFilters({}), status: '', systemName: '', developer: '', keyword: '' }
+}
+
+const filter = ref(defaultFilters())
 
 const options = ref<IterationTicketOptions>({
   businessLines: [],
@@ -100,12 +100,17 @@ const transitionAction = ref<IterationTicketAction | null>(null)
 
 const statusTabs = computed(() => [
   { code: '', label: '全部', count: statusCounts.value.ALL ?? total.value },
-  ...TICKET_STATUS_META.map(item => ({
+  ...TICKET_STATUS_META.filter(item => statusInScope(item.code, filter.value)).map(item => ({
     code: item.code,
     label: item.label,
     count: statusCounts.value[item.code] ?? 0,
   })),
 ])
+
+const environmentChoices = computed(() => {
+  const lines = options.value.businessLines.filter(line => !filter.value.businessLineCode || line.code === filter.value.businessLineCode)
+  return [...new Set(lines.flatMap(line => line.environments).filter(Boolean))]
+})
 
 /** 「系统」筛选下拉：未选业务线时列出全部并标注归属，已选业务线时只列该业务线可选系统。 */
 const systemFilterChoices = computed(() => systemFilterOptions(options.value.systems, filter.value.businessLineCode))
@@ -121,8 +126,8 @@ function systemChoiceLabel(system: IterationTicketOptions['systems'][number]) {
 /** 筛选栏切换业务线：已选系统不在新业务线可选范围内时清空，再回到第 1 页查询。 */
 function onFilterBusinessLineChange() {
   filter.value.systemName = reconcileSystemName(options.value.systems, filter.value.businessLineCode, filter.value.systemName)
-  page.value = 1
-  void loadList()
+  if (!environmentChoices.value.includes(filter.value.environmentCode)) filter.value.environmentCode = ''
+  changeScope()
 }
 
 /** 新建弹窗切换业务线：同步清空不再可选的所属系统。 */
@@ -139,33 +144,40 @@ async function loadOptions() {
   } catch { /* 下拉加载失败不阻塞列表 */ }
 }
 
+let requestId = 0
 async function loadList() {
+  const id = ++requestId
   loading.value = true
   try {
     const res = await fetchIterationTickets({
       status: filter.value.status || undefined,
-      businessLineCode: filter.value.businessLineCode || undefined,
+      ...ticketScopeParams(filter.value),
       systemName: filter.value.systemName || undefined,
-      severity: filter.value.severity || undefined,
-      sourceType: filter.value.sourceType || undefined,
       ...developerFilterParams(filter.value.developer),
       keyword: filter.value.keyword.trim() || undefined,
       page: page.value,
       pageSize: pageSize.value,
     })
+    if (id !== requestId) return
     tickets.value = res.items
     total.value = res.total
     statusCounts.value = res.statusCounts || {}
   } catch (err) {
+    if (id !== requestId) return
+    tickets.value = []
+    total.value = 0
+    statusCounts.value = {}
     ElMessage.error(err instanceof Error ? err.message : '加载迭代工单失败')
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
 
 async function openDetailById(id: number) {
   try {
-    activeTicket.value = await fetchIterationTicketDetail(id)
+    const ticket = await fetchIterationTicketDetail(id)
+    if (route.name !== 'demands-tickets') return
+    activeTicket.value = ticket
     detailVisible.value = true
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '加载工单详情失败')
@@ -178,10 +190,25 @@ function selectStatusTab(code: string) {
   void loadList()
 }
 
-function resetFilters() {
-  filter.value = { status: '', businessLineCode: '', systemName: '', severity: '', sourceType: '', developer: '', keyword: '' }
+function removeScope(key: 'businessLineCode' | 'environmentCode' | 'sourceType' | 'severity') {
+  filter.value[key] = ''
+  if (key === 'businessLineCode') onFilterBusinessLineChange()
+  else changeScope()
+}
+
+function changeScope() {
+  if (!filter.value.openOnly) filter.value.includeReleased = false
+  if (!statusInScope(filter.value.status, filter.value)) filter.value.status = ''
   page.value = 1
-  void loadList()
+  const query = replaceDrillQuery(route.query, filter.value)
+  // 地址改变后由 watch 统一加载，避免一次修改触发两次请求。
+  if (router.resolve({ query }).fullPath === route.fullPath) void loadList()
+  else void router.replace({ query })
+}
+
+function resetFilters() {
+  filter.value = defaultFilters()
+  changeScope()
 }
 
 function openCreateDialog() {
@@ -262,33 +289,15 @@ function openSourceConversation(ticket: IterationTicket) {
   })
 }
 
-function drillParam(key: string): string {
-  const raw = route.query[key]
-  const value = Array.isArray(raw) ? raw[0] : raw
-  return value ? String(value) : ''
-}
-
-/**
- * 巡检中心下钻（REQ-8537152e）：带级别（可带业务线、来源）进来时套用到筛选栏。
- * 列表没有「未关闭」这一项，进来后是该级别全部状态的工单。没有下钻参数时不动当前筛选。
- * @return 是否改动了筛选
- */
-function applyDrillFilters(): boolean {
-  const severity = drillParam('severity')
-  const businessLineCode = drillParam('businessLineCode')
-  const sourceType = drillParam('sourceType')
-  if (!severity && !businessLineCode && !sourceType) return false
-  filter.value = {
-    status: '',
-    businessLineCode,
-    systemName: '',
-    severity: ['P0', 'P1', 'P2'].includes(severity) ? severity : '',
-    sourceType,
-    developer: '',
-    keyword: '',
+/** 同一工单页通过浏览器前进、后退或新的巡检卡片进入时，以地址栏为准。 */
+function applyDrillFilters() {
+  const next = readDrillFilters(route.query)
+  const current = filter.value
+  const keys = Object.keys(next) as (keyof typeof next)[]
+  if (keys.some(key => next[key] !== current[key])) {
+    filter.value = { ...defaultFilters(), ...next }
+    page.value = 1
   }
-  page.value = 1
-  return true
 }
 
 async function syncTicketFromRoute() {
@@ -300,24 +309,22 @@ async function syncTicketFromRoute() {
   }
 }
 
-onMounted(async () => {
+onMounted(loadOptions)
+
+// 切到其他 KeepAlive 页面时不处理它的查询条件。再次激活即使筛选相同也刷新。
+watch(() => route.name === 'demands-tickets' ? route.fullPath : null, path => {
+  if (!path) {
+    requestId++
+    return
+  }
   applyDrillFilters()
-  await Promise.all([loadOptions(), loadList()])
-  await syncTicketFromRoute()
-})
-
-onActivated(() => {
   void loadList()
-  void syncTicketFromRoute()
-})
+}, { immediate: true })
 
-watch(() => route.query.ticketId, () => {
-  void syncTicketFromRoute()
-})
-
-watch(() => [route.query.severity, route.query.businessLineCode, route.query.sourceType], () => {
-  if (applyDrillFilters()) void loadList()
-})
+watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined, id => {
+  if (id) void syncTicketFromRoute()
+  else detailVisible.value = false
+}, { immediate: true })
 </script>
 
 <template>
@@ -348,10 +355,13 @@ watch(() => [route.query.severity, route.query.businessLineCode, route.query.sou
       </button>
     </div>
 
-    <!-- 筛选栏：业务线 → 系统（随业务线联动）→ 级别 → 来源 → 开发人员 → 关键词 -->
+    <!-- 筛选栏：业务线 → 环境 → 系统（随业务线联动）→ 级别 → 来源 → 开发人员 → 关键词 -->
     <div class="filter-bar">
       <el-select v-model="filter.businessLineCode" clearable filterable placeholder="业务线" style="width: 150px" @change="onFilterBusinessLineChange">
         <el-option v-for="bl in options.businessLines" :key="bl.code" :value="bl.code" :label="businessLineLabel(bl.code, bl.name)" />
+      </el-select>
+      <el-select v-model="filter.environmentCode" clearable filterable placeholder="环境" style="width: 115px" @change="changeScope">
+        <el-option v-for="env in environmentChoices" :key="env" :value="env" :label="env" />
       </el-select>
       <el-select
         v-model="filter.systemName"
@@ -364,10 +374,10 @@ watch(() => [route.query.severity, route.query.businessLineCode, route.query.sou
       >
         <el-option v-for="sys in systemFilterChoices" :key="sys.value" :value="sys.value" :label="sys.label" />
       </el-select>
-      <el-select v-model="filter.severity" clearable placeholder="级别" style="width: 100px" @change="() => { page = 1; loadList() }">
+      <el-select v-model="filter.severity" clearable placeholder="级别" style="width: 100px" @change="changeScope">
         <el-option value="P0" label="P0" /><el-option value="P1" label="P1" /><el-option value="P2" label="P2" />
       </el-select>
-      <el-select v-model="filter.sourceType" clearable placeholder="来源" style="width: 130px" @change="() => { page = 1; loadList() }">
+      <el-select v-model="filter.sourceType" clearable placeholder="来源" style="width: 130px" @change="changeScope">
         <el-option value="AGENT_PATROL" label="巡检自动" /><el-option value="AGENT_CHAT" label="数字员工会话" /><el-option value="MANUAL" label="手工新建" />
       </el-select>
       <el-select
@@ -389,8 +399,19 @@ watch(() => [route.query.severity, route.query.businessLineCode, route.query.sou
         @keyup.enter="() => { page = 1; loadList() }"
         @clear="() => { page = 1; loadList() }"
       />
+      <el-checkbox v-model="filter.openOnly" @change="changeScope">仅未关闭</el-checkbox>
+      <el-checkbox v-if="filter.openOnly" v-model="filter.includeReleased" @change="changeScope">包含已上线</el-checkbox>
       <el-button type="primary" plain @click="() => { page = 1; loadList() }">查询</el-button>
       <el-button @click="resetFilters">重置</el-button>
+    </div>
+
+    <div v-if="filter.openOnly" class="drill-tags" aria-label="巡检筛选">
+      <span>当前范围</span>
+      <el-tag v-if="filter.businessLineCode" closable @close="removeScope('businessLineCode')">{{ filter.businessLineCode }}</el-tag>
+      <el-tag v-if="filter.environmentCode" closable @close="removeScope('environmentCode')">{{ filter.environmentCode }}</el-tag>
+      <el-tag v-if="filter.sourceType" closable @close="removeScope('sourceType')">{{ sourceLabels[filter.sourceType] || filter.sourceType }}</el-tag>
+      <el-tag v-if="filter.severity" closable @close="removeScope('severity')">{{ filter.severity }}</el-tag>
+      <el-tag closable @close="filter.openOnly = false; changeScope()">未关闭（{{ filter.includeReleased ? '含已上线' : '不含已上线' }}）</el-tag>
     </div>
 
     <!-- 工单列表 -->
@@ -572,6 +593,7 @@ watch(() => [route.query.severity, route.query.businessLineCode, route.query.sou
 .subtitle { margin: 4px 0 0; font-size: 13px; color: #64748b; }
 .header-actions { display: flex; gap: 8px; flex-shrink: 0; }
 .header-actions .el-button + .el-button { margin-left: 0; }
+.drill-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: #475569; }
 .status-strip { display: flex; flex-wrap: wrap; gap: 8px; }
 .status-pill {
   border: 1px solid #e2e8f0; background: #f8fafc; color: #334155;

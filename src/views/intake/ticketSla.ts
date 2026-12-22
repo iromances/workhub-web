@@ -1,4 +1,4 @@
-import type { IterationTicket, IterationTicketSla } from '@/types/iteration-ticket'
+import type { IterationTicket, IterationTicketSeverity, IterationTicketSla } from '@/types/iteration-ticket'
 
 /**
  * 工单时限的展示逻辑（REQ-8537152e）：把后端给出的确认、到期与升级记录翻译成状态标签和剩余时间。
@@ -73,9 +73,30 @@ export function canAcknowledge(ticket: Pick<IterationTicket, 'status' | 'sla'> |
   return !!ticket && ticket.status !== 'CLOSED' && !ticket.sla?.acknowledgedAt
 }
 
-/** 「时限与升级」区块是否显示：有到期时间、确认或升级记录、关闭时间之一才显示。 */
+export function firstSeenSourceLabel(source: IterationTicketSla['firstSeenSource']): string {
+  if (source === 'SIGNAL') return '信号'
+  if (source === 'REPORT') return '报告'
+  if (source === 'CREATED_AT') return '按建单时间估算'
+  return '来源未知'
+}
+
+export function severityHistory(sla: IterationTicketSla): string {
+  if (!sla.initialSeverity && !sla.peakSeverity) return ''
+  const initial = sla.initialSeverity ? '初始 ' + sla.initialSeverity : '初始未知'
+  const label = sla.initialSeverity ? '历史最高' : '切换后最高'
+  return initial + (sla.peakSeverity ? '，' + label + ' ' + sla.peakSeverity : '')
+}
+
+export function editableSeverities(ticket: Pick<IterationTicket, 'severity' | 'sourceType' | 'signature' | 'businessLineCode' | 'environmentCode'>): IterationTicketSeverity[] {
+  const levels: IterationTicketSeverity[] = ['P0', 'P1', 'P2']
+  const tracked = ticket.sourceType === 'AGENT_PATROL' && ticket.signature?.trim()
+    && ticket.businessLineCode?.trim() && ticket.environmentCode?.trim()
+  return tracked ? levels.slice(0, levels.indexOf(ticket.severity) + 1) : levels
+}
+
+/** 没有配置时限的巡检单仍要显示首见和级别历史。 */
 export function showSlaSection(ticket: Pick<IterationTicket, 'status' | 'sla'> | null | undefined): boolean {
   const sla = ticket?.sla
   if (!sla) return false
-  return !!(sla.respondDueAt || sla.resolveDueAt || sla.acknowledgedAt || sla.escalationLevel || sla.closedAt)
+  return !!(sla.firstSeenAt || sla.initialSeverity || sla.peakSeverity || sla.respondDueAt || sla.resolveDueAt || sla.acknowledgedAt || sla.escalationLevel || sla.closedAt)
 }

@@ -1,4 +1,4 @@
-import type { IterationTicketSeverity } from './iteration-ticket'
+import type { IterationTicketOptions, IterationTicketSeverity } from './iteration-ticket'
 
 /** 数字员工巡检团队问题发现与通报闭环（REQ-8537152e）阶段 1 的类型。 */
 
@@ -106,8 +106,12 @@ export interface TicketDashboardTrend {
   points: TicketDashboardTrendPoint[]
 }
 
+export type TicketDashboardOptions = Pick<IterationTicketOptions, 'businessLines'>
+
 export interface TicketDashboardQuery {
   businessLineCode?: string
   environmentCode?: string
   sourceType?: string
+  /** 仅作用于当前工单数与下钻列表。 */
+  includeReleased?: boolean
 }

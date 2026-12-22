@@ -17,6 +17,27 @@ const sla = await loadModule('../src/views/intake/ticketSla.ts')
 const NOW = Date.parse('2026-12-19T02:00:00Z')
 const at = minutes => new Date(NOW + minutes * 60000).toISOString().slice(0, 19)
 
+test('未设时限的巡检工单也显示首见、初始和历史最高级别，旧数据说明估算与统计起点', () => {
+  const current = { firstSeenAt: at(-20), firstSeenSource: 'SIGNAL', initialSeverity: 'P2', peakSeverity: 'P0' }
+  assert.equal(sla.showSlaSection({ status: 'PENDING_DEV', sla: current }), true)
+  assert.equal(sla.firstSeenSourceLabel(current.firstSeenSource), '信号')
+  assert.equal(sla.firstSeenSourceLabel('REPORT'), '报告')
+  assert.match(sla.firstSeenSourceLabel('CREATED_AT'), /建单时间估算/)
+  assert.equal(sla.severityHistory(current), '初始 P2，历史最高 P0')
+  assert.equal(sla.severityHistory({ initialSeverity: null, peakSeverity: 'P1' }), '初始未知，切换后最高 P1')
+  assert.equal(sla.severityHistory({}), '')
+})
+
+test('巡检工单不提供降级选项，手工与会话工单保留三级选择', () => {
+  const ticket = { sourceType: 'AGENT_PATROL', severity: 'P1', signature: 'disk', businessLineCode: 'BL000012', environmentCode: 'PROD' }
+  assert.deepEqual(sla.editableSeverities({ ...ticket, signature: '' }), ['P0', 'P1', 'P2'])
+  assert.deepEqual(sla.editableSeverities(ticket), ['P0', 'P1'])
+  assert.deepEqual(sla.editableSeverities({ ...ticket, severity: 'P0' }), ['P0'])
+  for (const sourceType of ['MANUAL', 'AGENT_CHAT']) {
+    assert.deepEqual(sla.editableSeverities({ ...ticket, sourceType }), ['P0', 'P1', 'P2'])
+  }
+})
+
 test('没有策略的工单不显示时限状态', () => {
   assert.deepEqual(sla.slaState({ status: 'DEVELOPING', sla: null }, NOW), { state: 'none', label: '未设计划时限', tagType: 'info' })
   assert.equal(sla.showSlaSection({ status: 'DEVELOPING', sla: null }), false)

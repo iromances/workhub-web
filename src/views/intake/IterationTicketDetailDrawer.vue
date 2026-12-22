@@ -30,7 +30,10 @@ import {
   TICKET_LOG_LABELS,
   TICKET_SOURCE_LABELS,
 } from './iterationTicket'
-import { canAcknowledge, escalationText, remainingText, showSlaSection, slaState } from './ticketSla'
+import {
+  canAcknowledge, editableSeverities, escalationText, firstSeenSourceLabel, remainingText,
+  severityHistory, showSlaSection, slaState,
+} from './ticketSla'
 import { canProposeCheck, canTriggerRecheck, recheckResult, recheckStatusLabel, recheckStatusTone, recheckSummary, showRecheckSection, triggerLabel } from './ticketRecheck'
 
 import { readRows as readCollaboration } from '@/api/agentCollaboration'
@@ -389,6 +392,11 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
             <el-tag :type="slaView.tagType" size="small">{{ slaView.label }}</el-tag>
             <span v-if="ticket.status !== 'CLOSED' && !ticket.sla.acknowledgedAt && !canOperate" class="muted">（由有办理权限的人确认）</span>
           </div>
+          <div v-if="ticket.sla.firstSeenAt">
+            <span class="k">首次发现：</span>{{ localTime(ticket.sla.firstSeenAt) }}
+            <span class="muted">（{{ firstSeenSourceLabel(ticket.sla.firstSeenSource) }}）</span>
+          </div>
+          <div v-if="severityHistory(ticket.sla)"><span class="k">级别记录：</span>{{ severityHistory(ticket.sla) }}</div>
           <div v-if="ticket.sla.respondDueAt">
             <span class="k">响应时限：</span>{{ localTime(ticket.sla.respondDueAt) }}
             <span v-if="ticket.status !== 'CLOSED'" class="muted">（{{ remainingText(ticket.sla.respondDueAt) }}）</span>
@@ -411,7 +419,7 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
         <div class="meta-grid">
           <div>
             <span class="k">复查情况：</span>{{ recheckSummary(rechecks) }}
-            <span class="muted">（已上线是终态：上线后的复查通过即结案）</span>
+            <span class="muted">（测试环境复查只验证待上线版本，原环境复查通过后才记录恢复时间）</span>
           </div>
           <div v-if="rechecks?.recoveredAt"><span class="k">恢复时间：</span>{{ localTime(rechecks.recoveredAt) }}</div>
         </div>
@@ -482,7 +490,7 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
           <el-form-item label="级别/环境">
             <div style="display: flex; gap: 8px; width: 100%">
               <el-select v-model="editForm.severity" style="width: 100px">
-                <el-option value="P0" label="P0" /><el-option value="P1" label="P1" /><el-option value="P2" label="P2" />
+                <el-option v-for="level in editableSeverities(ticket)" :key="level" :value="level" :label="level" />
               </el-select>
               <el-input v-model="editForm.environmentCode" placeholder="PROD / TEST" />
             </div>

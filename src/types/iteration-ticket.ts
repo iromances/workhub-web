@@ -79,6 +79,10 @@ export interface TicketRecheckView {
 
 /** 工单闭环信息（REQ-8537152e）：没有配置通报策略的工单没有到期时间，升级级别恒为 0。 */
 export interface IterationTicketSla {
+  firstSeenAt?: string | null
+  firstSeenSource?: 'SIGNAL' | 'REPORT' | 'CREATED_AT' | null
+  initialSeverity?: IterationTicketSeverity | null
+  peakSeverity?: IterationTicketSeverity | null
   acknowledgedAt: string | null
   acknowledgedBy: string | null
   /** 响应时限到期时间（UTC）：到期仍未确认即升级到备值班与业务负责人。 */
@@ -216,6 +220,9 @@ export interface IterationTicketOptions {
 
 export interface IterationTicketQuery {
   status?: string
+  openOnly?: boolean
+  /** 仅限 openOnly=true，默认排除已上线。 */
+  includeReleased?: boolean
   businessLineCode?: string
   environmentCode?: string
   systemName?: string

@@ -5,6 +5,13 @@ import { loadTsModule } from './load-ts-module.mjs'
 
 const config = await loadTsModule(new URL('../src/views/ops/patrol/signalConfig.ts', import.meta.url))
 
+test('待核实是独立查询条件，不能覆盖已停止等信号状态；标噪声范围限定到业务线与环境', () => {
+  assert.equal(config.INCIDENT_FILTERS.find(item => item.code === 'UNVERIFIED').label, '待核实')
+  assert.equal(config.INCIDENT_STATUSES.some(item => item.code === 'UNVERIFIED'), false)
+  assert.equal(config.incidentStatusLabel('STOPPED'), '已停止')
+  assert.match(config.categoryDescription('NOISE'), /同一业务线、同一环境/)
+})
+
 test('事件的状态、原因、核实结论与批次状态都有文案，未知值原样显示', () => {
   assert.equal(config.incidentStatusLabel('ACTIVE'), '活跃')
   assert.equal(config.incidentStatusLabel('DISMISSED'), '已标噪声')

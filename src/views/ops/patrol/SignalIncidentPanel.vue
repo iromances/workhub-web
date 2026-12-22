@@ -41,7 +41,7 @@ import {
   BATCH_STATUSES,
   CATEGORIES,
   INCIDENT_REASONS,
-  INCIDENT_STATUSES,
+  INCIDENT_FILTERS,
   batchStatusLabel,
   batchStatusTone,
   categoryDescription,
@@ -69,6 +69,7 @@ import {
 import { TASK_STATUSES, isOverdue, missingReasonDescription, missingText, taskStatusLabel, taskStatusTone } from './patrolCheck'
 
 const auth = useAuthStore()
+const canViewTickets = computed(() => auth.hasPermission('demand:ticket:view'))
 const canUpdate = computed(() => auth.hasAnyPermission(['ops:system-alert:update', 'ops:system-alert:manage']))
 const canCreate = computed(() => auth.hasAnyPermission(['ops:system-alert:create', 'ops:system-alert:manage']))
 const canDelete = computed(() => auth.hasAnyPermission(['ops:system-alert:delete', 'ops:system-alert:manage']))
@@ -140,7 +141,7 @@ async function dismiss(row: SignalIncident) {
   let reason: string
   try {
     const result = await ElMessageBox.prompt(
-      `把「${incidentTitle(row)}」标为噪声后，同一指纹的新信号不再生成事件，也不再派给巡检员工。请说明原因。`,
+      `把「${incidentTitle(row)}」标为噪声后，同一业务线、同一环境下同一指纹的新信号不再生成事件，也不再派给巡检员工。请说明原因。`,
       '标为噪声',
       { type: 'warning', confirmButtonText: '标为噪声', cancelButtonText: '取消', inputPlaceholder: '例如：业务校验报错，不是故障' },
     )
@@ -451,7 +452,7 @@ onMounted(async () => {
         </el-form-item>
         <el-form-item label="状态">
           <el-select v-model="incidentQuery.status" placeholder="全部" clearable class="small-select">
-            <el-option v-for="item in INCIDENT_STATUSES" :key="item.code" :label="item.label" :value="item.code" />
+            <el-option v-for="item in INCIDENT_FILTERS" :key="item.code" :label="item.label" :value="item.code" />
           </el-select>
         </el-form-item>
         <el-form-item label="原因">
@@ -513,7 +514,7 @@ onMounted(async () => {
         </el-table-column>
         <el-table-column label="工单" width="90">
           <template #default="{ row }">
-            <router-link v-if="row.relatedTicketId" :to="{ path: '/demands/tickets', query: { ticketId: row.relatedTicketId } }">#{{ row.relatedTicketId }}</router-link>
+            <router-link v-if="canViewTickets && row.relatedTicketId" :to="{ path: '/demands/tickets', query: { ticketId: row.relatedTicketId } }">#{{ row.relatedTicketId }}</router-link>
             <span v-else class="muted">—</span>
           </template>
         </el-table-column>
@@ -845,15 +846,15 @@ onMounted(async () => {
             <el-descriptions-item label="消息模板" :span="2"><span class="mono">{{ detail.incident.messageTemplate || '—' }}</span></el-descriptions-item>
             <el-descriptions-item label="指纹" :span="2"><span class="mono">{{ detail.incident.fingerprint }}</span></el-descriptions-item>
             <el-descriptions-item label="工单">
-              <router-link v-if="detail.incident.relatedTicketId" :to="{ path: '/demands/tickets', query: { ticketId: detail.incident.relatedTicketId } }">#{{ detail.incident.relatedTicketId }}</router-link>
-              <span v-else class="muted">未建单</span>
+              <router-link v-if="canViewTickets && detail.incident.relatedTicketId" :to="{ path: '/demands/tickets', query: { ticketId: detail.incident.relatedTicketId } }">#{{ detail.incident.relatedTicketId }}</router-link>
+              <span v-else class="muted">{{ detail.incident.relatedTicketId ? '无工单查看权限' : '未建单' }}</span>
             </el-descriptions-item>
             <el-descriptions-item label="硬信号直通">{{ detail.incident.directNotifiedAt ? `已于 ${formatUtc(detail.incident.directNotifiedAt)} 通报` : '未通报' }}</el-descriptions-item>
             <el-descriptions-item label="核实结论" :span="2">
               <template v-if="detail.incident.verificationResult">
                 <el-tag :type="verificationTone(detail.incident.verificationResult)" size="small">{{ verificationLabel(detail.incident.verificationResult) }}</el-tag>
                 <span class="gap">{{ detail.incident.verificationSummary }}</span>
-                <span class="muted">（{{ formatUtc(detail.incident.verifiedAt) }}）</span>
+                <span v-if="detail.incident.verifiedAt" class="muted">（{{ formatUtc(detail.incident.verifiedAt) }}）</span>
               </template>
               <span v-else class="muted">{{ detail.incident.dispatchCount ? '派过，报告没有覆盖这个事件' : '尚未核实' }}</span>
             </el-descriptions-item>
