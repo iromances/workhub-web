@@ -6,7 +6,7 @@ export interface BusinessLineOption { code: string; name: string }
 /** 业务线名称的对照：数字员工选项里的 scopes（或其中一部分），只用编码与名称两项。 */
 export type LineNames = readonly { businessLineCode: string; businessLineName: string }[]
 
-/** 添加下属时可选的业务线：启用业务线里属于所选员工授权范围的那些；员工未限定授权范围时全部可选。 */
+/** 添加下属时可选的业务线：启用业务线里属于所选员工配置的业务线的那些；员工未限定业务线时全部可选。 */
 export function businessLineOptions(candidate: Pick<AgentDefinition, 'configuration'>, options: Pick<AgentOptions, 'scopes'>): BusinessLineOption[] {
   const allowed = candidate.configuration.scopes.length === 0 ? null
     : new Set(candidate.configuration.scopes.map(scope => scope.businessLineCode))
@@ -41,7 +41,7 @@ export function scopeText(businessLineCode: string, environmentCode: string, lin
 
 /**
  * 关系的有效范围文案，口径同工位指引的组织关系段；lines 是业务线名称的对照，不给时范围只写编码。
- * 关系不限业务线、但对方自己的授权范围有限时写「不限业务线：范围」，不用括号包住范围（范围里已经有一层括号）。
+ * 关系不限业务线、但对方自己配置的业务线有限时写「不限业务线：范围」，不用括号包住范围（范围里已经有一层括号）。
  */
 export function relationScopeText(
   view: Pick<AgentRelationView, 'businessLineCode' | 'scopes' | 'unrestricted'>,
@@ -55,7 +55,7 @@ export function relationScopeText(
   )
 }
 
-/** 关系限定的业务线已不在对方当前授权范围内。 */
+/** 关系限定的业务线已不在对方当前配置的业务线里。 */
 export function relationScopeUnavailable(view: Pick<AgentRelationView, 'businessLineCode' | 'scopeAvailable'>): boolean {
   return view.businessLineCode !== null && !view.scopeAvailable
 }

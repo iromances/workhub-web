@@ -202,7 +202,7 @@ onDeactivated(() => { active = false })
         <div class="header-main">
           <h2>组织关系</h2>
           <p class="description">
-            说明员工之间的责任分工：上级可以读取直接下属的巡检报告、向下属派发任务并收到结果回报，下属可以向上级汇报。关系不改变员工自身的授权范围；
+            说明员工之间的责任分工：上级可以读取直接下属的巡检报告、向下属派发任务并收到结果回报，下属可以向上级汇报。关系不改变员工自身的业务线；
             跨归属人的关系由持 agent:manage 的管理员配置。
           </p>
         </div>
@@ -231,8 +231,8 @@ onDeactivated(() => { active = false })
                 <div class="relation-main">
                   <span class="relation-name">{{ view.name }}</span>
                   <el-tag v-if="!view.enabled" type="info" size="small">已停用</el-tag>
-                  <span class="relation-scope">范围 {{ relationScopeText(view, options.scopes) }}</span>
-                  <el-tag v-if="relationScopeUnavailable(view)" type="warning" size="small">不在该员工当前授权范围内</el-tag>
+                  <span class="relation-scope">业务线 {{ relationScopeText(view, options.scopes) }}</span>
+                  <el-tag v-if="relationScopeUnavailable(view)" type="warning" size="small">不在该员工当前的业务线里</el-tag>
                   <span v-if="view.duty" class="relation-duty">职责：{{ view.duty }}</span>
                 </div>
                 <el-button link type="danger" :loading="relationBusyId === view.relationId" @click="removeRelation(view)">解除</el-button>
@@ -270,8 +270,8 @@ onDeactivated(() => { active = false })
                 <div class="relation-main">
                   <span class="relation-name">{{ view.name }}</span>
                   <el-tag v-if="!view.enabled" type="info" size="small">已停用</el-tag>
-                  <span class="relation-scope">范围 {{ relationScopeText(view, options.scopes) }}</span>
-                  <el-tag v-if="relationScopeUnavailable(view)" type="warning" size="small">不在该员工当前授权范围内</el-tag>
+                  <span class="relation-scope">业务线 {{ relationScopeText(view, options.scopes) }}</span>
+                  <el-tag v-if="relationScopeUnavailable(view)" type="warning" size="small">不在该员工当前的业务线里</el-tag>
                   <span v-if="view.duty" class="relation-duty">职责：{{ view.duty }}</span>
                 </div>
                 <el-button link type="danger" :loading="relationBusyId === view.relationId" @click="removeRelation(view)">解除</el-button>

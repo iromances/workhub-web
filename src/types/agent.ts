@@ -1,13 +1,14 @@
 export interface AgentScope { businessLineCode: string; environmentCode: string }
+/** 数字员工的配置：名称、描述、模型、业务线、岗位。预警级别、预警方式、并行轮次已从数字员工上删除（REQ-33693caf）。 */
 export interface AgentConfiguration {
   name: string
   description: string
   providerConfigId: number
   model: string | null
+  /** 员工负责的业务线与环境；空数组表示不限。 */
   scopes: AgentScope[]
-  maxConcurrentRuns: number
-  alertLevel?: string
-  alertChannels?: string[]
+  /** 岗位字典 agentPosition 的编码；可选，未设置为 null（REQ-33693caf）。 */
+  position?: string | null
 }
 export interface AgentDefinition {
   id: string
@@ -17,8 +18,6 @@ export interface AgentDefinition {
   version: number
   createdAt: string
   updatedAt: string
-  /** 预警企微机器人地址（明文回显）；未配置为 null。 */
-  alertWebhook: string | null
 }
 
 /** 对话轮次：数字员工的一次执行，必属于一个会话和一条消息（REQ-c051a911）。 */
@@ -58,6 +57,8 @@ export interface AgentRunDetail {
 export interface AgentOptions {
   providers: { id: number; code: string; name: string; channelType: string; defaultModel: string | null; defaultReasoningLevel?: string | null; enabled: boolean }[]
   scopes: { businessLineCode: string; businessLineName: string; environments: string[] }[]
+  /** 岗位字典 agentPosition 的在用项（REQ-33693caf）；旧版后端不返回，使用处按空数组处理。 */
+  positions?: { code: string; name: string }[]
 }
 
 /** 对话页可选模型与推理强度（REQ-a94537c5，仅 CLI 接入返回列表）。 */
