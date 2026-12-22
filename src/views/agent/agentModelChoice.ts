@@ -1,4 +1,4 @@
-import type { AgentOptions, AgentScope } from '@/types/agent'
+import type { AgentOptions } from '@/types/agent'
 import { businessLineLabel } from '../../constants/businessLine'
 
 /** 「模型」下拉的一项：对应一条接入配置，显示它配好的默认模型（REQ-33693caf）。 */
@@ -47,21 +47,4 @@ export function businessLineScopeOptions(lines: AgentOptions['scopes'] | undefin
     value: `${line.businessLineCode}/${environment}`,
     label: `${businessLineLabel(line.businessLineCode, line.businessLineName)} / ${environment}`,
   })))
-}
-
-/**
- * 员工负责的业务线，给列表用：去重后的「名称（编码）」，顿号分隔，顺序跟随员工的配置；
- * 业务线已不在启用列表里时按编码显示，不丢信息；未限定（空数组）返回「不限」。
- */
-export function businessLineText(scopes: AgentScope[] | null | undefined, lines: AgentOptions['scopes'] | undefined): string {
-  if (!scopes?.length) return '不限'
-  const seen = new Set<string>()
-  const names: string[] = []
-  for (const scope of scopes) {
-    if (seen.has(scope.businessLineCode)) continue
-    seen.add(scope.businessLineCode)
-    const line = lines?.find(item => item.businessLineCode === scope.businessLineCode)
-    names.push(line ? businessLineLabel(line.businessLineCode, line.businessLineName) : scope.businessLineCode)
-  }
-  return names.join('、')
 }
