@@ -28,13 +28,13 @@ test('未设时限的巡检工单也显示首见、初始和历史最高级别�
   assert.equal(sla.severityHistory({}), '')
 })
 
-test('巡检工单不提供降级选项，手工与会话工单保留三级选择', () => {
+test('巡检工单不提供降级选项，手工与会话工单保留四级选择', () => {
   const ticket = { sourceType: 'AGENT_PATROL', severity: 'P1', signature: 'disk', businessLineCode: 'BL000012', environmentCode: 'PROD' }
-  assert.deepEqual(sla.editableSeverities({ ...ticket, signature: '' }), ['P0', 'P1', 'P2'])
+  assert.deepEqual(sla.editableSeverities({ ...ticket, signature: '' }, true), ['P0', 'P1', 'P2', 'P3'])
   assert.deepEqual(sla.editableSeverities(ticket), ['P0', 'P1'])
   assert.deepEqual(sla.editableSeverities({ ...ticket, severity: 'P0' }), ['P0'])
   for (const sourceType of ['MANUAL', 'AGENT_CHAT']) {
-    assert.deepEqual(sla.editableSeverities({ ...ticket, sourceType }), ['P0', 'P1', 'P2'])
+    assert.deepEqual(sla.editableSeverities({ ...ticket, sourceType }, true), ['P0', 'P1', 'P2', 'P3'])
   }
 })
 
@@ -100,4 +100,20 @@ test('剩余时间：按分钟取整，未到期写剩、已到期写已超', ()
   assert.equal(sla.remainingText(at(-2880), NOW), '已超 2 天')
   assert.equal(sla.remainingText(at(0), NOW), '已超 不足 1 分钟')
   assert.equal(sla.remainingText('not-a-time', NOW), 'not-a-time')
+})
+
+test('受管工单只能在处置入口接手与改级', () => {
+  const managed = { status: 'DEVELOPING', sourceType: 'AGENT_PATROL', severity: 'P3', sla: { assessmentId: 27 } }
+  assert.equal(sla.canAcknowledge(managed), false)
+  assert.deepEqual(sla.editableSeverities(managed), ['P3'])
+})
+
+test('P3 只允许已启用的业务线和环境新增，停用后保留原等级', () => {
+  const lines = [{ code: 'BL000012', environments: ['PROD', 'TEST'], p3Environments: ['TEST'] }]
+  assert.equal(sla.canWriteP3(lines, 'BL000012', ' test '), true)
+  assert.equal(sla.canWriteP3(lines, 'BL000012', 'PROD'), false)
+  assert.equal(sla.canWriteP3(lines, 'BL000099', 'TEST'), false)
+  assert.equal(sla.canWriteP3([{ code: 'BL000012' }], 'BL000012', 'TEST'), false)
+  assert.deepEqual(sla.editableSeverities({ sourceType: 'MANUAL', severity: 'P1' }), ['P0', 'P1', 'P2'])
+  assert.deepEqual(sla.editableSeverities({ sourceType: 'MANUAL', severity: 'P3' }), ['P0', 'P1', 'P2', 'P3'])
 })

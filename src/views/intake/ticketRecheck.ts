@@ -56,7 +56,7 @@ export function recheckResult(item: TicketRecheck): string {
 
 /** 能否再发起一轮：工单在触发点上；这个触发点还没有起过复查，或上一回没起来（没有绑上轮次）。 */
 export function canTriggerRecheck(ticket: IterationTicket | null | undefined, view: TicketRecheckView | null, canOperate: boolean): boolean {
-  if (!canOperate || !ticket || !ticket.signature) return false
+  if (!canOperate || !ticket || !ticket.signature || ticket.sla?.assessmentId) return false
   if (ticket.status !== 'PENDING_RELEASE' && ticket.status !== 'RELEASED') return false
   const existing = view?.items.find(item => item.triggerStatus === ticket.status)
   return !existing || (existing.status === 'FAILED' && !existing.runId)
@@ -64,7 +64,7 @@ export function canTriggerRecheck(ticket: IterationTicket | null | undefined, vi
 
 /** 能否把工单的签名沉淀为应检项：已结案（已上线或已关闭）的巡检工单，还没有起草过。 */
 export function canProposeCheck(ticket: IterationTicket | null | undefined, view: TicketRecheckView | null, canCreateCheck: boolean): boolean {
-  if (!canCreateCheck || !ticket || !ticket.signature) return false
+  if (!canCreateCheck || !ticket || !ticket.signature || ticket.sla?.assessmentId) return false
   if (ticket.status !== 'RELEASED' && ticket.status !== 'CLOSED') return false
   return !view?.backflowProposed
 }

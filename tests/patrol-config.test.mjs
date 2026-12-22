@@ -39,7 +39,7 @@ test('角色与渠道文案有映射，未知值原样显示', () => {
   assert.equal(config.channelLabels(['INBOX', 'WECOM']), '站内信、企微机器人')
   assert.equal(config.channelLabels([]), '—')
   assert.equal(config.channelLabels(null), '—')
-  assert.deepEqual(config.ONCALL_ROLES.map(role => role.code), ['PRIMARY', 'BACKUP', 'DEV_OWNER', 'BIZ_OWNER'])
+  assert.deepEqual(config.ONCALL_ROLES.map(role => role.code), ['PRIMARY', 'BACKUP', 'DEV_OWNER', 'BIZ_OWNER', 'DUTY_LEAD', 'FUND_OWNER', 'DATA_OWNER'])
 })
 
 test('时限与静默期的可读写法：空表示不检查或用默认值', () => {
@@ -235,5 +235,16 @@ test('新建策略默认带上该业务线该环境下还没配置的级别', ()
   assert.equal(config.nextPolicySeverity(policies, 'BL000012', 'TEST'), 'P0')
   // 三个级别都配过：退回 P1，由后端的唯一键兜底
   const full = ['P0', 'P1', 'P2'].map((severity, index) => policy({ id: index, environmentCode: 'PROD', severity }))
-  assert.equal(config.nextPolicySeverity(full, 'BL000012', 'PROD'), 'P1')
+  assert.equal(config.nextPolicySeverity(full, 'BL000012', 'PROD'), 'P3')
+  assert.equal(config.nextPolicySeverity([...full, policy({ severity: 'P3' })], 'BL000012', 'PROD'), 'P1')
+})
+
+test('P3 采用站内提醒，策略目标、工作日历和进度周期须可识别', () => {
+  const options = { businessLineCodes: ['BL000012'], policies: [] }
+  const form = policy({ severity: 'P3', targetType: 'PLAN', calendarVersion: 'CN-2026' })
+  assert.equal(config.validatePolicyForm(form, options), '')
+  assert.match(config.validatePolicyForm({ ...form, channels: ['WECOM'] }, options), /站内信/)
+  assert.match(config.validatePolicyForm({ ...form, progressMinutes: -1 }, options), /周期/)
+  assert.match(config.validatePolicyForm({ ...form, targetType: 'CLOSE' }, options), /目标/)
+  assert.match(config.validatePolicyForm({ ...form, calendarVersion: 'UNKNOWN' }, options), /日历/)
 })

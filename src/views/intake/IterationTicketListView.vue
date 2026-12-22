@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { canWriteP3 } from './ticketSla'
+import { NATURES, STATUSES } from '@/views/ops/patrol/patrolAssessment'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -26,6 +28,7 @@ import {
   developerFilterParams,
   developerOwnerText,
   occurrenceText,
+  ticketSourceText,
   reconcileSystemName,
   selectableSystems,
   severityTagType,
@@ -190,13 +193,14 @@ function selectStatusTab(code: string) {
   void loadList()
 }
 
-function removeScope(key: 'businessLineCode' | 'environmentCode' | 'sourceType' | 'severity') {
+function removeScope(key: 'businessLineCode' | 'environmentCode' | 'sourceType' | 'severity' | 'nature' | 'handlingStatus') {
   filter.value[key] = ''
   if (key === 'businessLineCode') onFilterBusinessLineChange()
   else changeScope()
 }
 
 function changeScope() {
+  filter.value.asOf = ''
   if (!filter.value.openOnly) filter.value.includeReleased = false
   if (!statusInScope(filter.value.status, filter.value)) filter.value.status = ''
   page.value = 1
@@ -375,10 +379,17 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
         <el-option v-for="sys in systemFilterChoices" :key="sys.value" :value="sys.value" :label="sys.label" />
       </el-select>
       <el-select v-model="filter.severity" clearable placeholder="级别" style="width: 100px" @change="changeScope">
-        <el-option value="P0" label="P0" /><el-option value="P1" label="P1" /><el-option value="P2" label="P2" />
+        <el-option value="P0" label="P0" /><el-option value="P1" label="P1" /><el-option value="P2" label="P2" /><el-option value="P3" label="P3" />
       </el-select>
+      <el-select v-model="filter.nature" clearable placeholder="性质" style="width: 115px" @change="changeScope">
+        <el-option v-for="(label, key) in NATURES" :key="key" :label="label" :value="key" />
+      </el-select>
+      <el-select v-model="filter.handlingStatus" clearable placeholder="处置状态" style="width: 145px" @change="changeScope">
+        <el-option v-for="(label, key) in STATUSES" :key="key" :label="label" :value="key" />
+      </el-select>
+      <el-checkbox v-model="filter.overdue" @change="changeScope">处置曾超时</el-checkbox>
       <el-select v-model="filter.sourceType" clearable placeholder="来源" style="width: 130px" @change="changeScope">
-        <el-option value="AGENT_PATROL" label="巡检自动" /><el-option value="AGENT_CHAT" label="数字员工会话" /><el-option value="MANUAL" label="手工新建" />
+        <el-option value="AGENT_PATROL" :label="sourceLabels.AGENT_PATROL" /><el-option value="AGENT_CHAT" label="数字员工会话" /><el-option value="MANUAL" label="手工新建" />
       </el-select>
       <el-select
         v-model="filter.developer"
@@ -410,6 +421,9 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
       <el-tag v-if="filter.businessLineCode" closable @close="removeScope('businessLineCode')">{{ filter.businessLineCode }}</el-tag>
       <el-tag v-if="filter.environmentCode" closable @close="removeScope('environmentCode')">{{ filter.environmentCode }}</el-tag>
       <el-tag v-if="filter.sourceType" closable @close="removeScope('sourceType')">{{ sourceLabels[filter.sourceType] || filter.sourceType }}</el-tag>
+      <el-tag v-if="filter.nature" closable @close="removeScope('nature')">{{ NATURES[filter.nature] }}</el-tag>
+      <el-tag v-if="filter.handlingStatus" closable @close="removeScope('handlingStatus')">{{ STATUSES[filter.handlingStatus] }}</el-tag>
+      <el-tag v-if="filter.overdue" closable @close="filter.overdue = false; changeScope()">处置曾超时</el-tag>
       <el-tag v-if="filter.severity" closable @close="removeScope('severity')">{{ filter.severity }}</el-tag>
       <el-tag closable @close="filter.openOnly = false; changeScope()">未关闭（{{ filter.includeReleased ? '含已上线' : '不含已上线' }}）</el-tag>
     </div>
@@ -432,7 +446,7 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
           <div class="row-meta">
             <span>{{ businessLineLabel(row.businessLineCode, row.businessLineName) }}<template v-if="row.systemName"> / {{ row.systemName }}</template> / {{ row.environmentCode }}</span>
             <span v-if="row.sourceType === 'AGENT_CHAT' || row.sourceType === 'AGENT_PATROL'">
-              · {{ row.sourceType === 'AGENT_PATROL' ? '巡检自动建单' : '来自' }} {{ row.sourceAgentName || '数字员工' }}
+              · {{ ticketSourceText(row) }}
               <el-button
                 v-if="row.sourceConversationId"
                 link
@@ -527,7 +541,8 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
         <el-form-item label="级别 / 环境">
           <div style="display: flex; gap: 10px; width: 100%">
             <el-select v-model="createForm.severity" style="width: 120px">
-              <el-option value="P0" label="P0 紧急" /><el-option value="P1" label="P1 高" /><el-option value="P2" label="P2 常规" />
+              <el-option value="P0" label="P0 紧急" /><el-option value="P1" label="P1 高" /><el-option value="P2" label="P2 常规" /><el-option
+                value="P3" label="P3 轻微" :disabled="!canWriteP3(options.businessLines, createForm.businessLineCode, createForm.environmentCode)" />
             </el-select>
             <el-input v-model="createForm.environmentCode" placeholder="PROD / TEST / SIT" />
           </div>

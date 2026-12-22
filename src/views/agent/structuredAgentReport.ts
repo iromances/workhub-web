@@ -23,7 +23,7 @@ const dispositionLabels: Record<string, string> = {
 const tones: Record<string, string> = {
   NORMAL: 'success', PASS: 'success', VERIFIED: 'success', RESOLVED: 'success',
   FAIL: 'danger', P0: 'danger', P1: 'danger', ISSUES_FOUND: 'danger',
-  PARTIAL: 'warning', INFERRED: 'warning', OPEN: 'warning', P2: 'warning',
+  PARTIAL: 'warning', INFERRED: 'warning', OPEN: 'warning', P2: 'warning', P3: 'improvement', UNASSESSED: 'muted',
   NOT_VERIFIED: 'muted', UNVERIFIED: 'muted', INCONCLUSIVE: 'muted',
 }
 const hints: Record<string, string> = {
@@ -31,7 +31,7 @@ const hints: Record<string, string> = {
   PASS: '已完成且符合检查要求', FAIL: '发现不符合项', PARTIAL: '仍有未核实部分', NOT_VERIFIED: '尚无验证结论', NOT_APPLICABLE: '本次范围无需检查',
   VERIFIED: '已通过实际数据或日志核实', INFERRED: '基于间接信息推断', UNVERIFIED: '尚待人工进一步核实',
   OPEN: '尚未处理', RESOLVED: '已解决', UNKNOWN: '处置状态未知',
-  P0: '最高优先级，需立即处理', P1: '高优先级，需优先处理', P2: '中优先级，按计划闭环', UNASSESSED: '尚未定级',
+  P0: '最高优先级，需立即处理', P1: '高优先级，需优先处理', P2: '中优先级，按计划闭环', P3: '改进项，认领后安排迭代与验收', UNASSESSED: '尚未定级',
 }
 const dispositionHints: Record<string, string> = {
   OPEN: '尚未处理', PARTIAL: '已有部分处置，尚未完全闭环', RESOLVED: '已解决', UNKNOWN: '处置状态未知',
@@ -127,7 +127,7 @@ const bulletList = (items: string[]) => {
   return values.length ? `<ul class="report-items">${values.map(v => `<li>${reportNarrative(v)}</li>`).join('')}</ul>` : null
 }
 
-const severityRank: Record<string, number> = { P0: 0, P1: 1, P2: 2, UNASSESSED: 3 }
+const severityRank: Record<string, number> = { P0: 0, P1: 1, P2: 2, P3: 3, UNASSESSED: 4 }
 const sortFindings = (items: StructuredReport['findings']) => items
   .map((item, index) => ({ item, index }))
   .sort((a, b) => {
@@ -183,6 +183,7 @@ export function renderStructuredReport(r: StructuredReport, context: ReportConte
   const chip = (href: string, label: string) => `<a class="report-link" href="#${escape(href)}">${escape(label)}</a>`
 
   const findings = sortFindings(r.findings)
+  const decisions = new Map((r.decisions || []).map(d => [d.findingKey, d]))
   const findingIdx = new Map(findings.map((f, i) => [f.key, i] as const))
   const actions = sortActions(r.actions)
   const checkTitle = (key: string | null) => r.checks.find(c => c.key === key)?.title ?? key ?? ''
@@ -199,7 +200,7 @@ export function renderStructuredReport(r: StructuredReport, context: ReportConte
   const envText = r.scope.environments.join('、') || '未记录'
   const windowText = reportWindow(r.scope.window)
 
-  const findingDetail = countTags(r.findings.map(f => f.severity), ['P0', 'P1', 'P2', 'UNASSESSED'])
+  const findingDetail = countTags(r.findings.map(f => f.severity), ['P0', 'P1', 'P2', 'P3', 'UNASSESSED'])
   const checkDetail = countTags(r.checks.map(c => c.outcome), ['FAIL', 'PARTIAL', 'NOT_VERIFIED', 'PASS', 'NOT_APPLICABLE'])
   const highActions = r.actions.filter(a => a.priority === 'P0' || a.priority === 'P1').length
   const kpis = [
@@ -227,12 +228,23 @@ export function renderStructuredReport(r: StructuredReport, context: ReportConte
 
   const findingCards = findings.length ? `<div class="report-detail report-finding-cards">${findings.map((f, i) => {
     const linkedActions = actions.map((a, ai) => ({ a, ai })).filter(({ a }) => a.findingKey === f.key)
+    const note = decisions.get(f.key)
+    const result = note?.action === 'RESTORE_SIGNAL' ? '核实恢复，整改待验收'
+      : note?.handlingStatus === 'OBSERVED' ? '正常观察' : note?.currentSeverity || '待核实'
+    const decision = note ? `<div class="report-decision">
+      <b>原建议 ${text(labels[f.severity] || f.severity)} · 处置决定 ${text(result)}</b>
+      ${note.alertSeverity ? `　预警 ${text(note.alertSeverity)}` : ''}
+      <div>${text(note.reason)}</div>
+      <small>#${text(note.assessmentId)} · ${text(formatReportTime(note.assessedAt))} · ${text(note.ruleVersion)}
+      ${note.matchedRules?.length ? ' · ' + text(note.matchedRules.join('、')) : ''}</small>
+    </div>` : ''
     const cardTone = f.disposition === 'RESOLVED' ? 'RESOLVED' : f.severity
     return `<article class="report-finding report-finding--${escape(cardTone)}" id="${escape(id('finding', i))}">
       <div class="report-finding-head">
         <div class="report-finding-title">${severityBadge(f.severity)}<span class="report-key">${text(f.key)}</span><h3>${text(f.title)}</h3></div>
         <div class="report-finding-meta">${f.category ? `<span class="report-tag">${text(f.category)}</span>` : ''}${badge(f.verificationStatus)}${dispositionBadge(f.disposition)}</div>
       </div>
+      ${decision}
       ${facts([
         ['触发依据', narrative(f.trigger)],
         ['原因分析', narrative(f.analysis)],

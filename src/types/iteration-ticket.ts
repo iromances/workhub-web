@@ -1,4 +1,4 @@
-export type IterationTicketSeverity = 'P0' | 'P1' | 'P2'
+export type IterationTicketSeverity = 'P0' | 'P1' | 'P2' | 'P3'
 
 export type IterationTicketStatus =
   | 'PENDING_DEV'
@@ -79,6 +79,7 @@ export interface TicketRecheckView {
 
 /** 工单闭环信息（REQ-8537152e）：没有配置通报策略的工单没有到期时间，升级级别恒为 0。 */
 export interface IterationTicketSla {
+  assessmentId?: number | null
   firstSeenAt?: string | null
   firstSeenSource?: 'SIGNAL' | 'REPORT' | 'CREATED_AT' | null
   initialSeverity?: IterationTicketSeverity | null
@@ -203,7 +204,7 @@ export interface IterationTicketSystemOption {
 }
 
 export interface IterationTicketOptions {
-  businessLines: { code: string; name: string; environments: string[] }[]
+  businessLines: { code: string; name: string; environments: string[]; p3Environments?: string[] }[]
   users: { userName: string; displayName: string }[]
   agents: { id: string; name: string; businessLineCodes: string[] }[]
   jenkinsBindings: {
@@ -221,6 +222,10 @@ export interface IterationTicketOptions {
 export interface IterationTicketQuery {
   status?: string
   openOnly?: boolean
+  nature?: string
+  handlingStatus?: string
+  overdue?: boolean
+  asOf?: string
   /** 仅限 openOnly=true，默认排除已上线。 */
   includeReleased?: boolean
   businessLineCode?: string

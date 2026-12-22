@@ -52,7 +52,9 @@ export const fetchAgentRun = (agentId: string, runId: string) => data(http.get<A
 export const cancelAgentRun = (agentId: string, run: AgentRun) => data(http.post<ApiResponse<AgentRun>>(`/agents/${segment(agentId)}/runs/${segment(run.id)}/cancel`, { expectedVersion: run.version }))
 
 /** 本轮提交的正式报告（对话内 submit_report）；没有报告时 available=false。 */
-export const fetchStructuredAgentReport = (agentId: string, runId: string) => data(http.get<ApiResponse<{ available: boolean; report?: import('@/types/agentReport').StructuredReport }>>(`/agents/${segment(agentId)}/runs/${segment(runId)}/report`))
+export const fetchStructuredAgentReport = (agentId: string, runId: string) => data(http.get<ApiResponse<{ available: boolean;
+  schemaVersion?: number; decisions?: import('@/types/patrol-assessment').PatrolDecisionNote[];
+  report?: import('@/types/agentReport').StructuredReport }>>(`/agents/${segment(agentId)}/runs/${segment(runId)}/report`))
 
 /** ===== 会话、消息、记忆与交付物（REQ-5e0a9e11 design §3，路径前缀 /api/agents/{agentId}）===== */
 export interface AgentConversationListQuery { keyword?: string; page?: number; pageSize?: number }

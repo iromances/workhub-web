@@ -1,4 +1,4 @@
-import type { IterationTicket, IterationTicketSeverity, IterationTicketSla } from '@/types/iteration-ticket'
+import type { IterationTicket, IterationTicketOptions, IterationTicketSeverity, IterationTicketSla } from '@/types/iteration-ticket'
 
 /**
  * 工单时限的展示逻辑（REQ-8537152e）：把后端给出的确认、到期与升级记录翻译成状态标签和剩余时间。
@@ -70,7 +70,7 @@ function durationText(minutes: number): string {
 
 /** 能否点「确认」：未关闭且还没确认过。确认不是状态流转，已关闭的工单不需要确认。 */
 export function canAcknowledge(ticket: Pick<IterationTicket, 'status' | 'sla'> | null | undefined): boolean {
-  return !!ticket && ticket.status !== 'CLOSED' && !ticket.sla?.acknowledgedAt
+  return !!ticket && !ticket.sla?.assessmentId && ticket.status !== 'CLOSED' && !ticket.sla?.acknowledgedAt
 }
 
 export function firstSeenSourceLabel(source: IterationTicketSla['firstSeenSource']): string {
@@ -87,8 +87,14 @@ export function severityHistory(sla: IterationTicketSla): string {
   return initial + (sla.peakSeverity ? '，' + label + ' ' + sla.peakSeverity : '')
 }
 
-export function editableSeverities(ticket: Pick<IterationTicket, 'severity' | 'sourceType' | 'signature' | 'businessLineCode' | 'environmentCode'>): IterationTicketSeverity[] {
+export function canWriteP3(lines: IterationTicketOptions['businessLines'], line?: string, env?: string): boolean {
+  return !!lines.find(item => item.code === line)?.p3Environments?.includes(env?.trim().toUpperCase() || '')
+}
+
+export function editableSeverities(ticket: Pick<IterationTicket, 'severity' | 'sourceType' | 'signature' | 'businessLineCode' | 'environmentCode'> & { sla?: IterationTicketSla }, p3 = false): IterationTicketSeverity[] {
+  if (ticket.sla?.assessmentId) return [ticket.severity]
   const levels: IterationTicketSeverity[] = ['P0', 'P1', 'P2']
+  if (p3 || ticket.severity === 'P3') levels.push('P3')
   const tracked = ticket.sourceType === 'AGENT_PATROL' && ticket.signature?.trim()
     && ticket.businessLineCode?.trim() && ticket.environmentCode?.trim()
   return tracked ? levels.slice(0, levels.indexOf(ticket.severity) + 1) : levels

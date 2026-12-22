@@ -1,5 +1,6 @@
 import type { AxiosResponse } from 'axios'
 import http from './http'
+import type { PatrolActionResult, PatrolDetail, PatrolMetrics, PatrolPage, PatrolPreview, PatrolQuery } from '@/types/patrol-assessment'
 import type { ApiResponse } from '@/types/http'
 import type {
   NotifyPolicy,
@@ -58,7 +59,26 @@ export const fetchTicketDashboardOptions = () =>
 export const fetchTicketDashboardOverview = (query: TicketDashboardQuery) =>
   unwrap(http.get<ApiResponse<TicketDashboardOverview>>('/iteration-tickets/dashboard/overview', { params: query }))
 
-export const fetchTicketDashboardTrend = ({ businessLineCode, environmentCode, sourceType }: TicketDashboardQuery, days: number) =>
+export const fetchTicketDashboardTrend = (query: TicketDashboardQuery, days: number) =>
   unwrap(http.get<ApiResponse<TicketDashboardTrend>>('/iteration-tickets/dashboard/trend', {
-    params: { businessLineCode, environmentCode, sourceType, days },
+    params: { ...query, days },
   }))
+
+const assessmentPath = '/ops/patrol-assessments'
+
+export const fetchPatrolMetrics = (businessLineCode?: string, environmentCode?: string) =>
+  unwrap(http.get<ApiResponse<PatrolMetrics[]>>(`${assessmentPath}/metrics`, { params: { businessLineCode, environmentCode } }))
+
+export const fetchPatrolAssessments = (query: PatrolQuery) =>
+  unwrap(http.get<ApiResponse<PatrolPage>>(assessmentPath, {
+    params: { ...query, incidentIds: query.incidentIds?.join(',') },
+  }))
+
+export const fetchPatrolAssessment = (id: number, beforeVersion?: number) =>
+  unwrap(http.get<ApiResponse<PatrolDetail>>(`${assessmentPath}/${id}`, { params: { beforeVersion } }))
+
+export const previewPatrolAssessment = (body: Record<string, unknown>) =>
+  unwrap(http.post<ApiResponse<PatrolPreview>>(`${assessmentPath}/preview`, body))
+
+export const submitPatrolAction = (id: number, body: Record<string, unknown>) =>
+  unwrap(http.post<ApiResponse<PatrolActionResult>>(`${assessmentPath}/${id}/actions`, body))
