@@ -1,7 +1,8 @@
 import { reactive, ref, shallowRef } from 'vue'
+import type { IntakeAttachment, IntakeDetail } from '@/types/work-item'
 import type {
   WecomApprovalImport, WecomApprovalPage, WecomApprovalPreview, WecomApprovalQuery, WecomApprovalSyncResult,
-  WecomApprovalSyncState, WecomApprovalSummary, WecomApprover, WecomApproverFilter, WecomTemplateType,
+  WecomApprovalSyncState, WecomApprovalSummary, WecomApprover, WecomApproverFilter, WecomAttachmentNotice, WecomTemplateType,
 } from '@/types/wecom-approval'
 
 const DAY = 86400
@@ -311,6 +312,27 @@ export function useWecomApprovals(reader: ApprovalReader) {
     approver, approvers, me, approverHint, syncState, syncing, syncError,
     reset, clearPreview, search, searchByApprover, syncNow, loadPage, select, choices, toggle, collect, progress,
   }
+}
+
+/** 预览已有全量文件名，按序号补充未下载原因，不能用文件名匹配同名文件。 */
+export function approvalAttachmentRows(preview: WecomApprovalPreview | null) {
+  if (!preview) return []
+  const notices = new Map(preview.attachmentNotices?.map(item => [item.position, item]))
+  return preview.attachments.map((fileName, index) => {
+    const notice = notices.get(index + 1)
+    return { fileName: notice?.fileName || fileName, note: notice?.note }
+  })
+}
+
+/** 详情只在展示时插入说明，原附件列表仍供下载、替换和交付数据文件筛选使用。 */
+export function intakeAttachmentRows(detail: Pick<IntakeDetail, 'attachments' | 'attachmentNotices'> | null) {
+  const files = detail?.attachments ?? []
+  if (!detail?.attachmentNotices?.length) return files
+  const rows: (IntakeAttachment | (WecomAttachmentNotice & { category: string }))[] = [...files]
+  for (const { position, fileName, note } of [...detail.attachmentNotices].sort((a, b) => a.position - b.position)) {
+    rows.splice(Math.max(0, position - 1), 0, { category: '企微附件', position, fileName, note })
+  }
+  return rows
 }
 
 export function approvalBlockReason(preview: WecomApprovalPreview | null) {

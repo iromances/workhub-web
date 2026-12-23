@@ -58,6 +58,13 @@ export interface WecomApprovalSyncResult {
   historyCoveredUntil: number | null
 }
 
+/** 企微明确拒绝整件下载的附件，仅用于展示。position 从 1 开始，按原单排序。 */
+export interface WecomAttachmentNotice {
+  position: number
+  fileName: string
+  note: string
+}
+
 export interface WecomApprovalPreview {
   summary: WecomApprovalSummary
   department: string
@@ -65,6 +72,7 @@ export interface WecomApprovalPreview {
   opinions: string[]
   comments: string[]
   attachments: string[]
+  attachmentNotices?: WecomAttachmentNotice[]
   fingerprint: string
 }
 
