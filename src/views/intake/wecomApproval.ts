@@ -20,7 +20,7 @@ function approvalQuery(templateType: WecomTemplateType | '', dates: Date[] | nul
 
 function errorMessage(error: unknown) {
   const failure = error as { response?: { data?: { message?: string } }; message?: string }
-  return failure?.response?.data?.message || failure?.message || '暂时无法获取企微审批单，请重试或切换到手工录入'
+  return failure?.response?.data?.message || failure?.message || '暂时无法获取企微审批单，请重试'
 }
 
 export type CollectionFilter = 'pending' | 'collected' | 'all'
@@ -43,6 +43,29 @@ interface ApprovalReader {
 }
 
 const UNBOUND_HINT = '当前账号未绑定企业微信 userid，已显示全部审批单'
+/** 没有录入权限的人只能看自己的审批单：没绑定企微账号时后端返回空页，不会退回全部。 */
+const RESTRICTED_UNBOUND_HINT = '当前账号未绑定企业微信账号，请联系管理员绑定后查看自己的审批单'
+
+/**
+ * 企微收录某一行的研发负责人：这一行单独指定的 > 这张单预览按表单「开发负责人」换算的建议 > 表单的默认值。
+ */
+export function resolveWecomChoiceOwner(
+  choice: Pick<ApprovalChoice, 'developmentOwnerUserName' | 'detail'>, defaultOwnerUserName: string,
+): string {
+  return choice.developmentOwnerUserName?.trim() || choice.detail?.suggestedOwnerUserName?.trim()
+    || defaultOwnerUserName?.trim() || ''
+}
+
+/**
+ * 企微页签「默认研发负责人」的取值：用户手动改过之后就不再被建议值覆盖；否则取刚预览的审批单给的建议，
+ * 没有建议（表单没填、对不上账号、重名）时保持当前登录人。
+ */
+export function resolveWecomDefaultOwner(
+  current: { value: string; edited: boolean }, suggestedOwnerUserName: string | null | undefined, currentUserUserName: string,
+): string {
+  if (current.edited) return current.value
+  return suggestedOwnerUserName?.trim() || currentUserUserName || ''
+}
 
 export function useWecomApprovals(reader: ApprovalReader) {
   const items = shallowRef<WecomApprovalSummary[]>([])
@@ -59,6 +82,8 @@ export function useWecomApprovals(reader: ApprovalReader) {
   const approvers = shallowRef<WecomApprover[]>([])
   const me = shallowRef<WecomApprover | null>(null)
   const approverHint = ref('')
+  // REQ-d4ba7da5：调用人没有需求录入权限时后端返回 restricted=true，只能看自己是审批人的单，不能收录。
+  const restricted = ref(false)
   const syncState = shallowRef<WecomApprovalSyncState | null>(null)
   const syncing = ref(false)
   const syncError = ref('')
@@ -91,11 +116,12 @@ export function useWecomApprovals(reader: ApprovalReader) {
     query = undefined
   }
 
-  /** who 省略时沿用当前选中的审批人，默认「我」。后端解析不到「我」时按全部返回，这里把下拉改成「全部」并提示。 */
+  /** who 省略时沿用当前选中的审批人，默认「我」。后端解析不到「我」时按全部返回，这里把下拉改成「全部」并提示；只读模式始终按「我」。 */
   async function search(templateType: WecomTemplateType | '', dates: Date[] | null, filter: CollectionFilter = 'pending',
                         who: WecomApproverFilter = approver.value) {
     reset()
     lastSearch = { templateType, dates, filter }
+    if (restricted.value) who = '@me'
     approver.value = who
     approverHint.value = ''
     try {
@@ -113,13 +139,14 @@ export function useWecomApprovals(reader: ApprovalReader) {
   /** 切换审批人后按上一次的模板、时间和收录状态重新查询。 */
   function searchByApprover(who: WecomApproverFilter) {
     if (!lastSearch) {
-      approver.value = who
+      if (!restricted.value) approver.value = who
       return Promise.resolve()
     }
     return search(lastSearch.templateType, lastSearch.dates, lastSearch.filter, who)
   }
 
   function remember(page: WecomApprovalPage) {
+    if (page.restricted !== undefined) restricted.value = page.restricted === true
     if (page.approvers) approvers.value = page.approvers
     if (page.me !== undefined) me.value = page.me
     if (page.sync) syncState.value = page.sync
@@ -163,8 +190,14 @@ export function useWecomApprovals(reader: ApprovalReader) {
         if (current !== listVersion) return
         remember(page)
         if (query.mineOnly && page.me === null) {
-          approver.value = ''
-          approverHint.value = UNBOUND_HINT
+          if (restricted.value) {
+            // 只读模式：后端已按空页返回，下拉仍锁在「我」，只换成未绑定的提示。
+            approver.value = '@me'
+            approverHint.value = RESTRICTED_UNBOUND_HINT
+          } else {
+            approver.value = ''
+            approverHint.value = UNBOUND_HINT
+          }
         }
         const rows = new Map(items.value.map(row => [row.approvalCode, row]))
         for (const item of page.items) {
@@ -249,7 +282,8 @@ export function useWecomApprovals(reader: ApprovalReader) {
 
   function toggle(row: WecomApprovalSummary) {
     const code = row.approvalCode
-    if (choices.delete(code) || row.alreadyImported || collectedCodes.has(code) || ![1, 2].includes(row.status)) return
+    // 只读模式只能看，不能勾选收录。
+    if (restricted.value || choices.delete(code) || row.alreadyImported || collectedCodes.has(code) || ![1, 2].includes(row.status)) return
     const shown = preview.value?.summary.approvalCode === code ? preview.value : null
     if (shown && approvalBlockReason(shown)) return
     choices.set(code, {
@@ -271,7 +305,7 @@ export function useWecomApprovals(reader: ApprovalReader) {
       try {
         return buildWecomImport(choice.detail, {
           ...form, projectGroup: choice.projectGroup || form.projectGroup,
-          developmentOwnerUserName: choice.developmentOwnerUserName || form.developmentOwnerUserName,
+          developmentOwnerUserName: resolveWecomChoiceOwner(choice, form.developmentOwnerUserName),
         })
       } catch (error) {
         throw new Error(`${code} · ${errorMessage(error)}`)
@@ -309,7 +343,7 @@ export function useWecomApprovals(reader: ApprovalReader) {
 
   return {
     items, preview, nextCursor, listLoading, pendingCode, listError, previewError,
-    approver, approvers, me, approverHint, syncState, syncing, syncError,
+    approver, approvers, me, approverHint, restricted, syncState, syncing, syncError,
     reset, clearPreview, search, searchByApprover, syncNow, loadPage, select, choices, toggle, collect, progress,
   }
 }

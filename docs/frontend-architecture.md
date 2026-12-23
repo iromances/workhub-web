@@ -464,3 +464,16 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 `PatrolPreviewDialog.vue` 支持直接试算及按轮次回放。`PatrolRiskForm.vue` 同时用于补证。`PatrolActionDialog.vue` 只提交当前动作的允许字段，成功后刷新。发生请求冲突时提示重新核对版本。`src/types/patrol-assessment.ts` 对应后端 `/api/ops/patrol-assessments`。处置操作受服务端登录主体、角色、范围、原环境复查和版本校验约束。
 
 迁移期保留 v2 和旧工单入口。新建 P3 工单按返回的可用环境限制。关停自动动作期间保留已接管记录和历史级别，禁止把 P3 改写为 P2。
+
+## 2026-12-24 需求单新建与工作流（REQ-d4ba7da5）
+
+需求管理下新增「我的需求单」（`/demands/my-requests`，`intake:request:view`）和「待我审批」（`/demands/pending-approvals`，`intake:approval:view`），系统管理下新增「需求审批流配置」（`/system/intake-flow`，`intake:flow:manage`）。菜单由后端下发。类型与接口在 `src/types/intake-request.ts`、`src/types/intake-flow.ts`、`src/api/intake-request.ts`、`src/api/intake-flow.ts`。
+
+- 需求清单的录入弹窗（`IntakeListView.vue`）去掉「手工录入」，改为「新建需求单」「企微审批」两个页签，新建表单是 `IntakeRequestCreatePanel.vue`。没有需求录入权限的账号只看得到企微审批，且只列自己是审批人的单（服务端返回 `restricted`）。「我的需求单」页头也有「新建需求单」入口：只有提出人角色、进不了需求清单的账号从这里提单。
+- 两个列表页共用 `IntakeRequestTable.vue` 与 `IntakeRequestListState.ts`；详情、审批、重新提交是 `IntakeRequestDetailDialog.vue`、`IntakeRequestDecisionDialog.vue`、`IntakeRequestResubmitDialog.vue`。列表行的按钮只是入口，点开后以详情返回的 `allowedActions` 为准，详情里的按钮严格按 `allowedActions`。
+- 需求单相关时间用 `intakeRequests.ts` 的 `formatRequestTime`，按需求域的本地时间原样显示。数字员工域的 `localTime` 把值当成 UTC 再换算，会多出 8 小时，这里不能用。
+- 需求清单的阶段按钮按接口返回的 `stageActions`（`intakeStageActions.ts`）亮或灰，悬停写明当前由谁处理；回退、暂停、关闭按各自的处理人（`actionHandlers`）提示。后端不带 `stageActions` 时退回原行为。
+- 站内信带 `targetPath` 时整条可点（`AppLayout.vue`），跳转并标已读。带 `?requestId=` 进入「我的需求单」「待我审批」会直接打开详情，关闭后清掉参数。
+- 测试：`tests/intake-request.test.mjs` 19 项、`tests/intake-request-time.test.mjs` 3 项、`tests/intake-request-form.test.mjs` 9 项、`tests/intake-flow.test.mjs` 14 项、`tests/intake-stage-actions.test.mjs` 6 项。全量 `node --test tests/*.test.mjs` 300 项通过，`vue-tsc --noEmit -p tsconfig.app.json`、`tsc --noEmit -p tsconfig.node.json` 与 `vite build` 通过。
+- 页面实测（2026-12-24，开发库，cairui 账号）：菜单、我的需求单的列表、详情、新建、撤回，待我审批与我已处理的，审批弹窗（驳回意见必填），站内信跳转，需求清单的录入弹窗与置灰的阶段按钮都走通了。没有在页面上验证：审批流配置页（要管理员）、只有提出人角色的账号、研发负责人视角的阶段按钮。
+- 先发布后端（迁移建菜单与权限、新接口），再发布前端。前端先发而后端未发时，新路由要的权限点还不存在，所有账号进这两个菜单都会落到无权限页，录入弹窗里的「新建需求单」页签提交会失败。

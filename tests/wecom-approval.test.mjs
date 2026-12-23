@@ -573,3 +573,64 @@ test('关闭再打开后，旧批次的迟到错误不影响新批次中的同�
   assert.equal(picker.choices.get('1').detail.fingerprint, 'version-one')
   assert.equal(picker.progress.value, '')
 })
+
+// REQ-d4ba7da5 T-09：企微收录的研发负责人默认取审批单表单的开发负责人。
+test('批量收录时没单独指定负责人的行优先用这张单预览的建议，没有建议沿用表单默认值', async () => {
+  const picker = useWecomApprovals({
+    search: async () => ({ items: ['1', '2', '3'].map(code => row(code)), nextCursor: null }),
+    preview: async code => ({
+      ...approval(code),
+      suggestedOwnerUserName: code === '1' ? 'wangwenlong' : code === '2' ? null : undefined,
+    }),
+  })
+  await picker.search('', null)
+  for (const item of picker.items.value) await picker.toggle(item)
+  picker.choices.get('3').developmentOwnerUserName = 'chris'
+  const saved = []
+  assert.deepEqual(await picker.collect(assigned, async request => {
+    saved.push([request.approvalCode, request.developmentOwnerUserName])
+  }, active), { success: 3, total: 3 })
+  assert.deepEqual(saved, [['1', 'wangwenlong'], ['2', 'developer'], ['3', 'chris']])
+})
+
+test('只读模式（restricted）且未绑定企微：列表为空、提示绑定、审批人仍锁在「我」，不能勾选与收录', async () => {
+  const requests = []
+  const picker = useWecomApprovals({
+    async search(query) {
+      requests.push(query)
+      return { items: [], nextCursor: null, approvers: [], me: null, restricted: true }
+    },
+    preview: async code => approval(code),
+  })
+  await picker.search('', null)
+  assert.equal(picker.restricted.value, true)
+  assert.equal(picker.approver.value, '@me', '只读模式下拉不回退成全部')
+  assert.equal(picker.approverHint.value, '当前账号未绑定企业微信账号，请联系管理员绑定后查看自己的审批单')
+  assert.deepEqual(picker.items.value, [])
+  await picker.searchByApprover('')
+  assert.equal(picker.approver.value, '@me')
+  assert.equal(requests[1].mineOnly, true, '仍按「我」查询')
+  assert.equal(requests[1].approverUserid, undefined)
+  await picker.select('1')
+  assert.ok(picker.preview.value, '只读模式仍可预览')
+  await picker.toggle(picker.preview.value.summary)
+  assert.equal(picker.choices.size, 0, '只读模式不能勾选')
+  await assert.rejects(picker.collect(assigned, async () => {}, active), /勾选/)
+})
+
+test('有录入权限（restricted=false）时行为不变：未绑定仍回退为全部，勾选与收录照常', async () => {
+  const unbound = useWecomApprovals({
+    async search() {
+      return { items: [row('001')], nextCursor: null, approvers: [], me: null, restricted: false }
+    },
+    preview: async code => approval(code),
+  })
+  await unbound.search('', null)
+  assert.equal(unbound.restricted.value, false)
+  assert.equal(unbound.approver.value, '')
+  assert.match(unbound.approverHint.value, /已显示全部审批单/)
+  const picker = await checked('1', '2')
+  const saved = []
+  assert.deepEqual(await picker.collect(assigned, async request => saved.push(request.approvalCode), active), { success: 2, total: 2 })
+  assert.deepEqual(saved, ['1', '2'])
+})

@@ -1,18 +1,27 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { previewWecomApproval, searchWecomApprovals, syncWecomApprovals } from '@/api/intake'
-import type { WecomApprovalSummary, WecomTemplateType } from '@/types/wecom-approval'
-import { approvalAttachmentRows, approvalBlockReason, useWecomApprovals, type CollectionFilter } from './wecomApproval'
+import type { WecomApprovalPreview, WecomApprovalSummary, WecomTemplateType } from '@/types/wecom-approval'
+import {
+  approvalAttachmentRows, approvalBlockReason, resolveWecomChoiceOwner, useWecomApprovals,
+  type ApprovalChoice, type CollectionFilter,
+} from './wecomApproval'
 
 interface Option { value: string; label: string }
 const props = defineProps<{
   disabled: boolean
+  /** 只读：没有需求录入权限的人只能看自己是审批人的单，不能勾选收录、同步，也不能切换审批人。 */
+  readonly?: boolean
   owners: Option[]
   groups: Option[]
   defaultOwner: string
   defaultGroup: string
+}>()
+const emit = defineEmits<{
+  /** 预览区换了一张单（或被清空）时通知页面：页面据此按表单建议调整「默认研发负责人」。 */
+  (event: 'previewed', preview: WecomApprovalPreview | null): void
 }>()
 const filter = ref<CollectionFilter>('pending')
 const filters = [
@@ -24,17 +33,18 @@ const templateType = ref<WecomTemplateType | ''>('')
 const dates = ref<Date[] | null>(null)
 const {
   items, preview, nextCursor, listLoading, pendingCode, listError, previewError,
-  approver, approvers, me, approverHint, syncState, syncing, syncError,
+  approver, approvers, me, approverHint, restricted, syncState, syncing, syncError,
   reset, search, searchByApprover, syncNow, loadPage, select, choices, toggle, collect, progress,
 } = useWecomApprovals({ search: searchWecomApprovals, preview: previewWecomApproval, sync: syncWecomApprovals })
 const previewBlock = computed(() => approvalBlockReason(preview.value))
 const previewAttachments = computed(() => approvalAttachmentRows(preview.value))
 const selected = computed(() => Array.from(choices.values()))
 const count = computed(() => selected.value.length)
+// 只读模式既看页面的权限（打开就是只读），也看后端返回的 restricted（旧后端不返回时只看权限）。
+const readonlyMode = computed(() => props.readonly === true || restricted.value)
 const individual = computed(() => count.value > 1 || selected.value.some(row => row.projectGroup || row.developmentOwnerUserName))
 const blocked = computed(() => !count.value || listLoading.value || !!pendingCode.value ||
   selected.value.some(row => row.loading || !row.detail))
-const ownerHint = computed(() => props.owners.find(it => it.value === props.defaultOwner)?.label)
 const groupHint = computed(() => props.groups.find(it => it.value === props.defaultGroup)?.label)
 const selectedCode = computed(() => pendingCode.value || preview.value?.summary.approvalCode)
 const dateFormat = new Intl.DateTimeFormat('zh-CN', {
@@ -43,13 +53,15 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', {
 const timeFormat = new Intl.DateTimeFormat('zh-CN', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
 })
-// 后端没返回同步状态（旧版本）时不显示审批人筛选和同步入口。
+// 后端没返回同步状态（旧版本）时不显示审批人筛选和同步入口；只读模式下审批人下拉始终显示并锁定为「我」。
 const supportsSync = computed(() => syncState.value !== null)
-const approverOptions = computed(() => [
-  ...(me.value ? [{ value: '@me', label: `我（${me.value.name}）` }] : []),
-  { value: '', label: '全部' },
-  ...approvers.value.filter(item => item.userid !== me.value?.userid).map(item => ({ value: item.userid, label: item.name })),
-])
+const approverOptions = computed(() => readonlyMode.value
+  ? [me.value ? { value: '@me', label: `我（${me.value.name}）` } : { value: '@me', label: '我' }]
+  : [
+    ...(me.value ? [{ value: '@me', label: `我（${me.value.name}）` }] : []),
+    { value: '', label: '全部' },
+    ...approvers.value.filter(item => item.userid !== me.value?.userid).map(item => ({ value: item.userid, label: item.name })),
+  ])
 const syncText = computed(() => {
   const state = syncState.value
   if (!state) return ''
@@ -62,13 +74,21 @@ const syncText = computed(() => {
   return text
 })
 
+watch(preview, value => emit('previewed', value))
+
+/** 这一行收录时实际会用的研发负责人：单独指定的 > 这张单预览的建议 > 表单默认值；用作逐单下拉的占位。 */
+function choiceOwnerLabel(row: ApprovalChoice) {
+  const userName = resolveWecomChoiceOwner(row, props.defaultOwner)
+  return props.owners.find(item => item.value === userName)?.label ?? userName
+}
+
 function changeApprover(value: string) {
-  if (props.disabled) return
+  if (props.disabled || readonlyMode.value) return
   void searchByApprover(value)
 }
 
 async function sync() {
-  if (props.disabled) return
+  if (props.disabled || readonlyMode.value) return
   const result = await syncNow()
   if (!result) return
   if (result.skipped) {
@@ -99,7 +119,7 @@ function pick(approvalCode: string, reload = false) {
 }
 
 function check(row: WecomApprovalSummary) {
-  if (props.disabled) return
+  if (props.disabled || readonlyMode.value) return
   void toggle(row)
 }
 
@@ -138,9 +158,15 @@ defineExpose({ blocked, count, individual, progress, collect })
           @change="refresh"
         />
       </div>
-      <div v-if="supportsSync" class="field approver">
+      <div v-if="supportsSync || readonlyMode" class="field approver">
         <span class="field-label">审批人</span>
-        <el-select v-model="approver" aria-label="审批人" placeholder="全部审批人" :disabled="disabled" @change="changeApprover">
+        <el-select
+          v-model="approver"
+          aria-label="审批人"
+          :placeholder="readonlyMode ? '我' : '全部审批人'"
+          :disabled="disabled || readonlyMode"
+          @change="changeApprover"
+        >
           <el-option v-for="opt in approverOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
       </div>
@@ -148,19 +174,26 @@ defineExpose({ blocked, count, individual, progress, collect })
         <span v-if="supportsSync" class="metadata sync-state" :title="syncState?.lastMessage || ''">{{ syncText }}</span>
         <div class="sync">
           <el-button :icon="Refresh" :loading="listLoading" :disabled="disabled" @click="refresh">刷新</el-button>
-          <el-button v-if="supportsSync" type="primary" plain :loading="syncing" :disabled="disabled" @click="sync">立即同步</el-button>
+          <el-button v-if="supportsSync && !readonlyMode" type="primary" plain :loading="syncing" :disabled="disabled" @click="sync">立即同步</el-button>
         </div>
       </div>
     </div>
 
-    <el-alert v-if="approverHint" type="info" :title="approverHint" :closable="false" show-icon />
+    <el-alert
+      v-if="approverHint"
+      :type="readonlyMode && me === null ? 'warning' : 'info'"
+      :title="approverHint"
+      :closable="false"
+      show-icon
+    />
     <el-alert v-if="syncError" type="warning" :title="syncError" :closable="false" show-icon />
     <el-alert v-if="listError" type="warning" :title="listError" :closable="false" show-icon />
     <div class="workspace">
       <div class="results" :aria-busy="listLoading" aria-label="可见审批单">
         <div v-for="item in items" :key="item.approvalCode" class="result-item"
-             :class="{ checked: choices.has(item.approvalCode), active: selectedCode === item.approvalCode }">
+             :class="{ checked: choices.has(item.approvalCode), active: selectedCode === item.approvalCode, 'result-item--readonly': readonlyMode }">
           <el-checkbox
+            v-if="!readonlyMode"
             :model-value="choices.has(item.approvalCode)"
             :aria-label="`选择审批单 ${item.approvalCode}`"
             :disabled="disabled || item.alreadyImported || ![1, 2].includes(item.status)"
@@ -178,7 +211,7 @@ defineExpose({ blocked, count, individual, progress, collect })
             <span class="metadata">{{ item.applicant || '提出人待核实' }} · {{ dateFormat.format(item.applyTime * 1000) }}</span>
           </button>
         </div>
-        <p v-if="!items.length && !listLoading && !nextCursor && !listError" class="hint">暂无审批单</p>
+        <p v-if="!items.length && !listLoading && !nextCursor && !listError && !(readonlyMode && me === null)" class="hint">暂无审批单</p>
         <p v-if="listLoading" class="hint" role="status">正在获取审批单…</p>
         <el-button v-else-if="nextCursor" class="more" link type="primary" :disabled="disabled" @click="loadPage">
           加载更多
@@ -192,7 +225,7 @@ defineExpose({ blocked, count, individual, progress, collect })
             <strong>{{ preview.summary.templateName }} · {{ statusName(preview.summary.status) }}</strong>
             <div>
               <el-button link type="primary" :disabled="disabled" @click="pick(preview.summary.approvalCode, true)">重新预览</el-button>
-              <el-button v-if="!previewBlock" plain size="small" type="primary" :disabled="disabled"
+              <el-button v-if="!previewBlock && !readonlyMode" plain size="small" type="primary" :disabled="disabled"
                          @click="check(preview.summary)">
                 {{ choices.has(preview.summary.approvalCode) ? '取消勾选' : '勾选此单' }}
               </el-button>
@@ -242,7 +275,7 @@ defineExpose({ blocked, count, individual, progress, collect })
             <template v-if="individual">
               <el-select v-model="row.developmentOwnerUserName" filterable clearable size="small"
                          :aria-label="`${row.summary.approvalCode} 研发负责人`" :disabled="disabled"
-                         :placeholder="ownerHint ? '默认 · ' + ownerHint : '选择研发负责人'">
+                         :placeholder="choiceOwnerLabel(row) ? '默认 · ' + choiceOwnerLabel(row) : '选择研发负责人'">
                 <el-option v-for="item in owners" :key="item.value" :label="item.label" :value="item.value" />
               </el-select>
               <el-select v-model="row.projectGroup" filterable clearable size="small"
@@ -301,6 +334,7 @@ defineExpose({ blocked, count, individual, progress, collect })
 .results { background: var(--el-fill-color-lighter); border-right: 1px solid var(--el-border-color); }
 .result-item { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--el-border-color-lighter); }
 .result-item .el-checkbox { margin: 0; padding-left: 12px; }
+.result-item--readonly .approval-row { padding-left: 12px; }
 .result-item:hover, .result-item.checked, .result-item.active { background: var(--el-color-primary-light-9); }
 .result-item.active { box-shadow: inset 3px 0 var(--el-color-primary); }
 .approval-row {
