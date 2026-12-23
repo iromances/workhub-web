@@ -1,4 +1,5 @@
 import type { IntakeProcessInfo } from './intakeProcessInfo'
+import type { WecomAttachmentNotice } from './wecom-approval'
 
 export interface ProjectSummary {
   id: number
@@ -542,6 +543,7 @@ export interface IntakeDetail {
   enrichmentUpdatedAt: string | null
   aiDraft: IntakeAIDraft | null
   attachments: IntakeAttachment[]
+  attachmentNotices?: WecomAttachmentNotice[]
   todos: IntakeTodo[]
   convertedWorkItemId: number | null
   createdAt: string

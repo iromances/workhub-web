@@ -82,6 +82,7 @@ import {
 
 import IntakeProcessInfoDialog from './IntakeProcessInfoDialog.vue'
 import WecomApprovalPicker from './WecomApprovalPicker.vue'
+import { intakeAttachmentRows } from './wecomApproval'
 
 const processInfoDialog = ref<InstanceType<typeof IntakeProcessInfoDialog> | null>(null)
 
@@ -126,6 +127,7 @@ const submitCreateLabel = computed(() => {
   return picker?.progress || (picker?.count ? `收录（${picker.count}）` : '收录')
 })
 const selectedDetail = ref<IntakeDetail | null>(null)
+const materialRows = computed(() => intakeAttachmentRows(selectedDetail.value))
 const screenshotFiles = ref<File[]>([])
 const attachmentFiles = ref<File[]>([])
 const attachmentUpdating = ref(false)
@@ -1508,15 +1510,22 @@ async function submitCreate() {
       const actor = authStore.userName
       const active = () => canCreateRecord.value && authStore.userName === actor &&
         createDialogVisible.value && fromWecom.value && wecomPicker.value === picker
+      let skipped = 0
       const { success, total } = await picker.collect(
-        { ...createForm, projectGroup: createProjectGroup.value }, importWecomApproval, active,
+        { ...createForm, projectGroup: createProjectGroup.value },
+        async request => {
+          const detail = await importWecomApproval(request)
+          skipped += detail.attachmentNotices?.length ?? 0
+        },
+        active,
       )
       if (!active()) return
+      const notice = skipped ? `。${skipped} 个附件过大未下载，请到企微审批原单查看` : ''
       if (success === total) {
         createDialogVisible.value = false
-        ElMessage.success(`已收录 ${success} 张审批单，AI 将在后台整理`)
+        ElMessage.success(`已收录 ${success} 张审批单，AI 将在后台整理${notice}`)
       } else {
-        ElMessage.warning(`已收录 ${success}/${total} 张，剩余单据已保留，请核对后重试`)
+        ElMessage.warning(`已收录 ${success}/${total} 张，剩余单据已保留，请核对后重试${notice}`)
       }
       if (success) await loadIntakeRecords()
       return
@@ -5856,33 +5865,39 @@ onMounted(loadBaseData)
                   新增附件
                 </el-button>
               </div>
-              <template v-if="selectedDetail.attachments.length">
-                <el-table :data="selectedDetail.attachments" size="small" border>
+              <template v-if="materialRows.length">
+                <el-table :data="materialRows" size="small" border>
                   <el-table-column prop="category" label="类型" width="100" />
                   <el-table-column prop="fileName" label="文件名" min-width="280" />
-                  <el-table-column prop="contentType" label="内容类型" min-width="160" />
-                  <el-table-column label="操作" width="210">
+                  <el-table-column :label="selectedDetail.attachmentNotices?.length ? '内容类型 / 说明' : '内容类型'" min-width="160">
                     <template #default="{ row }">
-                      <el-button v-if="row.previewable" link type="primary" @click="previewAttachment(row)">预览</el-button>
-                      <el-button link type="primary" @click="handleDownload(row)">下载</el-button>
-                      <el-button
-                        v-if="canManageAttachment && row.category !== '数据文件'"
-                        link
-                        type="primary"
-                        :loading="replacingAttachmentId === row.id"
-                        @click="openReplaceAttachmentPicker(row)"
-                      >
-                        替换
-                      </el-button>
-                      <el-button
-                        v-if="canManageAttachment && row.category !== '数据文件'"
-                        link
-                        type="danger"
-                        :loading="deletingAttachmentId === row.id"
-                        @click="deleteAttachmentFromDetail(row)"
-                      >
-                        删除
-                      </el-button>
+                      {{ row.note || row.contentType }}
+                    </template>
+                  </el-table-column>
+                  <el-table-column v-if="selectedDetail.attachments.length" label="操作" width="210">
+                    <template #default="{ row }">
+                      <template v-if="row.id != null">
+                        <el-button v-if="row.previewable" link type="primary" @click="previewAttachment(row)">预览</el-button>
+                        <el-button link type="primary" @click="handleDownload(row)">下载</el-button>
+                        <el-button
+                          v-if="canManageAttachment && row.category !== '数据文件'"
+                          link
+                          type="primary"
+                          :loading="replacingAttachmentId === row.id"
+                          @click="openReplaceAttachmentPicker(row)"
+                        >
+                          替换
+                        </el-button>
+                        <el-button
+                          v-if="canManageAttachment && row.category !== '数据文件'"
+                          link
+                          type="danger"
+                          :loading="deletingAttachmentId === row.id"
+                          @click="deleteAttachmentFromDetail(row)"
+                        >
+                          删除
+                        </el-button>
+                      </template>
                     </template>
                   </el-table-column>
                 </el-table>

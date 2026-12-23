@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  approvalAttachmentRows,
   approvalBlockReason,
   buildWecomImport,
+  intakeAttachmentRows,
   useWecomApprovals,
 } from '../src/views/intake/wecomApproval.ts'
 
@@ -23,6 +25,8 @@ const assigned = {
 }
 
 const active = () => true
+const note = '文件过大，未下载，请到企微审批原单查看（企微错误码 830002）'
+const notice = (position, fileName) => ({ position, fileName, note })
 const row = (code, overrides) => approval(code, overrides).summary
 const pageOfTen = (start = 1, nextCursor = 'next') => ({
   items: Array.from({ length: 10 }, (_, i) => row(String(i + start))), nextCursor,
@@ -33,6 +37,49 @@ async function checked(...codes) {
   for (const code of codes) await picker.toggle(row(code))
   return picker
 }
+
+test('企微预览按原单位置标明未下载原因，同名附件不互相覆盖，旧响应仍能展示', () => {
+  const detail = {
+    ...approval('1'),
+    attachments: ['同名.zip', '同名.zip', '附件3'],
+    attachmentNotices: [notice(3, '实测文件.zip'), notice(2, '同名.zip')],
+  }
+  assert.deepEqual(approvalAttachmentRows(detail), [
+    { fileName: '同名.zip', note: undefined },
+    { fileName: '同名.zip', note },
+    { fileName: '实测文件.zip', note },
+  ])
+  assert.deepEqual(approvalAttachmentRows(approval('1')), [{ fileName: '模拟附件.xlsx', note: undefined }])
+  assert.deepEqual(approvalAttachmentRows(null), [])
+})
+
+test('详情只在展示列表插入说明，不向真实附件添加伪 ID、下载地址或操作', () => {
+  const file = { id: 22, category: '附件', fileName: '同名.zip', downloadUrl: '/api/attachments/22/download' }
+  const delivery = { id: 23, category: '数据文件', fileName: '交付.xlsx' }
+  const attachments = [file, delivery]
+  const attachmentNotices = [notice(3, '材料.zip'), notice(2, '同名.zip')]
+  const rows = intakeAttachmentRows({ attachments, attachmentNotices })
+  assert.deepEqual(rows, [
+    file, { ...notice(2, '同名.zip'), category: '企微附件' },
+    { ...notice(3, '材料.zip'), category: '企微附件' }, delivery,
+  ])
+  assert.deepEqual(attachments, [file, delivery])
+  assert.deepEqual(attachmentNotices.map(item => item.position), [3, 2])
+  assert.equal(intakeAttachmentRows({ attachments }), attachments)
+  assert.equal(intakeAttachmentRows({ attachments: [], attachmentNotices })[0].fileName, '同名.zip')
+  assert.deepEqual(intakeAttachmentRows(null), [])
+})
+
+test('仅有超大附件也可收录，提交参数不含文件名、说明或伪造的附件字段', async () => {
+  const fileName = '<img src=x onerror=alert(1)>.zip'
+  const preview = { ...approval('1'), attachments: [fileName], attachmentNotices: [notice(1, fileName)] }
+  const picker = useWecomApprovals({ preview: async () => preview })
+  await picker.toggle(row('1'))
+  const requests = []
+  assert.deepEqual(await picker.collect(assigned, async request => requests.push(request), active), { success: 1, total: 1 })
+  assert.deepEqual(requests, [buildWecomImport(approval('1'), assigned)])
+  assert.equal(picker.choices.size, 0)
+})
 
 test('自动查询近七天，翻页保持时间范围和模板，去重并停止重复游标', async () => {
   const requests = []
