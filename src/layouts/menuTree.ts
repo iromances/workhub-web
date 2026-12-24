@@ -6,7 +6,7 @@ const MCP_MENU_ITEM: MenuItem = { key: 'system-mcp-resources', label: 'MCP', pat
 
 /**
  * 后端菜单树 → 侧边栏项。前端没有对应路由的菜单不显示，目录按处理后的子项决定去留；
- * 只有 MCP 个人令牌自助资格的账号，菜单树里没有 MCP 项，按 canEnter 补一个入口。
+ * 只有 MCP 令牌自助资格的账号，菜单树里没有 MCP 项，按 canEnter 补一个入口。
  * menus 缺失或不是数组时返回空数组。
  */
 export function buildSidebarMenus(

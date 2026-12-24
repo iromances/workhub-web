@@ -168,13 +168,6 @@ export interface McpCatalog {
 }
 
 /** AI 客户端接入信息；token 仅对持 MCP 资源管理权限的操作人返回明文。 */
-export interface McpAccess {
-  path: string
-  publicBaseUrl: string | null
-  tokenConfigured: boolean
-  token: string | null
-}
-
 export interface McpAuditEntry {
   fields: Record<string, unknown>
 }
@@ -395,27 +388,6 @@ export interface McpApprovalItem {
   createdAt: string
   canApprove: boolean
   approvalUrl: string
-}
-
-export interface McpPluginBundle {
-  baseUrl: string
-  mcpEndpoint: string
-  protectedResourceMetadataUrl: string
-  authorizationServerMetadataUrl: string
-  externalMcpEnabled: boolean
-  externalWriteEnabled: boolean
-  patEnabled: boolean
-  forceMaskExternal: boolean
-  identityProvider: string
-  approvalChannel: string
-  httpsEndpoint: boolean
-  networkNotice: string
-  cursorDeeplink: string
-  vscodeDeeplink: string
-  claudeCodeCommand: string
-  codexCommand: string
-  marketplaceFiles: Record<string, string>
-  capabilityGroups: McpCapabilityGroupSummary[]
 }
 
 export interface McpOAuthAuthorizeContext {

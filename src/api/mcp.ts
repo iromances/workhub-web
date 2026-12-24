@@ -1,6 +1,5 @@
 import type { ApiResponse, PageResponse } from '@/types/http'
 import type {
-  McpAccess,
   McpApprovalItem,
   McpAuditEntry,
   McpBastion,
@@ -19,7 +18,6 @@ import type {
   McpPersonalToken,
   McpPersonalTokenContext,
   McpPersonalTokenCreateResponse,
-  McpPluginBundle,
   McpResource,
   McpResourceSaveRequest,
   McpResourceType,
@@ -111,11 +109,6 @@ export async function fetchMcpCatalog(): Promise<McpCatalog> {
   return response.data.data
 }
 
-export async function fetchMcpAccess(): Promise<McpAccess> {
-  const response = await http.get<ApiResponse<McpAccess>>('/mcp/access')
-  return response.data.data
-}
-
 export async function fetchMcpAudits(params?: {
   pageNum?: number
   pageSize?: number
@@ -204,7 +197,7 @@ export async function revokeMcpOAuthSession(id: number): Promise<void> {
 }
 
 function unwrapPersonalTokenResponse<T>(result: ApiResponse<T>): T {
-  if (result.code !== 0) throw new Error(result.message || '个人访问令牌操作失败')
+  if (result.code !== 0) throw new Error(result.message || 'MCP 令牌操作失败')
   return result.data
 }
 
@@ -230,11 +223,6 @@ export async function createMyMcpPersonalToken(request: {
 export async function revokeMyMcpPersonalToken(id: number): Promise<void> {
   const response = await http.post<ApiResponse<void>>(`/mcp/personal-tokens/${id}/revoke`)
   unwrapPersonalTokenResponse(response.data)
-}
-
-export async function fetchMcpPluginBundle(): Promise<McpPluginBundle> {
-  const response = await http.get<ApiResponse<McpPluginBundle>>('/mcp/access/plugin-bundle')
-  return response.data.data
 }
 
 export async function fetchMcpApprovals(status?: string): Promise<McpApprovalItem[]> {
