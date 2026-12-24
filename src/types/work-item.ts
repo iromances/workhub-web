@@ -112,6 +112,35 @@ export interface IntakeRelatedWorkItem {
   relationType: string
 }
 
+/**
+ * 需求的阶段处理人与当前登录人可做的动作（REQ-d4ba7da5）。
+ * `allowedActions` 取值是 `nextAction` 的动作码、`ROLLBACK_STAGE`、`PAUSE`、`RESUME`、`CLOSE_REQUIREMENT`；
+ * `handlerRole` 取值 `APPLICANT`、`DEV_OWNER`、`TEST_OWNER`、`ANY`。不带当前登录人的接口（搜索、看板）里整个字段为空。
+ */
+/** 某个阶段动作由谁处理；角色为 ANY 时不限人，账号为空。 */
+export interface IntakeStageActionHandler {
+  role: string
+  roleName: string | null
+  userNames: string[] | null
+  displayNames: string[] | null
+}
+
+export interface IntakeStageActions {
+  allowedActions: string[]
+  nextAction: string | null
+  handlerRole: string | null
+  handlerRoleName: string | null
+  handlerUserNames: string[] | null
+  handlerDisplayNames: string[] | null
+  /** 当前登录人有阶段代操作权限。 */
+  override: boolean
+  /**
+   * 当前阶段适用的每个动作由谁处理（动作码 → 处理人）。回退、暂停、关闭的处理人可能与下一步不同，
+   * 给置灰按钮写提示时按动作取；旧后端不带这个字段时退回只看下一步的处理人。
+   */
+  actionHandlers?: Record<string, IntakeStageActionHandler> | null
+}
+
 export interface IntakeSummary {
   id: number
   sourceType: string
@@ -156,6 +185,12 @@ export interface IntakeSummary {
   status: string
   convertedWorkItemId: number | null
   activeTodoCount: number
+  /** 提出人账号；老需求为空。 */
+  applicantUserName?: string | null
+  /** 测试负责人账号；提测确认或收录时写入，没有为空。 */
+  testOwnerUserName?: string | null
+  /** 当前登录人可做的阶段动作与当前处理人；旧后端或不带当前登录人的接口里为空，页面退回按权限与阶段判断。 */
+  stageActions?: IntakeStageActions | null
 }
 
 export type DemandTypeFilter = 'ALL' | 'DEVELOPMENT' | 'OPERATIONS'
@@ -548,6 +583,12 @@ export interface IntakeDetail {
   convertedWorkItemId: number | null
   createdAt: string
   updatedAt: string
+  /** 提出人账号；老需求为空。 */
+  applicantUserName?: string | null
+  /** 测试负责人账号；提测确认或收录时写入，没有为空。 */
+  testOwnerUserName?: string | null
+  /** 当前登录人可做的阶段动作与当前处理人；旧后端里为空，页面退回按权限与阶段判断。 */
+  stageActions?: IntakeStageActions | null
 }
 
 export interface IntakeTodo {

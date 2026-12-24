@@ -45,6 +45,8 @@ export interface WecomApprovalPage {
   approvers?: WecomApprover[]
   me?: WecomApprover | null
   sync?: WecomApprovalSyncState
+  /** 调用人没有需求录入权限：服务端已强制只按「我」筛、不返回候选审批人，没绑定企微账号时 items 为空。旧后端不返回。 */
+  restricted?: boolean
 }
 
 export interface WecomApprovalSyncResult {
@@ -74,6 +76,10 @@ export interface WecomApprovalPreview {
   attachments: string[]
   attachmentNotices?: WecomAttachmentNotice[]
   fingerprint: string
+  /** 表单「开发负责人」换算出的 WorkHub 账号；没填、对不上账号或重名时为空。 */
+  suggestedOwnerUserName?: string | null
+  /** 表单「质量负责人」换算出的 WorkHub 账号；换不上时为空。 */
+  suggestedTesterUserName?: string | null
 }
 
 export interface WecomApprovalImport {

@@ -287,6 +287,32 @@ async function readNotification(item: NotificationItem) {
   }
 }
 
+/**
+ * 带跳转目标的站内信（REQ-d4ba7da5）：点条目跳到目标页并标已读，两件事互不影响，哪个失败都不挡另一个。
+ * 先把抽屉收起，免得挡住目标页里接着打开的需求单详情。没有目标的条目走到第一行就返回，行为和原来一样。
+ */
+async function openNotification(item: NotificationItem, event: MouseEvent | KeyboardEvent) {
+  const targetPath = item.targetPath?.trim()
+  if (!targetPath) {
+    return
+  }
+  const card = event.currentTarget
+  // 条目里「已读」「复制」两个按钮自己的点击不算点了条目
+  if (event.target instanceof Element && event.target.closest('button')) {
+    return
+  }
+  // 在这条里拖动选中文字，松开鼠标也会触发 click，这种不当作点击，保留手动选中、复制站内信内容的用法
+  const selection = window.getSelection()
+  if (selection?.toString() && selection.anchorNode && card instanceof Node && card.contains(selection.anchorNode)) {
+    return
+  }
+  notificationDrawerVisible.value = false
+  await Promise.all([
+    router.push(targetPath).catch((error) => console.error(error)),
+    readNotification(item).catch((error) => console.error(error)),
+  ])
+}
+
 async function readAllNotifications() {
   if (notifications.value.length === 0 || notificationReadAllSubmitting.value) {
     return
@@ -502,11 +528,16 @@ onMounted(() => {
       </div>
       <el-empty v-if="notifications.length === 0" description="暂无站内信" />
       <div v-else class="notification-list">
+        <!-- 带跳转目标的条目整条可点（条目获得焦点时回车也可以）；没有目标的条目和原来一样，只是展示 -->
         <article
           v-for="item in notifications"
           :key="item.id"
           class="notification-item"
-          :class="{ 'is-unread': !item.readFlag }"
+          :class="{ 'is-unread': !item.readFlag, 'is-link': !!item.targetPath }"
+          :role="item.targetPath ? 'link' : undefined"
+          :tabindex="item.targetPath ? 0 : undefined"
+          @click="openNotification(item, $event)"
+          @keydown.enter.self.prevent="openNotification(item, $event)"
         >
           <div class="notification-title-row">
             <span class="notification-title">{{ item.title }}</span>
@@ -840,6 +871,22 @@ onMounted(() => {
 .notification-item.is-unread {
   border-color: rgba(220, 38, 38, 0.32);
   background: #fff7ed;
+}
+
+/* 可点击的站内信：两套界面风格下都用一点浮起的阴影表示可以点，不改边框和底色 */
+.notification-item.is-link {
+  cursor: pointer;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.notification-item.is-link:hover {
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+  transform: translateY(-1px);
+}
+
+.notification-item.is-link:focus-visible {
+  outline: 2px solid rgba(15, 23, 42, 0.35);
+  outline-offset: 2px;
 }
 
 .notification-title-row {
