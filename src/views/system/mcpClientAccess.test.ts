@@ -1,5 +1,5 @@
 import type { McpAccess } from '../../types/mcp'
-import { ACCESS_CLIENTS, buildAccessEndpoint, buildClientSnippet, type AccessClientKey } from './mcpClientAccess'
+import { ACCESS_CLIENTS, buildAccessEndpoint, buildAuthorizationHeader, buildClientSnippet, type AccessClientKey } from './mcpClientAccess'
 
 let checks = 0
 function equal(actual: unknown, expected: unknown, message: string) {
@@ -30,5 +30,7 @@ equal(ACCESS_CLIENTS.filter((item) => item.verification !== 'verified').map((ite
   '未核对或只核对本机版本的客户端')
 equal(buildClientSnippet(client('claudeCode'), 'http://h/mcp', null),
   'claude mcp add --transport http workhub http://h/mcp --header "Authorization: Bearer <TOKEN>"', '没有 Token 明文时用占位符')
+equal(buildAuthorizationHeader(null), 'Authorization: Bearer <TOKEN>', '没有令牌时请求头用占位符')
+equal(buildAuthorizationHeader('secret'), 'Authorization: Bearer secret', '请求头带令牌')
 
 console.log(`mcpClientAccess checks passed: ${checks}`)
