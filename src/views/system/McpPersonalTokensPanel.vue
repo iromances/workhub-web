@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { McpPersonalToken, McpPersonalTokenContext, McpPersonalTokenCreateResponse } from '@/types/mcp'
 
 import { creationBlockedReason, preferredClientTier } from './mcpPersonalToken'
+import { copyTextToClipboard } from './userManagement'
 
 const props = defineProps<{ context: McpPersonalTokenContext }>()
 const emit = defineEmits<{ refresh: [] }>()
@@ -152,11 +153,11 @@ async function copy(element: HTMLElement | undefined, success: string) {
   if (!element?.textContent) return
   const current = generation
   try {
-    await navigator.clipboard.writeText(element.textContent)
+    await copyTextToClipboard(element.textContent)
     if (current === generation) ElMessage.success(success)
   } catch {
     if (current !== generation || !element.isConnected) return
-    // 内网 HTTP 页面可能无法访问剪贴板，直接选中原文供用户手动复制。
+    // Clipboard API 和 execCommand 都不可用（例如页面没有焦点），选中原文供用户手动复制。
     window.getSelection()?.selectAllChildren(element)
     ElMessage.info('浏览器限制自动复制，请按 Ctrl+C 或 ⌘C 复制选中内容')
   }
