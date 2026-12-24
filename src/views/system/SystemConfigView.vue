@@ -145,6 +145,13 @@ onMounted(() => {
       :closable="false"
       title="ELK 配置约定：configGroup 使用 elk.alert；先配置 baseUrl、authType 和认证信息，最后设置 enabled=true。日志索引模式在“系统预警 → 关注业务线”中维护；password、apiKey 的 valueType 必须选择 SECRET。"
     />
+    <el-alert
+      class="config-tip"
+      type="info"
+      show-icon
+      :closable="false"
+      title="华为云 LTS 配置约定：configGroup 使用 lts.alert；启用时需配置 region、projectId、ak、sk，最后设置 enabled=true。ak、sk 的 valueType 必须选择 SECRET；可选 endpoint（必须是 https 地址）、pageSize、lookbackMinutes 等。要读哪些日志流在“系统预警 → 关注业务线”里把日志来源选为华为云 LTS 后维护。"
+    />
 
     <el-form inline class="filter-form" @submit.prevent="loadConfigs">
       <el-form-item label="配置分组">

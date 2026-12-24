@@ -226,6 +226,16 @@ export interface SystemAlertSubsystemSaveRequest {
 
 export type SystemAlertWatchMode = 'ALL' | 'SELECTED'
 
+/** 预警范围读日志的地方：ELK 或华为云 LTS（REQ-ac608c0d）。 */
+export type SystemAlertLogSourceType = 'ELK' | 'LTS'
+
+/** LTS 来源的读取目标：一个日志流，用「日志组 ID / 日志流 ID」定位。 */
+export interface SystemAlertScopeStream {
+  id: number | null
+  logGroupId: string
+  logStreamId: string
+}
+
 export interface SystemAlertScopeService {
   id: number | null
   subsystemName: string
@@ -244,6 +254,9 @@ export interface SystemAlertScope {
   remark: string | null
   createdAt: string
   updatedAt: string
+  /** 不传时后端按 ELK 处理；旧版后端不返回这个字段。 */
+  sourceType?: SystemAlertLogSourceType
+  logStreams?: SystemAlertScopeStream[]
 }
 
 export interface SystemAlertScopeSaveRequest {
@@ -254,6 +267,8 @@ export interface SystemAlertScopeSaveRequest {
   indexPatterns: string[]
   enabled: boolean
   remark?: string
+  sourceType?: SystemAlertLogSourceType
+  logStreams?: Array<Omit<SystemAlertScopeStream, 'id'>>
 }
 
 export type SystemAlertEventCategory = 'SYSTEM_ERROR' | 'SLOW_SQL'

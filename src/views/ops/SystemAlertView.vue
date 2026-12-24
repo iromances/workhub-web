@@ -36,6 +36,15 @@ import type {
   SystemAlertScopeSaveRequest,
 } from '@/types/ops'
 import type { ProjectGroup } from '@/types/work-item'
+import {
+  MAX_LOG_STREAMS,
+  logSourceLabel,
+  logStreamsForRequest,
+  scopeReadTargets,
+  streamsFromScope,
+  validateReadTargets,
+} from './systemAlertScopeForm'
+import type { ScopeStreamDraft } from './systemAlertScopeForm'
 
 type CleanupTaskNotificationState = {
   taskName: string
@@ -130,7 +139,10 @@ const filters = reactive({
   pageSize: 20,
 })
 
-const form = reactive<SystemAlertScopeSaveRequest>({
+/** 表单里多带一份日志流草稿：日志来源为华为云 LTS 时用它，提交时再整理成接口要的形状（REQ-ac608c0d）。 */
+type ScopeForm = SystemAlertScopeSaveRequest & { logStreams: ScopeStreamDraft[] }
+
+const form = reactive<ScopeForm>({
   businessLineCode: '',
   environmentCode: 'prod',
   watchMode: 'ALL',
@@ -138,7 +150,12 @@ const form = reactive<SystemAlertScopeSaveRequest>({
   indexPatterns: [''],
   enabled: true,
   remark: '',
+  sourceType: 'ELK',
+  logStreams: [],
 })
+
+// 切换来源只是选用哪一套读取目标：另一套留在表单里不清空，改回去就回滚。
+const ltsSource = computed(() => form.sourceType === 'LTS')
 
 const ruleForm = reactive<SystemAlertRuleSaveRequest>({
   ruleName: '',
@@ -261,6 +278,8 @@ function resetForm() {
   form.watchMode = 'ALL'
   form.services = []
   form.indexPatterns = ['']
+  form.sourceType = 'ELK'
+  form.logStreams = []
   form.enabled = true
   form.remark = ''
 }
@@ -311,6 +330,8 @@ function openEdit(row: SystemAlertScope) {
     enabled: item.enabled,
   }))
   form.indexPatterns = row.indexPatterns.length ? [...row.indexPatterns] : ['']
+  form.sourceType = row.sourceType || 'ELK'
+  form.logStreams = streamsFromScope(row)
   form.enabled = row.enabled
   form.remark = row.remark || ''
   drawerVisible.value = true
@@ -335,11 +356,24 @@ function validateForm() {
       return false
     }
   }
-  if (!form.indexPatterns.some((item) => item.trim())) {
-    ElMessage.warning('请至少填写一个日志索引模式')
+  const targetProblem = validateReadTargets(form.sourceType || 'ELK', form.indexPatterns, form.logStreams)
+  if (targetProblem) {
+    ElMessage.warning(targetProblem)
     return false
   }
   return true
+}
+
+function addLogStream() {
+  if (form.logStreams.length >= MAX_LOG_STREAMS) {
+    ElMessage.warning(`日志流最多配置${MAX_LOG_STREAMS}个`)
+    return
+  }
+  form.logStreams.push({ logGroupId: '', logStreamId: '' })
+}
+
+function removeLogStream(index: number) {
+  form.logStreams.splice(index, 1)
 }
 
 function addIndexPattern() {
@@ -381,6 +415,8 @@ function requestFromForm(): SystemAlertScopeSaveRequest {
       enabled: item.enabled,
     })),
     indexPatterns: Array.from(new Set(form.indexPatterns.map((item) => item.trim()).filter(Boolean))),
+    sourceType: form.sourceType || 'ELK',
+    logStreams: logStreamsForRequest(form.logStreams),
     enabled: form.enabled,
     remark: form.remark?.trim() || undefined,
   }
@@ -1055,11 +1091,16 @@ onBeforeUnmount(() => {
           <span v-else>全部服务</span>
         </template>
       </el-table-column>
-      <el-table-column label="日志索引模式" min-width="220">
+      <el-table-column label="日志来源" width="112">
+        <template #default="{ row }">
+          <el-tag :type="row.sourceType === 'LTS' ? 'success' : 'info'">{{ logSourceLabel(row.sourceType) }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="读取目标" min-width="220">
         <template #default="{ row }">
           <div class="index-pattern-tags">
-            <el-tag v-for="pattern in row.indexPatterns" :key="pattern" type="info">{{ pattern }}</el-tag>
-            <span v-if="!row.indexPatterns.length">-</span>
+            <el-tag v-for="target in scopeReadTargets(row)" :key="target" type="info">{{ target }}</el-tag>
+            <span v-if="!scopeReadTargets(row).length">-</span>
           </div>
         </template>
       </el-table-column>
@@ -1147,7 +1188,7 @@ onBeforeUnmount(() => {
       </el-form-item>
       <el-alert
         v-if="form.watchMode === 'ALL'"
-        title="整条业务线会采集索引模式内所有服务；请确保索引只属于当前业务线。"
+        title="整条业务线会采集读取目标（索引模式或日志流）内所有服务；请确保读取目标只属于当前业务线。"
         type="warning"
         :closable="false"
         show-icon
@@ -1165,7 +1206,14 @@ onBeforeUnmount(() => {
           <span class="field-tip">指定子系统模式下至少保留一个启用子系统。</span>
         </div>
       </el-form-item>
-      <el-form-item label="日志索引模式" required>
+      <el-form-item label="日志来源" required>
+        <el-radio-group v-model="form.sourceType">
+          <el-radio-button value="ELK">ELK</el-radio-button>
+          <el-radio-button value="LTS">华为云 LTS</el-radio-button>
+        </el-radio-group>
+        <span class="field-tip">从一个来源读日志。切换来源不影响已填的另一套配置，改回去即可回滚。</span>
+      </el-form-item>
+      <el-form-item v-if="!ltsSource" label="日志索引模式" required>
         <div class="index-pattern-editor">
           <div v-for="(_pattern, index) in form.indexPatterns" :key="index" class="index-pattern-row">
             <el-input v-model="form.indexPatterns[index]" placeholder="例如 amp-saps-*" />
@@ -1175,6 +1223,26 @@ onBeforeUnmount(() => {
           <span class="field-tip">同一业务线范围可配置多个索引模式，采集时合并查询。</span>
         </div>
       </el-form-item>
+      <template v-else>
+        <el-alert
+          title="华为云 LTS 的连接参数（区域、项目 ID、AK/SK 等）在「系统配置」的 lts.alert 分组里维护；这里只选要读哪些日志流。"
+          type="info"
+          :closable="false"
+          show-icon
+          class="scope-alert"
+        />
+        <el-form-item label="日志流" required>
+          <div class="index-pattern-editor">
+            <div v-for="(stream, index) in form.logStreams" :key="index" class="scope-stream-row">
+              <el-input v-model="stream.logGroupId" maxlength="64" placeholder="日志组 ID" />
+              <el-input v-model="stream.logStreamId" maxlength="64" placeholder="日志流 ID" />
+              <el-button type="danger" plain @click="removeLogStream(index)">删除</el-button>
+            </div>
+            <el-button type="primary" plain @click="addLogStream">添加日志流</el-button>
+            <span class="field-tip">到华为云 LTS 控制台复制日志流 ID 和它所属的日志组 ID；只允许字母、数字和连字符。</span>
+          </div>
+        </el-form-item>
+      </template>
       <el-form-item label="是否启用">
         <el-switch v-model="form.enabled" />
       </el-form-item>
@@ -1330,6 +1398,12 @@ onBeforeUnmount(() => {
 
 .scope-alert {
   margin-bottom: 16px;
+}
+
+.scope-stream-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
 }
 
 .scope-service-editor {
