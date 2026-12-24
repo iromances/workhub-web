@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import { fetchMcpPluginBundle } from '@/api/mcp'
 import type { McpPluginBundle } from '@/types/mcp'
 
+import { buildAuthorizationHeader } from './mcpClientAccess'
 import { copyTextToClipboard } from './userManagement'
 
 const loading = ref(false)
@@ -13,6 +14,8 @@ const activeMarketFile = ref('marketplace.json')
 
 const marketFileKeys = computed(() => Object.keys(bundle.value?.marketplaceFiles || {}))
 const activeMarketContent = computed(() => bundle.value?.marketplaceFiles?.[activeMarketFile.value] || '')
+/** 页面不接收真实令牌，请求头里只放占位符。 */
+const authorizationHeader = buildAuthorizationHeader(null)
 
 async function loadBundle() {
   loading.value = true
@@ -116,6 +119,34 @@ onMounted(loadBundle)
 
       <el-card shadow="never" class="section-gap">
         <template #header>
+          <div class="card-title">ZCode 接入</div>
+        </template>
+
+        <div class="access-step">
+          <div class="step-title">第一步：配置 MCP 地址</div>
+          <div class="step-text">在 ZCode 的「设置 → MCP」里新增一个 HTTP 服务，地址填：</div>
+          <div class="step-value">
+            <code class="mono">{{ bundle.mcpEndpoint }}</code>
+            <el-button link type="primary" style="margin-left: 8px" @click="copyText(bundle.mcpEndpoint, 'MCP 地址已复制')">复制地址</el-button>
+          </div>
+        </div>
+
+        <div class="access-step">
+          <div class="step-title">第二步：生成并配置令牌</div>
+          <div class="step-text">
+            在「个人访问令牌」页签生成一枚令牌（没有权限的找管理员要），再给这个服务加上请求头，把 &lt;TOKEN&gt; 换成令牌：
+          </div>
+          <div class="step-value">
+            <code class="mono">{{ authorizationHeader }}</code>
+            <el-button link type="primary" style="margin-left: 8px" @click="copyText(authorizationHeader, '请求头已复制')">复制请求头</el-button>
+          </div>
+        </div>
+
+        <div class="hint">改完后新开一个 ZCode 会话生效。</div>
+      </el-card>
+
+      <el-card shadow="never" class="section-gap">
+        <template #header>
           <div class="card-header">
             <span>ZCode / Claude Code / Codex 私有插件市场壳（不含密钥，装一次永久自动随服务端更新）</span>
             <el-button link type="primary" @click="copyText(activeMarketContent, `${activeMarketFile} 已复制`)">
@@ -158,6 +189,22 @@ onMounted(loadBundle)
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+.access-step + .access-step {
+  margin-top: 14px;
+}
+
+.step-title {
+  font-weight: 600;
+}
+
+.step-text {
+  margin-top: 4px;
+}
+
+.step-value {
+  margin-top: 6px;
 }
 
 .mono {

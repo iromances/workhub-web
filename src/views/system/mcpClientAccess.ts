@@ -90,3 +90,8 @@ export function buildAccessEndpoint(access: McpAccess, origin: string): string {
 export function buildClientSnippet(client: AccessClient, endpoint: string, token: string | null): string {
   return client.build(endpoint, token || TOKEN_PLACEHOLDER)
 }
+
+/** 请求头 Authorization 的整行写法；没有令牌明文时用占位符。 */
+export function buildAuthorizationHeader(token: string | null): string {
+  return `Authorization: Bearer ${token || TOKEN_PLACEHOLDER}`
+}
