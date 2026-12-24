@@ -122,10 +122,10 @@ export interface AgentScheduleUpdateRequest { expectedVersion: number; enabled: 
 /** ===== 对话式交互与记忆管理（REQ-5e0a9e11，design §3）===== */
 
 /**
- * 会话来源：人工对话、定时执行、需求 AI 开发、迭代工单开发/验收/复查、上级派发、下属汇报；
+ * 会话来源：人工对话、定时执行、需求 AI 开发、迭代工单开发/验收/复查、上级派发、下属汇报、IM 群聊；
  * 系统发起的会话首条消息由平台写入，之后同样可以追问。
  */
-export type AgentConversationSource = 'USER' | 'SCHEDULE' | 'COLLAB' | 'INTAKE_DEV' | 'ISSUE_FIX' | 'TICKET_DEV' | 'TICKET_ACCEPT' | 'TICKET_VERIFY' | 'ORG_TASK' | 'ORG_REPORT' | 'SIGNAL' | 'TICKET_RECHECK'
+export type AgentConversationSource = 'USER' | 'SCHEDULE' | 'COLLAB' | 'INTAKE_DEV' | 'ISSUE_FIX' | 'TICKET_DEV' | 'TICKET_ACCEPT' | 'TICKET_VERIFY' | 'ORG_TASK' | 'ORG_REPORT' | 'SIGNAL' | 'TICKET_RECHECK' | 'IM_TASK'
 
 /** 会话的公共字段；version 为乐观锁版本，删除会话时回传。model/reasoningLevel 为 CLI 接入的会话级覆盖值。 */
 export interface AgentConversationInfo {
@@ -324,3 +324,111 @@ export interface AgentSubordinateRequest {
   businessLineCode: string | null
   duty: string | null
 }
+
+/** ===== IM 接入（REQ-f28567e3 一期，登录态接口见 Design §3.4）===== */
+
+/** 分身的运行方式：SERVER 由 WorkHub 服务器发心跳、接任务；LOCAL 由员工本机客户端运行，WorkHub 只建记录，不发心跳、不接任务。 */
+export type AgentImRunMode = 'SERVER' | 'LOCAL'
+/** 绑定状态：ACTIVE 正常；TOKEN_INVALID 分身密钥失效，已停止心跳和轮询；REMOVED 分身已在 IM 里删除。 */
+export type AgentImBindingStatus = 'ACTIVE' | 'TOKEN_INVALID' | 'REMOVED'
+
+/** 分身所在的群。 */
+export interface AgentImGroup { id: string; name: string }
+
+/** 数字员工与 IM 分身的绑定；时间为空表示还没有心跳或没有记录。 */
+export interface AgentImBinding {
+  imAgentId: string
+  imAgentName: string
+  runMode: AgentImRunMode
+  status: AgentImBindingStatus
+  /** 45 秒内有心跳。 */
+  online: boolean
+  lastHeartbeatAt: string | null
+  boundAt: string | null
+  groups: AgentImGroup[]
+}
+
+/** 员工的 IM 接入状态：未绑定时 binding 为 null；shared 是数字员工自身的属性（开放到 IM 给所有人用），与是否已绑定无关。 */
+export interface AgentImBindingView {
+  agentId: string
+  agentName: string
+  shared: boolean
+  bound: boolean
+  binding: AgentImBinding | null
+}
+
+/**
+ * IM 任务的状态（Design §3.5 的任务状态机）。已收到 → 已接单 → 处理中 → 已完成/运行失败/已过期 → 已答复/答复失败；
+ * 答复失败重试满 24 小时后记为答复已放弃，不再重试；发起人没对应上账号或没权限时直接已拒绝；同一个 IM 任务被拉到两次时后一条记为重复。
+ */
+export type AgentImTaskStatus =
+  | 'RECEIVED' | 'REJECTED' | 'ACCEPTED' | 'QUEUED'
+  | 'COMPLETED' | 'FAILED' | 'EXPIRED'
+  | 'REPORTED' | 'REPORT_FAILED' | 'REPORT_ABANDONED'
+  | 'DUPLICATE'
+
+/** 该员工的 IM 任务（新的在前）；triggerText 已由服务端截到 200 字，发起人没对应上账号时为空。 */
+export interface AgentImTask {
+  id: number
+  imTaskId: string
+  imGroupId: string
+  imGroupName: string
+  requesterUserName: string | null
+  requesterDisplayName: string | null
+  status: AgentImTaskStatus
+  triggerText: string
+  modelUsed: string | null
+  createdAt: string
+  acceptedAt: string | null
+  completedAt: string | null
+  failureCode: string | null
+  failureMessage: string | null
+}
+
+/** 全部绑定里的一项（IM 接入管理页）。 */
+export interface AgentImBindingItem {
+  agentId: string
+  agentName: string
+  ownerUserName: string
+  ownerDisplayName: string
+  imAgentId: string
+  imAgentName: string
+  runMode: AgentImRunMode
+  status: AgentImBindingStatus
+  online: boolean
+  lastHeartbeatAt: string | null
+  shared: boolean
+  updatedAt: string | null
+}
+export interface AgentImBindings { items: AgentImBindingItem[] }
+
+/** 账号对应的来源：新建分身时带出、管理员手工对应、按邮箱或账号名自动对应。 */
+export type AgentImIdentitySource = 'CREATE' | 'ADMIN' | 'AUTO'
+
+/** 已对应到 WorkHub 账号的 IM 用户；也是「把 IM 用户对应到账号」接口的返回（source 为 ADMIN）。 */
+export interface AgentImIdentity {
+  imUserId: string
+  imDisplayName: string
+  imEmail: string | null
+  username: string
+  userDisplayName: string
+  source: AgentImIdentitySource
+  boundAt: string | null
+}
+/** 待对应的 IM 用户：在 IM 任务里出现过、但还没有对应上 WorkHub 账号的发起人标识。 */
+export interface AgentImUnmappedUser {
+  imUserId: string
+  imDisplayName: string | null
+  lastSeenAt: string | null
+  taskCount: number
+}
+/** 已对应和待对应的 IM 用户。 */
+export interface AgentImIdentities {
+  mapped: AgentImIdentity[]
+  unmapped: AgentImUnmappedUser[]
+}
+/** 把 IM 用户对应到 WorkHub 账号：username 是账号名。 */
+export interface AgentImIdentityRequest { username: string }
+
+/** 试点期手工绑定的请求：gateway 是分身的 Agent 接入地址，token 是分身密钥，只随请求提交，任何接口都不回显。 */
+export interface AgentImManualBindRequest { gateway: string; token: string }

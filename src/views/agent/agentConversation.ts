@@ -37,9 +37,11 @@ const sourceLabels: Record<AgentConversationSource, string> = {
   ORG_TASK: '上级派发', ORG_REPORT: '下属汇报',
   // REQ-8537152e：平台把信号事件攒批派给巡检员工的值班会话、工单待上线与已上线后的复查
   SIGNAL: '信号核实', TICKET_RECHECK: '工单复查',
+  // REQ-f28567e3：群成员在 IM 里 @ 数字员工的分身，由平台代为发起的轮次
+  IM_TASK: 'IM 群聊',
 }
 
-/** 会话来源文案；系统发起的会话（定时、需求开发、问题修复、上级派发、下属汇报、信号核实、工单复查）在列表与标题上标出来源。 */
+/** 会话来源文案；系统发起的会话（定时、需求开发、问题修复、上级派发、下属汇报、信号核实、工单复查、IM 群聊）在列表与标题上标出来源。 */
 export function conversationSourceLabel(source: AgentConversationSource | null | undefined): string {
   return (source && sourceLabels[source]) || '对话'
 }

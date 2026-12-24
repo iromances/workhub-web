@@ -6,12 +6,14 @@ import { fetchAgentOptions, fetchAgentSchedule, setAgentScheduleEnabled } from '
 import { useAuthStore } from '@/stores/auth'
 import type { AgentDefinition, AgentOptions, AgentScheduleView } from '@/types/agent'
 import AgentConfigForm from './AgentConfigForm.vue'
+import AgentImBindingPanel from './AgentImBindingPanel.vue'
 import { errorText, localTime } from './agentPresentation'
 
 /**
  * 配置子页：基本配置（名称、岗位、业务线、描述、模型与推理强度）与定时。定时挂在员工上——周期和每次要执行的内容由数字员工在对话里设置，
  * 这里只展示并支持暂停与恢复；非归属人且无 agent:manage 时只读。
  * 组织关系（REQ-2f35ccc2）已移到独立菜单「Agent团队 → 组织关系」（REQ-16c4487d），这里只留入口并带上该员工。
+ * IM 接入（REQ-f28567e3）是第四个分区，正文与读取在 AgentImBindingPanel。
  */
 const route = useRoute()
 const router = useRouter()
@@ -29,6 +31,7 @@ const scheduleError = ref('')
 const scheduleBusy = ref(false)
 const loading = ref(false)
 const configForm = ref<InstanceType<typeof AgentConfigForm> | null>(null)
+const imPanel = ref<InstanceType<typeof AgentImBindingPanel> | null>(null)
 
 async function loadSchedule() {
   try {
@@ -119,6 +122,20 @@ onMounted(load)
         </div>
         <el-button v-if="agent" @click="openOrganization">维护组织关系</el-button>
       </header>
+    </section>
+
+    <!-- REQ-f28567e3：IM 接入。后端还没升级时正文显示「暂不可用」，不影响上面的分区 -->
+    <section class="settings-section">
+      <header class="section-head">
+        <div>
+          <h3>IM 接入</h3>
+          <p class="section-hint">员工在 IM 里新建数字分身后自动接入。绑定后分身由 WorkHub 运行，群成员 @ 它时由这个数字员工回答。</p>
+        </div>
+        <div class="section-actions">
+          <el-button :loading="imPanel?.loading" @click="imPanel?.refresh()">刷新</el-button>
+        </div>
+      </header>
+      <AgentImBindingPanel ref="imPanel" :agent-id="agentId" />
     </section>
   </div>
 </template>

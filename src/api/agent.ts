@@ -3,7 +3,7 @@ import http from './http'
 import { useAuthStore } from '@/stores/auth'
 import type { ApiResponse, PageResponse } from '@/types/http'
 import type { AgentProcessPage, AgentProcessStep } from '@/types/agent'
-import type { AgentChatActivity, AgentConfigurationInput, AgentConfigurationModels, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentOrganization, AgentRelationView, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView, AgentSubordinateRequest } from '@/types/agent'
+import type { AgentChatActivity, AgentConfigurationInput, AgentConfigurationModels, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentImBindingView, AgentImBindings, AgentImIdentities, AgentImIdentity, AgentImIdentityRequest, AgentImManualBindRequest, AgentImTask, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentOrganization, AgentRelationView, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView, AgentSubordinateRequest } from '@/types/agent'
 
 async function data<T>(call: Promise<AxiosResponse<ApiResponse<T>>>): Promise<T> {
   const response = await call
@@ -47,6 +47,30 @@ export const addAgentSubordinate = (agentId: string, request: AgentSubordinateRe
 /** 解除关系：从上级或下属任一侧都可以发起。 */
 export const removeAgentRelation = (agentId: string, relationId: string) =>
   data(http.delete<ApiResponse<null>>(`/agents/${segment(agentId)}/organization/${segment(relationId)}`))
+
+/** ===== IM 接入（REQ-f28567e3 一期，Design §3.4）===== */
+/** 员工的 IM 接入状态：绑定详情、所在群与是否开放到 IM；可见性为归属人或 agent:manage（服务端校验）。 */
+export const fetchAgentImBinding = (agentId: string) => data(http.get<ApiResponse<AgentImBindingView>>(`/agents/${segment(agentId)}/im`))
+/** 开放或关闭到 IM：请求体只有 shared；归属人或 agent:im:manage 可改（服务端校验）。 */
+export const setAgentImShared = (agentId: string, shared: boolean) =>
+  data(http.put<ApiResponse<AgentImBindingView>>(`/agents/${segment(agentId)}/im/shared`, { shared }))
+/** 该员工的 IM 任务，新的在前；page 从 1 起，每页 size 条。 */
+export const fetchAgentImTasks = (agentId: string, page: number, size: number) =>
+  data(http.get<ApiResponse<PageResponse<AgentImTask>>>(`/agents/${segment(agentId)}/im/tasks`, { params: { page, size } }))
+/** 全部绑定；需要 agent:im:manage（服务端校验）。 */
+export const fetchAgentImBindings = () => data(http.get<ApiResponse<AgentImBindings>>('/agents/im/bindings'))
+/** 试点期手工绑定：接入地址与分身密钥只随请求提交，服务端不回显密钥。 */
+export const bindAgentImManually = (agentId: string, request: AgentImManualBindRequest) =>
+  data(http.post<ApiResponse<AgentImBindingView>>(`/agents/${segment(agentId)}/im/bind-manual`, request))
+/** 已对应和待对应的 IM 用户；unmapped 为 true 时带出待对应列表。 */
+export const fetchAgentImIdentities = (unmapped = true) =>
+  data(http.get<ApiResponse<AgentImIdentities>>('/agents/im/identities', { params: { unmapped } }))
+/** 把 IM 用户对应到 WorkHub 账号；该 IM 用户或该账号已经对应过时返回 409。 */
+export const bindAgentImIdentity = (imUserId: string, request: AgentImIdentityRequest) =>
+  data(http.put<ApiResponse<AgentImIdentity>>(`/agents/im/identities/${segment(imUserId)}`, request))
+/** 取消对应。 */
+export const unbindAgentImIdentity = (imUserId: string) =>
+  data(http.delete<ApiResponse<{ removed: boolean }>>(`/agents/im/identities/${segment(imUserId)}`))
 
 /** 轮次详情（过程明细）与停止：轮次属于某个员工，路径带员工标识。 */
 export const fetchAgentRun = (agentId: string, runId: string) => data(http.get<ApiResponse<AgentRunDetail>>(`/agents/${segment(agentId)}/runs/${segment(runId)}`))
