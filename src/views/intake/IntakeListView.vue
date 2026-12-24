@@ -15,7 +15,6 @@ import {
   updateIntakeAiAgent,
   confirmSubmitTest,
   createIntakeTodo,
-  createUploadIntake,
   importWecomApproval,
   deleteIntakeAttachment,
   deleteIntake,
@@ -60,12 +59,23 @@ import { businessLineLabel } from '@/constants/businessLine'
 import { fetchDeveloperOptions } from '@/api/system-config'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStyleStore } from '@/stores/uiStyle'
-import type { DevelopmentAnalysisResponse, DevelopmentWorkItemDraft, IntakeAiDevelopment, IntakeAttachment, IntakeClarificationAnalysisResponse, IntakeClarificationItem, IntakeDetail, IntakeSubmitTestReview, IntakeSummary, IntakeTodo, ProjectGroup, ProjectInvolvedSystem, UserOption } from '@/types/work-item'
+import type { WecomApprovalPreview } from '@/types/wecom-approval'
+import type { DevelopmentAnalysisResponse, DevelopmentWorkItemDraft, IntakeAiDevelopment, IntakeAttachment, IntakeClarificationAnalysisResponse, IntakeClarificationItem, IntakeDetail, IntakeStageActions, IntakeSubmitTestReview, IntakeSummary, IntakeTodo, ProjectGroup, ProjectInvolvedSystem, UserOption } from '@/types/work-item'
 import { buildAcceptanceDateDisplay, buildReleaseDateDisplay, buildTestingDateDisplay } from './intakeDateColumns'
 import {
   resolveDevelopmentProjectGroupCandidate,
   shouldReloadDevelopmentDraftAfterSaveError,
 } from './intakeProjectGroupErrors'
+import {
+  STAGE_ACTION_CLOSE,
+  STAGE_ACTION_COMPLETE_EVALUATION,
+  STAGE_ACTION_PAUSE,
+  STAGE_ACTION_RESUME,
+  STAGE_ACTION_ROLLBACK,
+  formatStageHandler,
+  formatStageHandlerHint,
+  isStageActionAllowed,
+} from './intakeStageActions'
 import {
   countActiveIntakeTodos,
   formatActiveTodoLabel,
@@ -81,8 +91,9 @@ import {
 } from './intakeTodoForms'
 
 import IntakeProcessInfoDialog from './IntakeProcessInfoDialog.vue'
+import IntakeRequestCreatePanel from './IntakeRequestCreatePanel.vue'
 import WecomApprovalPicker from './WecomApprovalPicker.vue'
-import { intakeAttachmentRows } from './wecomApproval'
+import { intakeAttachmentRows, resolveWecomDefaultOwner } from './wecomApproval'
 
 const processInfoDialog = ref<InstanceType<typeof IntakeProcessInfoDialog> | null>(null)
 
@@ -112,8 +123,12 @@ const total = ref(0)
 const detailVisible = ref(false)
 const detailActiveTab = ref('basic')
 const createDialogVisible = ref(false)
-const createSource = ref<'manual' | 'wecom'>('wecom')
+/** 录入弹窗的页签：新建需求单、企微审批。没有录入权限的人只有企微审批。 */
+type CreateSource = 'request' | 'wecom'
+const createSource = ref<CreateSource>('wecom')
+const requestPanel = ref<InstanceType<typeof IntakeRequestCreatePanel> | null>(null)
 const wecomPicker = ref<InstanceType<typeof WecomApprovalPicker> | null>(null)
+const fromRequest = computed(() => createSource.value === 'request')
 const fromWecom = computed(() => createSource.value === 'wecom')
 const individualWecom = computed(() => fromWecom.value && !!wecomPicker.value?.individual)
 const wecomOwners = computed(() => developmentDeveloperSelectOptions()
@@ -122,14 +137,12 @@ const wecomGroups = computed(() => projectGroups.value
   .filter(item => item.enabled !== false && item.businessLineCode)
   .map(item => ({ value: item.businessLineCode, label: formatProjectGroupOption(item) })))
 const submitCreateLabel = computed(() => {
-  if (!fromWecom.value) return '提交'
   const picker = wecomPicker.value
   return picker?.progress || (picker?.count ? `收录（${picker.count}）` : '收录')
 })
+const requestSubmitting = computed(() => fromRequest.value && requestPanel.value?.submitting === true)
 const selectedDetail = ref<IntakeDetail | null>(null)
 const materialRows = computed(() => intakeAttachmentRows(selectedDetail.value))
-const screenshotFiles = ref<File[]>([])
-const attachmentFiles = ref<File[]>([])
 const attachmentUpdating = ref(false)
 const deletingAttachmentId = ref<number | null>(null)
 const replacingAttachmentId = ref<number | null>(null)
@@ -244,20 +257,24 @@ const showNoResult = computed(() =>
   uiStyle.isHub && !loading.value && !listLoadError.value && total.value === 0 && hasActiveFilters.value,
 )
 
+/** 企微收录的批次归属与研发配置：研发负责人、业务线可以逐单覆盖，研发规范与数字员工整批共用。 */
 const createForm = reactive({
-  senderName: '',
   developmentOwnerUserName: '',
   developmentStandard: 'SDD',
-  sourceChannel: '',
-  rawContent: '',
   projectGroup: '',
   aiAgentId: '',
 })
 
-// 手工草稿可能选过停用业务线，切到企微时不能把它作为批次默认值。
+// 企微页签的默认研发负责人：打开弹窗时是当前登录人，用户手动改过（createOwnerEdited）之后不再被表单建议覆盖。
+const createDefaultOwnerUser = ref('')
+const createOwnerEdited = ref(false)
+/** 当前默认值来自所选审批单表单的建议（用来决定要不要显示「已按表单预选」）。 */
+const createOwnerFromSuggestion = ref(false)
+
+// 停用的业务线不能作为批次默认值。
 const createProjectGroup = computed({
-  get: () => fromWecom.value && !wecomGroups.value.some(item => item.value === createForm.projectGroup)
-    ? '' : createForm.projectGroup,
+  get: () => wecomGroups.value.some(item => item.value === createForm.projectGroup)
+    ? createForm.projectGroup : '',
   set: (value: string) => { createForm.projectGroup = value || '' },
 })
 
@@ -386,11 +403,15 @@ const isDevelopmentTaskEvaluationDialog = computed(() =>
   stageActionForm.action === 'COMPLETE_EVALUATION' && stageActionRow.value?.requirementType === '研发需求',
 )
 const canCreateRecord = computed(() => authStore.hasPermission('intake:record:create'))
+/** 录入弹窗在提交需求单或收录企微单期间锁定：不能关闭、不能切页签。 */
+const createBusy = computed(() => submitting.value || requestSubmitting.value)
+/** 入口按钮：有录入权限的人新建需求，没有的人只读查看自己是审批人的企微审批单。 */
+const createButtonLabel = computed(() => canCreateRecord.value ? '新建需求' : '我的企微审批')
 watch([canCreateRecord, () => authStore.userName], () => {
   createDialogVisible.value = false
 })
 onDeactivated(() => {
-  if (fromWecom.value) createDialogVisible.value = false
+  createDialogVisible.value = false
 })
 const canViewDetail = computed(() => authStore.hasPermission('intake:record:detail'))
 const canCopyCollaboration = computed(() => authStore.hasPermission('intake:collaboration:copy'))
@@ -416,8 +437,18 @@ function canRunDevelopmentAnalysis() {
   return canOperateAi.value && currentDevelopmentDemandStatus() === '待评估'
 }
 
+/** 「评估完成」要看的 stageActions：行上打开的评估弹窗看列表行，详情的「研发任务」页签看详情。 */
+function currentDevelopmentStageActions(): IntakeStageActions | null | undefined {
+  if (stageActionVisible.value && isDevelopmentTaskEvaluationDialog.value) {
+    return stageActionRow.value?.stageActions
+  }
+  return selectedDetail.value?.stageActions ?? stageActionRow.value?.stageActions
+}
+
+/** 评估完成：除原有的权限与阶段判断外，还要在后端给的 allowedActions 里（研发负责人或有代操作权限）；旧后端没给时照常。 */
 function canConfirmDevelopmentDraft() {
-  return Boolean(developmentAnalysis.value?.draft && developmentAnalysis.value.status === 'DRAFT' && canRunDevelopmentAnalysis())
+  return Boolean(developmentAnalysis.value?.draft && developmentAnalysis.value.status === 'DRAFT' && canRunDevelopmentAnalysis()
+    && isStageActionAllowed(currentDevelopmentStageActions(), STAGE_ACTION_COMPLETE_EVALUATION))
 }
 
 function canEditDevelopmentDraft() {
@@ -1283,19 +1314,50 @@ function formatDeveloperOption(developer: UserOption) {
 }
 
 function openCreateDialog() {
-  if (submitting.value) return
-  createSource.value = 'wecom'
-  createForm.senderName = authStore.userName || ''
-  createForm.developmentOwnerUserName = ''
+  if (createBusy.value) return
+  createSource.value = canCreateRecord.value ? 'request' : 'wecom'
+  // 企微页签的默认研发负责人是当前登录人；预览给出表单建议时跟着变，用户手动改过之后不再被覆盖。
+  createDefaultOwnerUser.value = authStore.userName || ''
+  createForm.developmentOwnerUserName = createDefaultOwnerUser.value
+  createOwnerEdited.value = false
+  createOwnerFromSuggestion.value = false
   createForm.developmentStandard = 'SDD'
-  createForm.sourceChannel = '需求录入'
-  createForm.rawContent = ''
   createForm.projectGroup = ''
   createForm.aiAgentId = ''
-  loadCreateAgentOptions()
-  screenshotFiles.value = []
-  attachmentFiles.value = []
+  // 数字员工下拉只有企微收录用得到；没有录入权限的人不查。
+  if (canCreateRecord.value) loadCreateAgentOptions()
   createDialogVisible.value = true
+}
+
+/** 提交需求单或收录企微单期间不能切页签。 */
+function canLeaveCreateTab() {
+  return !createBusy.value
+}
+
+/** 用户手动改了「默认研发负责人」之后，预览给的表单建议不再覆盖它。 */
+function markCreateOwnerEdited() {
+  createOwnerEdited.value = true
+  createOwnerFromSuggestion.value = false
+}
+
+/** 企微页签预览换了一张单：表单的开发负责人换算得出账号时，默认研发负责人变成它；换不出时保持当前登录人。 */
+function applyWecomPreviewed(preview: WecomApprovalPreview | null) {
+  const suggestion = preview?.suggestedOwnerUserName?.trim() || ''
+  createForm.developmentOwnerUserName = resolveWecomDefaultOwner(
+    { value: createForm.developmentOwnerUserName, edited: createOwnerEdited.value },
+    suggestion,
+    createDefaultOwnerUser.value,
+  )
+  createOwnerFromSuggestion.value = !createOwnerEdited.value && suggestion !== ''
+}
+
+/** 新建需求单页签的提交按钮在弹窗页脚，实际提交与成功提示在面板里。 */
+function submitCreateRequest() {
+  void requestPanel.value?.submit()
+}
+
+function onIntakeRequestCreated() {
+  createDialogVisible.value = false
 }
 
 /** 录入弹窗的数字员工下拉：只列启用的 Agent，加载失败静默隐藏选项（回退系统默认）。 */
@@ -1434,125 +1496,38 @@ function isPdfPreview(contentType: string | null | undefined, fileName: string |
   return normalizeContentType(contentType) === 'application/pdf' || normalizeFileName(fileName).endsWith('.pdf')
 }
 
-function canPreviewFile(file: File) {
-  return isImagePreview(file.type, file.name) || isPdfPreview(file.type, file.name)
-}
-
-function handleScreenshotChange(event: Event) {
-  const target = event.target as HTMLInputElement
-  screenshotFiles.value = mergeFiles(screenshotFiles.value, Array.from(target.files ?? []))
-}
-
-function handleAttachmentChange(event: Event) {
-  const target = event.target as HTMLInputElement
-  attachmentFiles.value = mergeFiles(attachmentFiles.value, Array.from(target.files ?? []))
-}
-
-function handleDroppedScreenshots(event: DragEvent) {
-  screenshotFiles.value = mergeFiles(screenshotFiles.value, Array.from(event.dataTransfer?.files ?? []))
-}
-
-function handleDroppedAttachments(event: DragEvent) {
-  attachmentFiles.value = mergeFiles(attachmentFiles.value, Array.from(event.dataTransfer?.files ?? []))
-}
-
-function handlePastedScreenshots(event: ClipboardEvent) {
-  if (fromWecom.value || submitting.value) return
-  const imageFiles = Array.from(event.clipboardData?.items ?? [])
-    .filter((item) => item.type.startsWith('image/'))
-    .map((item) => item.getAsFile())
-    .filter((file): file is File => Boolean(file))
-
-  if (!imageFiles.length) {
-    return
-  }
-
-  screenshotFiles.value = mergeFiles(screenshotFiles.value, imageFiles)
-  ElMessage.success(`已粘贴 ${imageFiles.length} 张需求截图`)
-  event.preventDefault()
-}
-
-function handleCreateDialogKeydown(event: KeyboardEvent) {
-  if (fromWecom.value || (event.target as HTMLElement)?.closest('.create-source')) return
-  if (event.key !== 'Enter' || event.shiftKey) {
-    return
-  }
-  if ((event as KeyboardEvent & { isComposing?: boolean }).isComposing) {
-    return
-  }
-  const target = event.target as HTMLElement | null
-  const tagName = target?.tagName?.toLowerCase()
-  if (tagName === 'textarea' || target?.getAttribute('contenteditable') === 'true') {
-    event.preventDefault()
-  }
-  void submitCreate()
-}
-
 async function submitCreate() {
-  if (submitting.value || !canCreateRecord.value || !createDialogVisible.value) return
-  if (!fromWecom.value && !createForm.projectGroup?.trim()) {
-    ElMessage.warning('请选择业务线')
-    return
-  }
-  if (!fromWecom.value && !createForm.developmentOwnerUserName?.trim()) {
-    ElMessage.warning('请选择研发负责人')
-    return
-  }
-  if (!fromWecom.value && !createForm.rawContent.trim() && screenshotFiles.value.length === 0) {
-    ElMessage.warning('请填写需求录入内容或上传需求截图')
-    return
-  }
+  if (submitting.value || !canCreateRecord.value || !createDialogVisible.value || !fromWecom.value) return
   submitting.value = true
   try {
-    if (fromWecom.value) {
-      const picker = wecomPicker.value
-      if (!picker || picker.blocked) return
-      const actor = authStore.userName
-      const active = () => canCreateRecord.value && authStore.userName === actor &&
-        createDialogVisible.value && fromWecom.value && wecomPicker.value === picker
-      let skipped = 0
-      const { success, total } = await picker.collect(
-        { ...createForm, projectGroup: createProjectGroup.value },
-        async request => {
-          const detail = await importWecomApproval(request)
-          skipped += detail.attachmentNotices?.length ?? 0
-        },
-        active,
-      )
-      if (!active()) return
-      const notice = skipped ? `。${skipped} 个附件过大未下载，请到企微审批原单查看` : ''
-      if (success === total) {
-        createDialogVisible.value = false
-        ElMessage.success(`已收录 ${success} 张审批单，AI 将在后台整理${notice}`)
-      } else {
-        ElMessage.warning(`已收录 ${success}/${total} 张，剩余单据已保留，请核对后重试${notice}`)
-      }
-      if (success) await loadIntakeRecords()
-      return
+    const picker = wecomPicker.value
+    if (!picker || picker.blocked) return
+    const actor = authStore.userName
+    const active = () => canCreateRecord.value && authStore.userName === actor &&
+      createDialogVisible.value && fromWecom.value && wecomPicker.value === picker
+    let skipped = 0
+    const { success, total } = await picker.collect(
+      { ...createForm, projectGroup: createProjectGroup.value },
+      async request => {
+        const detail = await importWecomApproval(request)
+        skipped += detail.attachmentNotices?.length ?? 0
+      },
+      active,
+    )
+    if (!active()) return
+    const notice = skipped ? `。${skipped} 个附件过大未下载，请到企微审批原单查看` : ''
+    if (success === total) {
+      createDialogVisible.value = false
+      ElMessage.success(`已收录 ${success} 张审批单，AI 将在后台整理${notice}`)
+    } else {
+      ElMessage.warning(`已收录 ${success}/${total} 张，剩余单据已保留，请核对后重试${notice}`)
     }
-    await createUploadIntake(buildUploadForm())
-    createDialogVisible.value = false
-    ElMessage.success('需求已保存，AI 将在后台识别；识别失败后可重新识别')
-    await loadIntakeRecords()
+    if (success) await loadIntakeRecords()
   } catch (error) {
-    ElMessage.error(resolveErrorMessage(error, fromWecom.value ? '企微审批收录失败，请重新核对后重试' : '提交待整理记录失败'))
+    ElMessage.error(resolveErrorMessage(error, '企微审批收录失败，请重新核对后重试'))
   } finally {
     submitting.value = false
   }
-}
-
-function buildUploadForm() {
-  const formData = new FormData()
-  formData.append('senderName', createForm.senderName)
-  formData.append('developmentOwnerUserName', createForm.developmentOwnerUserName.trim())
-  if (createForm.developmentStandard) formData.append('developmentStandard', createForm.developmentStandard)
-  if (createForm.aiAgentId) formData.append('aiAgentId', createForm.aiAgentId)
-  formData.append('sourceChannel', createForm.sourceChannel)
-  if (createForm.rawContent) formData.append('rawContent', createForm.rawContent)
-  formData.append('projectGroup', createForm.projectGroup.trim())
-  screenshotFiles.value.forEach((file) => formData.append('screenshots', file))
-  attachmentFiles.value.forEach((file) => formData.append('attachments', file))
-  return formData
 }
 
 async function loadAiDevelopmentFor(id: number) {
@@ -1726,21 +1701,41 @@ const aiDevelopmentStartable = computed(() => Boolean(
   && !aiDevelopment.value
 ))
 
+/** 需求还在进行中：未完成、未关闭、未暂停。暂停与关闭都以它为前提。 */
+function isDemandActive(record: { demandStatus?: string | null } | null | undefined) {
+  const demandStatus = record?.demandStatus
+  return Boolean(demandStatus) && !['已完成', '终止关闭', '已暂停'].includes(demandStatus as string)
+}
+
+/** 阶段动作现在能不能做：后端给了 stageActions 时以 allowedActions 为准（处理人或有代操作权限的人），没给（旧后端）时退回原来的判断。 */
+function stageActionAllowed(record: { stageActions?: IntakeStageActions | null } | null | undefined, action: string | null) {
+  return isStageActionAllowed(record?.stageActions, action)
+}
+
+/** 阶段按钮置灰时的悬停提示：没有阶段操作权限，或者当前由别人处理（按动作取处理人，回退、暂停、关闭可能与下一步不同）。 */
+function stageActionBlockHint(
+  record: { stageActions?: IntakeStageActions | null } | null | undefined,
+  action?: string | null,
+) {
+  if (!canOperateStage.value) return '没有需求阶段操作权限'
+  return formatStageHandlerHint(record?.stageActions, action) || '当前阶段不由你处理'
+}
+
 function canCloseDemand(record: IntakeDetail | IntakeSummary | null) {
-  return Boolean(canOperateStage.value && record?.demandStatus && !['已完成', '终止关闭', '已暂停'].includes(record.demandStatus))
+  return Boolean(canOperateStage.value && isDemandActive(record) && stageActionAllowed(record, STAGE_ACTION_CLOSE))
 }
 
 function canPauseDemand(record: IntakeDetail | IntakeSummary | null) {
-  return Boolean(canOperateStage.value && record?.demandStatus && !['已完成', '终止关闭', '已暂停'].includes(record.demandStatus))
+  return Boolean(canOperateStage.value && isDemandActive(record) && stageActionAllowed(record, STAGE_ACTION_PAUSE))
 }
 
 function canResumeDemand(record: IntakeDetail | IntakeSummary | null) {
-  return canOperateStage.value && record?.demandStatus === '已暂停'
+  return Boolean(canOperateStage.value && record?.demandStatus === '已暂停' && stageActionAllowed(record, STAGE_ACTION_RESUME))
 }
 
 function openCloseDemandDialog(row: IntakeSummary) {
   if (!canCloseDemand(row)) {
-    ElMessage.warning('当前需求不允许关闭')
+    ElMessage.warning(stageActionAllowed(row, STAGE_ACTION_CLOSE) ? '当前需求不允许关闭' : stageActionBlockHint(row, STAGE_ACTION_CLOSE))
     return
   }
   closeDemandTarget.value = row
@@ -1787,7 +1782,7 @@ async function submitCloseDemand() {
 
 function openPauseDemandDialog(row: IntakeSummary) {
   if (!canPauseDemand(row)) {
-    ElMessage.warning('当前需求不允许暂停')
+    ElMessage.warning(stageActionAllowed(row, STAGE_ACTION_PAUSE) ? '当前需求不允许暂停' : stageActionBlockHint(row, STAGE_ACTION_PAUSE))
     return
   }
   pauseDemandTarget.value = row
@@ -1837,7 +1832,7 @@ async function submitPauseDemand() {
 
 async function resumeDemandFromRow(row: IntakeSummary) {
   if (!canResumeDemand(row)) {
-    ElMessage.warning('当前需求不允许恢复')
+    ElMessage.warning(stageActionAllowed(row, STAGE_ACTION_RESUME) ? '当前需求不允许恢复' : stageActionBlockHint(row, STAGE_ACTION_RESUME))
     return
   }
   try {
@@ -2014,6 +2009,10 @@ async function openStageActionDialog(row: IntakeSummary) {
     ElMessage.warning('当前阶段没有可执行的推进动作')
     return
   }
+  if (!stageActionAllowed(row, action)) {
+    ElMessage.warning(stageActionBlockHint(row, action))
+    return
+  }
   stageActionRow.value = row
   resetStageActionForm()
   stageActionForm.action = action
@@ -2044,7 +2043,8 @@ async function openStageActionDialog(row: IntakeSummary) {
     submitTestJenkinsEnabled.value = false
     testDeploymentRequest.value = null
     submitTestJobName.value = defaultSubmitTestJobName()
-    submitTestOwnerUserName.value = ''
+    // 提测确认的测试负责人：需求上已有（需求单的质量负责人、企微表单的质量负责人）时预填，仍可改。
+    submitTestOwnerUserName.value = row.testOwnerUserName || ''
     const environments = submitTestEnvironmentOptions()
     submitTestEnvironmentCode.value = environments.includes('TEST') ? 'TEST' : (environments[0] ?? '')
     try {
@@ -2905,8 +2905,12 @@ async function confirmDevelopmentDraft() {
   if (!intakeId) {
     return
   }
-  if (!canConfirmDevelopmentDraft()) {
+  if (!developmentAnalysis.value?.draft || developmentAnalysis.value.status !== 'DRAFT' || !canRunDevelopmentAnalysis()) {
     ElMessage.warning('仅待评估且处于草稿状态的研发评估允许确认')
+    return
+  }
+  if (!isStageActionAllowed(currentDevelopmentStageActions(), STAGE_ACTION_COMPLETE_EVALUATION)) {
+    ElMessage.warning(formatStageHandlerHint(currentDevelopmentStageActions(), STAGE_ACTION_COMPLETE_EVALUATION) || '当前阶段不由你处理')
     return
   }
   try {
@@ -2949,9 +2953,15 @@ async function confirmDevelopmentDraft() {
   }
 }
 
+type StageRow = { id: number; demandStatus?: string | null; stageActions?: IntakeStageActions | null }
+
 /** 回退上一阶段（列表行操作）：必填原因；仅改变阶段状态，不触发阶段自动化。 */
-async function rollbackStageFromRow(row: { id: number; demandStatus?: string | null }) {
+async function rollbackStageFromRow(row: StageRow) {
   if (stageRollingBack.value) {
+    return
+  }
+  if (!stageActionAllowed(row, STAGE_ACTION_ROLLBACK)) {
+    ElMessage.warning(stageActionBlockHint(row, STAGE_ACTION_ROLLBACK))
     return
   }
   let reason = ''
@@ -2986,7 +2996,8 @@ async function rollbackStageFromRow(row: { id: number; demandStatus?: string | n
   }
 }
 
-function canRollbackStageRow(row: { demandStatus?: string | null }) {
+/** 阶段本身允许回退：不在首个业务阶段、未结束、未暂停。能不能点另看 stageActionAllowed。 */
+function canRollbackStageRow(row: StageRow) {
   return Boolean(row?.demandStatus) && !['已收录', '已完成', '终止关闭', '已暂停'].includes(row.demandStatus as string)
 }
 
@@ -3251,19 +3262,6 @@ async function switchPreviewItem(step: number) {
 
 const canPreviewPrev = computed(() => previewIndex.value > 0)
 const canPreviewNext = computed(() => previewIndex.value < previewItems.value.length - 1)
-
-function previewLocalFile(file: File) {
-  if (!canPreviewFile(file)) {
-    return
-  }
-  if (previewImageUrl.value) {
-    URL.revokeObjectURL(previewImageUrl.value)
-  }
-  previewImageUrl.value = URL.createObjectURL(file)
-  previewImageName.value = file.name
-  previewContentType.value = file.type
-  previewVisible.value = true
-}
 
 function closePreview() {
   previewVisible.value = false
@@ -3980,7 +3978,7 @@ onMounted(loadBaseData)
         <el-button type="primary" @click="handleSearch">查询</el-button>
       </el-form-item>
       <el-form-item>
-        <el-button v-if="canCreateRecord" @click="openCreateDialog">需求录入</el-button>
+        <el-button @click="openCreateDialog">{{ createButtonLabel }}</el-button>
       </el-form-item>
     </el-form>
 
@@ -4071,9 +4069,19 @@ onMounted(loadBaseData)
       <el-table-column prop="proposerName" label="提出人" width="120" />
       <el-table-column label="需求状态" width="150">
         <template #default="{ row }">
-          <span class="demand-status-chip" :class="resolveDemandStatusClass(row.demandStatus)">
-            {{ row.demandStatus || '-' }}
-          </span>
+          <div class="demand-status-cell">
+            <span class="demand-status-chip" :class="resolveDemandStatusClass(row.demandStatus)">
+              {{ row.demandStatus || '-' }}
+            </span>
+            <!-- 当前提步由谁处理：后端按阶段处理人配置给出；不限人或没有时不显示。 -->
+            <el-tooltip
+              v-if="formatStageHandler(row.stageActions)"
+              :content="`${formatStageHandlerHint(row.stageActions)}，只有处理人或有代操作权限的人能推进`"
+              placement="top"
+            >
+              <span class="stage-handler">{{ formatStageHandler(row.stageActions) }}</span>
+            </el-tooltip>
+          </div>
         </template>
       </el-table-column>
       <el-table-column prop="requirementType" label="需求类型" width="140" />
@@ -4164,39 +4172,70 @@ onMounted(loadBaseData)
                 >
                   打开禅道
                 </el-dropdown-item>
-                <el-dropdown-item
+                <!-- 阶段按钮：是否出现仍按权限与阶段；能不能点同时看后端返回的 allowedActions，不是处理人时置灰并提示由谁处理。 -->
+                <el-tooltip
                   v-if="resolveActionForRow(row)"
-                  @click="openStageActionDialog(row)"
+                  :disabled="stageActionAllowed(row, resolveActionForRow(row))"
+                  :content="stageActionBlockHint(row, resolveActionForRow(row))"
+                  placement="left"
+                  :show-after="200"
                 >
-                  {{ resolveActionLabel(resolveActionForRow(row)) }}
-                </el-dropdown-item>
-                <el-dropdown-item
+                  <el-dropdown-item
+                    :disabled="!stageActionAllowed(row, resolveActionForRow(row))"
+                    @click="openStageActionDialog(row)"
+                  >
+                    {{ resolveActionLabel(resolveActionForRow(row)) }}
+                  </el-dropdown-item>
+                </el-tooltip>
+                <el-tooltip
                   v-if="canRollbackStageRow(row)"
-                  @click="rollbackStageFromRow(row)"
+                  :disabled="stageActionAllowed(row, STAGE_ACTION_ROLLBACK)"
+                  :content="stageActionBlockHint(row, STAGE_ACTION_ROLLBACK)"
+                  placement="left"
+                  :show-after="200"
                 >
-                  回退上一阶段
-                </el-dropdown-item>
+                  <el-dropdown-item
+                    :disabled="!stageActionAllowed(row, STAGE_ACTION_ROLLBACK)"
+                    @click="rollbackStageFromRow(row)"
+                  >
+                    回退上一阶段
+                  </el-dropdown-item>
+                </el-tooltip>
                 <el-dropdown-item @click="openAiAgentDialog(row)">
                   开发数字员工
                 </el-dropdown-item>
-                <el-dropdown-item
-                  v-if="canPauseDemand(row)"
-                  @click="openPauseDemandDialog(row)"
+                <el-tooltip
+                  v-if="canOperateStage && isDemandActive(row)"
+                  :disabled="canPauseDemand(row)"
+                  :content="stageActionBlockHint(row, STAGE_ACTION_PAUSE)"
+                  placement="left"
+                  :show-after="200"
                 >
-                  暂停需求
-                </el-dropdown-item>
-                <el-dropdown-item
-                  v-if="canResumeDemand(row)"
-                  @click="resumeDemandFromRow(row)"
+                  <el-dropdown-item :disabled="!canPauseDemand(row)" @click="openPauseDemandDialog(row)">
+                    暂停需求
+                  </el-dropdown-item>
+                </el-tooltip>
+                <el-tooltip
+                  v-if="canOperateStage && row.demandStatus === '已暂停'"
+                  :disabled="canResumeDemand(row)"
+                  :content="stageActionBlockHint(row, STAGE_ACTION_RESUME)"
+                  placement="left"
+                  :show-after="200"
                 >
-                  恢复需求
-                </el-dropdown-item>
-                <el-dropdown-item
-                  :disabled="!canCloseDemand(row)"
-                  @click="openCloseDemandDialog(row)"
+                  <el-dropdown-item :disabled="!canResumeDemand(row)" @click="resumeDemandFromRow(row)">
+                    恢复需求
+                  </el-dropdown-item>
+                </el-tooltip>
+                <el-tooltip
+                  :disabled="canCloseDemand(row)"
+                  :content="isDemandActive(row) ? stageActionBlockHint(row, STAGE_ACTION_CLOSE) : '当前需求不允许关闭'"
+                  placement="left"
+                  :show-after="200"
                 >
-                  关闭需求
-                </el-dropdown-item>
+                  <el-dropdown-item :disabled="!canCloseDemand(row)" @click="openCloseDemandDialog(row)">
+                    关闭需求
+                  </el-dropdown-item>
+                </el-tooltip>
                 <el-dropdown-item v-if="canUpdateMetadata" @click="openPriorityDialog(row)">
                   修改优先级
                 </el-dropdown-item>
@@ -4242,135 +4281,114 @@ onMounted(loadBaseData)
 
   <el-dialog
     v-model="createDialogVisible"
-    title="需求录入"
+    :title="canCreateRecord ? '需求录入' : '我的企微审批'"
     fullscreen
     class="intake-create-dialog"
     :body-class="fromWecom ? 'wecom-create-body' : ''"
-    :show-close="!submitting"
-    :close-on-click-modal="!submitting"
-    :close-on-press-escape="!submitting"
+    :show-close="!createBusy"
+    :close-on-click-modal="!createBusy"
+    :close-on-press-escape="!createBusy"
   >
-    <div class="create-dialog-content" @paste="handlePastedScreenshots" @keydown.enter="handleCreateDialogKeydown">
-      <div class="create-source">
-        <el-radio-group v-model="createSource" aria-label="需求来源" :disabled="submitting">
-          <el-radio-button value="manual">手工录入</el-radio-button>
-          <el-radio-button value="wecom">企微审批</el-radio-button>
-        </el-radio-group>
-      </div>
-      <WecomApprovalPicker
-        v-if="fromWecom && createDialogVisible && canCreateRecord"
-        ref="wecomPicker"
-        :disabled="submitting"
-        :owners="wecomOwners"
-        :groups="wecomGroups"
-        :default-owner="createForm.developmentOwnerUserName"
-        :default-group="createProjectGroup"
-      />
-      <el-form label-position="top" :disabled="submitting" :class="{ 'wecom-assignment': fromWecom }">
-      <el-form-item :label="individualWecom ? '默认研发负责人' : '研发负责人'" :required="!individualWecom">
-        <el-select
-          v-model="createForm.developmentOwnerUserName"
-          filterable
-          clearable
-          :placeholder="fromWecom ? '选择研发负责人' : '选择研发负责人（仅限账号管理中的活跃账号）'"
-          style="width: 100%"
-        >
-          <el-option
-            v-for="developer in developmentDeveloperSelectOptions()"
-            :key="developer.userName"
-            :label="formatDeveloperOption(developer)"
-            :value="developer.userName"
-          >
-            <div class="user-option">
-              <span class="user-option-name">{{ developer.userName }}</span>
-              <span class="user-option-meta">{{ developer.displayName || developer.userName }}</span>
-            </div>
-          </el-option>
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="individualWecom ? '默认业务线' : '业务线'" :required="!individualWecom">
-        <el-select
-          v-model="createProjectGroup"
-          :clearable="fromWecom"
-          filterable
-          style="width: 100%"
-          :placeholder="fromWecom ? '选择业务线' : '请选择业务线，AI 研发任务会优先使用该业务线匹配项目和 GitLab 仓库'"
-        >
-          <el-option
-            v-for="item in projectGroups"
-            :key="item.id"
-            :label="formatProjectGroupOption(item)"
-            :value="item.businessLineCode"
-            :disabled="fromWecom && item.enabled === false"
-          >
-            <div class="project-group-option">
-              <span class="project-group-option-name">{{ businessLineLabel(item.businessLineCode, item.businessLineName) }}</span>
-              <span class="project-group-option-meta">{{ item.gitlabGroupName || '未配置 GitLab 组' }}</span>
-            </div>
-          </el-option>
-        </el-select>
-      </el-form-item>
-      <el-form-item label="研发规范">
-        <el-select v-model="createForm.developmentStandard" style="width: 100%">
-          <el-option label="SDD（按知识库 SDD 流程做设计评估与任务拆解）" value="SDD" />
-          <el-option label="常规（沿用现有 AI 研发任务）" value="STANDARD" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="开发数字员工">
-        <el-select v-model="createForm.aiAgentId" clearable filterable
-                   :placeholder="fromWecom ? '使用系统默认' : '设计完成后由该数字员工执行 AI 开发；不选则用系统默认'" style="width: 100%">
-          <el-option v-for="agent in createAgentOptions" :key="agent.id" :label="agent.name" :value="agent.id" />
-        </el-select>
-      </el-form-item>
-      <el-form-item v-if="!fromWecom" label="需求录入">
-        <el-input
-          v-model="createForm.rawContent"
-          type="textarea"
-          :rows="8"
-          placeholder="可直接输入需求内容；也可只上传或粘贴需求截图"
+    <!-- 两个页签各自在激活时才挂载：企微审批每次进入都重新查询，新建需求单每次打开都是空表单。提交或收录期间不能切页签。 -->
+    <el-tabs v-model="createSource" class="create-tabs" :before-leave="canLeaveCreateTab">
+      <el-tab-pane v-if="canCreateRecord" label="新建需求单" name="request">
+        <IntakeRequestCreatePanel
+          v-if="fromRequest && createDialogVisible"
+          ref="requestPanel"
+          :disabled="submitting"
+          @created="onIntakeRequestCreated"
         />
-      </el-form-item>
-      <el-row v-if="!fromWecom" :gutter="16" class="upload-panel-row">
-        <el-col :span="12">
-          <el-form-item label="需求截图（可多选）" class="upload-field">
-            <label class="upload-dropzone" tabindex="0" @dragover.prevent @drop.prevent="handleDroppedScreenshots" @paste="handlePastedScreenshots">
-              <input class="upload-input" type="file" accept="image/*" multiple @change="handleScreenshotChange" />
-              <span class="upload-dropzone-title">点击选择、直接拖入或粘贴需求截图</span>
-              <span class="upload-dropzone-desc">支持多张图片；可与需求录入文本一起提交</span>
-            </label>
-            <ul v-if="screenshotFiles.length" class="file-list">
-              <li v-for="file in screenshotFiles" :key="fileIdentity(file)" class="file-list-item">
-                <span class="file-list-name">{{ file.name }}</span>
-                <el-button v-if="canPreviewFile(file)" link type="primary" @click.stop.prevent="previewLocalFile(file)">预览</el-button>
-              </li>
-            </ul>
-          </el-form-item>
-        </el-col>
-        <el-col :span="12">
-          <el-form-item label="需求附件（可多选）" class="upload-field">
-            <label class="upload-dropzone" @dragover.prevent @drop.prevent="handleDroppedAttachments">
-              <input class="upload-input" type="file" multiple @change="handleAttachmentChange" />
-              <span class="upload-dropzone-title">点击选择或直接拖入需求附件</span>
-              <span class="upload-dropzone-desc">Word、PDF、Excel 或其他需求材料都可以</span>
-            </label>
-            <ul v-if="attachmentFiles.length" class="file-list">
-              <li v-for="file in attachmentFiles" :key="fileIdentity(file)" class="file-list-item">
-                <span class="file-list-name">{{ file.name }}</span>
-                <el-button v-if="canPreviewFile(file)" link type="primary" @click.stop.prevent="previewLocalFile(file)">预览</el-button>
-              </li>
-            </ul>
-          </el-form-item>
-        </el-col>
-      </el-row>
-      </el-form>
-    </div>
+      </el-tab-pane>
+      <el-tab-pane label="企微审批" name="wecom">
+        <template v-if="fromWecom && createDialogVisible">
+          <WecomApprovalPicker
+            ref="wecomPicker"
+            :disabled="submitting"
+            :readonly="!canCreateRecord"
+            :owners="wecomOwners"
+            :groups="wecomGroups"
+            :default-owner="createForm.developmentOwnerUserName"
+            :default-group="createProjectGroup"
+            @previewed="applyWecomPreviewed"
+          />
+          <!-- 收录表单只有能收录的人看得到；没有录入权限的人只读查看自己的审批单。 -->
+          <el-form v-if="canCreateRecord" label-position="top" :disabled="submitting" class="wecom-assignment">
+            <el-form-item :label="individualWecom ? '默认研发负责人' : '研发负责人'" :required="!individualWecom">
+              <el-select
+                v-model="createForm.developmentOwnerUserName"
+                filterable
+                clearable
+                placeholder="选择研发负责人"
+                style="width: 100%"
+                @change="markCreateOwnerEdited"
+              >
+                <el-option
+                  v-for="developer in developmentDeveloperSelectOptions()"
+                  :key="developer.userName"
+                  :label="formatDeveloperOption(developer)"
+                  :value="developer.userName"
+                >
+                  <div class="user-option">
+                    <span class="user-option-name">{{ developer.userName }}</span>
+                    <span class="user-option-meta">{{ developer.displayName || developer.userName }}</span>
+                  </div>
+                </el-option>
+              </el-select>
+              <div v-if="createOwnerFromSuggestion" class="create-field-hint">已按所选审批单表单的「开发负责人」预选</div>
+            </el-form-item>
+            <el-form-item :label="individualWecom ? '默认业务线' : '业务线'" :required="!individualWecom">
+              <el-select
+                v-model="createProjectGroup"
+                clearable
+                filterable
+                style="width: 100%"
+                placeholder="选择业务线"
+              >
+                <el-option
+                  v-for="item in projectGroups"
+                  :key="item.id"
+                  :label="formatProjectGroupOption(item)"
+                  :value="item.businessLineCode"
+                  :disabled="item.enabled === false"
+                >
+                  <div class="project-group-option">
+                    <span class="project-group-option-name">{{ businessLineLabel(item.businessLineCode, item.businessLineName) }}</span>
+                    <span class="project-group-option-meta">{{ item.gitlabGroupName || '未配置 GitLab 组' }}</span>
+                  </div>
+                </el-option>
+              </el-select>
+            </el-form-item>
+            <el-form-item label="研发规范">
+              <el-select v-model="createForm.developmentStandard" style="width: 100%">
+                <el-option label="SDD（按知识库 SDD 流程做设计评估与任务拆解）" value="SDD" />
+                <el-option label="常规（沿用现有 AI 研发任务）" value="STANDARD" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="开发数字员工">
+              <el-select v-model="createForm.aiAgentId" clearable filterable
+                         placeholder="使用系统默认" style="width: 100%">
+                <el-option v-for="agent in createAgentOptions" :key="agent.id" :label="agent.name" :value="agent.id" />
+              </el-select>
+            </el-form-item>
+          </el-form>
+        </template>
+      </el-tab-pane>
+    </el-tabs>
 
     <template #footer>
-      <el-button :disabled="submitting" @click="createDialogVisible = false">取消</el-button>
+      <el-button :disabled="createBusy" @click="createDialogVisible = false">{{ canCreateRecord ? '取消' : '关闭' }}</el-button>
       <el-button
+        v-if="fromRequest"
+        type="primary"
+        :loading="requestSubmitting"
+        :disabled="createBusy || !requestPanel"
+        @click="submitCreateRequest"
+      >提交</el-button>
+      <el-button
+        v-else-if="canCreateRecord"
         type="primary"
         :loading="submitting"
-        :disabled="submitting || (fromWecom && (!wecomPicker || wecomPicker.blocked))"
+        :disabled="createBusy || !wecomPicker || wecomPicker.blocked"
         @click="submitCreate"
       >{{ submitCreateLabel }}</el-button>
     </template>
@@ -6228,7 +6246,6 @@ onMounted(loadBaseData)
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  /* el-row 栅格左右各外扩 8px，正文成为滚动容器后不能让它带出横向滚动条。 */
   overflow-x: hidden;
 }
 
@@ -6237,15 +6254,32 @@ onMounted(loadBaseData)
   flex-direction: column;
 }
 
-.create-dialog-content {
+/* 页签本身与页签内容都纵向 flex：企微审批页签里列表与预览撑满剩余高度，新建需求单页签里表单按内容高度排。 */
+.create-tabs {
   display: flex;
   flex-direction: column;
   /* 只增长不收缩：视口够高时把剩余高度让给列表与预览，不够高时保持内容高度，由正文滚动。 */
   flex: 1 0 auto;
 }
 
-.create-source {
-  margin-bottom: 16px;
+.create-tabs :deep(.el-tabs__content) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+
+.create-tabs :deep(.el-tab-pane) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+
+.create-field-hint {
+  width: 100%;
+  margin-top: 4px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 @media (min-width: 680px) {
@@ -6844,6 +6878,25 @@ onMounted(loadBaseData)
   line-height: 1.8;
 }
 
+.demand-status-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+/* 需求状态下方的小字：当前这一步由谁处理，例如「研发负责人：石浩」。 */
+.stage-handler {
+  max-width: 100%;
+  color: #8a94a6;
+  font-size: 12px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: help;
+}
+
 .demand-status-chip {
   display: inline-flex;
   align-items: center;
@@ -7140,67 +7193,6 @@ onMounted(loadBaseData)
   word-break: break-word;
   font-family: inherit;
   line-height: 1.6;
-}
-
-.file-list {
-  margin: 12px 0 0;
-  padding-left: 18px;
-  color: var(--el-text-color-secondary);
-}
-
-.file-list-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  line-height: 1.7;
-}
-
-.file-list-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.upload-panel-row {
-  margin-top: 16px;
-}
-
-.upload-dropzone {
-  display: flex;
-  min-height: 200px;
-  width: 100%;
-  cursor: pointer;
-  flex-direction: column;
-  justify-content: center;
-  gap: 10px;
-  border: 1px dashed var(--el-border-color-darker);
-  border-radius: 14px;
-  background: linear-gradient(180deg, var(--el-fill-color-extra-light), #fff);
-  padding: 24px;
-  box-sizing: border-box;
-}
-
-.upload-dropzone--compact {
-  min-height: 112px;
-  padding: 16px;
-}
-
-.upload-dropzone-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
-.upload-dropzone-subtitle,
-.upload-dropzone-desc {
-  color: var(--el-text-color-secondary);
-  line-height: 1.6;
-}
-
-.upload-input {
-  width: 100%;
 }
 
 .preview-image {

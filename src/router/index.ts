@@ -228,6 +228,13 @@ const router = createRouter({
           meta: { title: 'Function Call', activeMenu: '/system/function-call', permission: 'ops:function-call:view' },
         },
         {
+          // REQ-d4ba7da5：立项审批的节点链与阶段处理人，按需求类型配置
+          path: 'system/intake-flow',
+          name: 'system-intake-flow',
+          component: () => import('@/views/system/IntakeFlowConfigView.vue'),
+          meta: { title: '需求审批流配置', activeMenu: '/system/intake-flow', permission: 'intake:flow:manage' },
+        },
+        {
           path: 'ops',
           redirect: '/ops/monitors',
         },
@@ -281,6 +288,20 @@ const router = createRouter({
           name: 'demands-board',
           component: () => import('@/views/intake/IntakeBoardView.vue'),
           meta: { title: '需求看板', activeMenu: '/demands/board', permission: 'intake:board:view' },
+        },
+        {
+          // REQ-d4ba7da5：提出人看自己提的需求单与研发进度
+          path: 'demands/my-requests',
+          name: 'demands-my-requests',
+          component: () => import('@/views/intake/IntakeRequestListView.vue'),
+          meta: { title: '我的需求单', activeMenu: '/demands/my-requests', permission: 'intake:request:view' },
+        },
+        {
+          // REQ-d4ba7da5：立项审批里当前轮到我的节点，以及我处理过的
+          path: 'demands/pending-approvals',
+          name: 'demands-pending-approvals',
+          component: () => import('@/views/intake/IntakeApprovalListView.vue'),
+          meta: { title: '待我审批', activeMenu: '/demands/pending-approvals', permission: 'intake:approval:view' },
         },
         {
           path: 'demands/tickets',

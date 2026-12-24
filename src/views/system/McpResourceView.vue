@@ -44,6 +44,7 @@ import {
   type AccessClientKey,
   type AccessClientVerification,
 } from './mcpClientAccess'
+import { copyTextToClipboard } from './userManagement'
 import McpApprovalPanel from './McpApprovalPanel.vue'
 import McpGovernancePanel from './McpGovernancePanel.vue'
 import McpPluginAccessPanel from './McpPluginAccessPanel.vue'
@@ -319,7 +320,7 @@ async function loadAccess() {
 
 async function copyText(text: string, message: string) {
   try {
-    await navigator.clipboard.writeText(text)
+    await copyTextToClipboard(text)
     ElMessage.success(message)
   } catch (error) {
     ElMessage.error('复制失败，请手动选择文本复制')
