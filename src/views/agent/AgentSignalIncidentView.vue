@@ -7,7 +7,7 @@ import SignalIncidentPanel from '@/views/ops/patrol/SignalIncidentPanel.vue'
 </script>
 
 <template>
-  <div class="page-card">
+  <div class="page-card page-card--padded">
     <SignalIncidentPanel />
   </div>
 </template>

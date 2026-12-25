@@ -7,7 +7,7 @@ import OncallRosterPanel from '@/views/ops/patrol/OncallRosterPanel.vue'
 </script>
 
 <template>
-  <div class="page-card">
+  <div class="page-card page-card--padded">
     <OncallRosterPanel />
   </div>
 </template>

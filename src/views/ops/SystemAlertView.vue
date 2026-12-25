@@ -1254,6 +1254,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .system-alert-page {
+  padding: 24px;
   display: flex;
   flex-direction: column;
   gap: 18px;
