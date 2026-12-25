@@ -29,10 +29,10 @@ const testResult = ref<PersonalAiKeyTestResult | null>(null)
 
 const busy = computed(() => loading.value || testing.value || saving.value)
 const configured = computed(() => Boolean(context.value?.configured))
-/** 开关关闭时登记、替换与验证不可用；删除仍然可用，用来清掉已登记的密钥。 */
-const writable = computed(() => Boolean(context.value?.featureEnabled) && !busy.value && Boolean(apiKey.value.trim()))
+/** 载入完成、没有进行中的操作且输入框有内容时，才能验证或保存。 */
+const writable = computed(() => context.value !== null && !busy.value && Boolean(apiKey.value.trim()))
 const employees = computed(() => context.value?.privateEmployees ?? [])
-/** 当前正在用这把密钥的员工；功能开关关闭时名下的私有员工都回落到别的密钥，这里为空。 */
+/** 当前正在用这把密钥的员工。 */
 const usingThisKey = computed(() => employees.value.filter(item => item.aiKeySource === 'OWNER'))
 /** 这次操作会让密钥来源发生变化的员工：保存后是名下全部私有员工，替换或删除时是正在用它的员工。 */
 const affected = computed(() => (configured.value ? usingThisKey.value : employees.value))
@@ -181,15 +181,7 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
     <el-skeleton v-else-if="!context" animated :rows="4" />
     <template v-else>
       <el-alert
-        v-if="!context.featureEnabled"
-        type="info"
-        :closable="false"
-        show-icon
-        title="个人 AI 密钥功能未启用（AI_KEY_FEATURE_DISABLED）"
-        description="启用后，已登记的密钥才会被私有数字员工使用；现在可以删除，登记与验证暂不可用。"
-      />
-      <el-alert
-        v-else-if="!context.publicKeyConfigured"
+        v-if="!context.publicKeyConfigured"
         type="info"
         :closable="false"
         show-icon
@@ -211,7 +203,7 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
             show-password
             autocomplete="new-password"
             :maxlength="512"
-            :disabled="busy || !context?.featureEnabled"
+            :disabled="busy"
             :placeholder="configured ? '验证或替换时输入新的密钥' : '粘贴密钥，保存后只显示末 4 位'"
           />
         </el-form-item>

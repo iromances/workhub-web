@@ -70,11 +70,14 @@ test('AI 配置卡片：明文只留在输入框里，保存或离开即清空�
   assert.match(card, /context\.value = await savePersonalAiKey\(key\)\s*clearInput\(\)/)
 })
 
-test('AI 配置卡片：开关关闭时提示未启用，登记与验证不可用但可以删除；替换与删除前列出受影响的私有数字员工', () => {
+test('AI 配置卡片：个人 AI 密钥没有总开关，载入后即可登记与验证；替换与删除前列出受影响的私有数字员工', () => {
   const card = read('../src/views/system/PersonalAiKeyCard.vue')
-  assert.match(card, /v-if="!context\.featureEnabled"[\s\S]*?AI_KEY_FEATURE_DISABLED/)
-  assert.match(card, /:disabled="busy \|\| !context\?\.featureEnabled"/)
-  assert.match(card, /const writable = computed\(\(\) => Boolean\(context\.value\?\.featureEnabled\) && !busy\.value && Boolean\(apiKey\.value\.trim\(\)\)\)/)
+  const api = read('../src/api/personal-ai-key.ts')
+  // 个人 AI 密钥没有总开关：接口不返回 featureEnabled，卡片也没有「功能未启用」的提示与禁用
+  assert.doesNotMatch(card, /featureEnabled|AI_KEY_FEATURE_DISABLED|功能未启用/)
+  assert.doesNotMatch(api, /featureEnabled/)
+  assert.match(card, /const writable = computed\(\(\) => context\.value !== null && !busy\.value && Boolean\(apiKey\.value\.trim\(\)\)\)/)
+  assert.match(card, /:maxlength="512"\s+:disabled="busy"/)
   assert.match(card, /<el-button type="danger" plain :disabled="busy" @click="remove">删除<\/el-button>/)
   // 清单始终列名下全部私有员工并注明各自当前的密钥来源；会改变来源的员工：保存后是全部，替换或删除时是正在用它的
   assert.match(card, /const usingThisKey = computed\(\(\) => employees\.value\.filter\(item => item\.aiKeySource === 'OWNER'\)\)/)
@@ -84,7 +87,7 @@ test('AI 配置卡片：开关关闭时提示未启用，登记与验证不可�
   assert.match(card, /await confirmLines\(configured\.value \? '替换个人 AI 密钥' : '保存个人 AI 密钥', '保存后将使用这把密钥'\)/)
   assert.match(card, /await confirmLines\('删除个人 AI 密钥', '删除后将改回公共密钥'\)/)
   // 公共 AI 密钥未填写只是一个说明，不是接口返回的失败原因
-  assert.match(card, /title="公共 AI 密钥尚未填写"/)
+  assert.match(card, /<el-alert\s+v-if="!context\.publicKeyConfigured"\s+type="info"[\s\S]*?title="公共 AI 密钥尚未填写"/)
   assert.doesNotMatch(card, /AI_KEY_NOT_CONFIGURED/)
 })
 
