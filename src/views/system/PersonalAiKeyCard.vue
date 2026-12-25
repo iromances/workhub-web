@@ -12,11 +12,14 @@ import {
   type PersonalAiKeySource,
   type PersonalAiKeyTestResult,
 } from '@/api/personal-ai-key'
+import { fetchSystemConfigs, updateSystemConfig } from '@/api/system-config'
 import { useAuthStore } from '@/stores/auth'
+import type { SysConfigItem } from '@/types/work-item'
 
 /**
  * 「我的」页面里的「AI 配置」（REQ-d3447596）：登记、替换、删除、验证本人的个人 AI 密钥，并说明它影响名下哪些私有数字员工。
  * 输入框里的明文只在提交时使用：保存或离开页面即清空，页面上自始至终只显示掩码。
+ * 管理员在这里直接填写公共 AI 密钥（系统配置里的 ai / publicApiKey），复用系统配置接口，系统配置页保持原样。
  */
 const auth = useAuthStore()
 const context = ref<PersonalAiKeyContext | null>(null)
@@ -26,6 +29,9 @@ const apiKey = ref('')
 const testing = ref(false)
 const saving = ref(false)
 const testResult = ref<PersonalAiKeyTestResult | null>(null)
+const publicKeyRow = ref<SysConfigItem | null>(null)
+const publicKeyValue = ref('')
+const savingPublic = ref(false)
 
 const busy = computed(() => loading.value || testing.value || saving.value)
 const configured = computed(() => Boolean(context.value?.configured))
@@ -36,6 +42,15 @@ const employees = computed(() => context.value?.privateEmployees ?? [])
 const usingThisKey = computed(() => employees.value.filter(item => item.aiKeySource === 'OWNER'))
 /** 这次操作会让密钥来源发生变化的员工：保存后是名下全部私有员工，替换或删除时是正在用它的员工。 */
 const affected = computed(() => (configured.value ? usingThisKey.value : employees.value))
+/** 公共 AI 密钥只有能改系统配置的管理员能在这里填写，与系统配置页的编辑权限一致。 */
+const canManagePublic = computed(() => auth.hasAnyPermission(['system:config:update', 'system:config:manage']))
+/** 公共密钥未填写时的说明：管理员指向下方填写区，其他人请管理员处理。 */
+const publicKeyAlert = computed(() => {
+  if (context.value?.publicKeyConfigured) return ''
+  return canManagePublic.value
+    ? '平台数字员工在 ZCode 通道使用它，未填写时用服务器 ZCode 配置里的密钥；私有数字员工不使用公共密钥。可在下方直接填写。'
+    : '平台数字员工在 ZCode 通道使用它，未填写时用服务器 ZCode 配置里的密钥；私有数字员工不使用公共密钥。请联系管理员填写。'
+})
 
 const SOURCE_LABELS: Record<PersonalAiKeySource, string> = {
   PUBLIC: '公共 AI 密钥',
@@ -83,7 +98,10 @@ async function load() {
   loadFailed.value = ''
   try {
     const result = await fetchPersonalAiKey()
-    if (current === generation) context.value = result
+    if (current === generation) {
+      context.value = result
+      void loadPublicKey(current)
+    }
   } catch (cause) {
     if (current === generation) loadFailed.value = errorMessage(cause, '加载个人 AI 密钥失败')
   } finally {
@@ -96,7 +114,54 @@ function reset() {
   context.value = null
   loadFailed.value = ''
   testing.value = saving.value = loading.value = false
+  publicKeyRow.value = null
+  publicKeyValue.value = ''
+  savingPublic.value = false
   clearInput()
+}
+
+/** 管理员的公共密钥填写区：取系统配置里的 ai / publicApiKey 行（迁移已预置）；取不到时保存前会提示。 */
+async function loadPublicKey(current: number) {
+  if (!canManagePublic.value) return
+  try {
+    const rows = await fetchSystemConfigs({ configGroup: 'ai' })
+    if (current === generation) publicKeyRow.value = rows.find(item => item.configKey === 'publicApiKey') ?? null
+  } catch {
+    // 公共密钥区加载失败不挡个人密钥的使用，保存时会给出提示
+  }
+}
+
+async function savePublicKey() {
+  const row = publicKeyRow.value
+  const key = publicKeyValue.value.trim()
+  if (!row || busy.value || savingPublic.value || !key) return
+  if (key.length > 512 || /[\s\u0000-\u001f]/.test(key)) {
+    ElMessage.error('AIServer Key 须为 1 到 512 个字符且不含空白')
+    return
+  }
+  try {
+    await ElMessageBox.confirm('保存后平台数字员工在 ZCode 通道将使用这把密钥。', '保存公共 AI 密钥',
+      { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' })
+  } catch { return }
+  savingPublic.value = true
+  try {
+    await updateSystemConfig(row.id, {
+      configGroup: 'ai',
+      configKey: 'publicApiKey',
+      configName: row.configName,
+      valueType: 'SECRET',
+      value: key,
+      enabled: row.enabled,
+      remark: row.remark || undefined,
+    })
+    publicKeyValue.value = ''
+    await load()
+    ElMessage.success('公共 AI 密钥已保存，下一轮起生效')
+  } catch (cause) {
+    ElMessage.error(errorMessage(cause, '保存公共 AI 密钥失败'))
+  } finally {
+    savingPublic.value = false
+  }
 }
 
 async function runTest() {
@@ -187,7 +252,7 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
         :closable="false"
         show-icon
         title="公共 AI 密钥尚未填写"
-        description="平台数字员工在 ZCode 通道使用它（未填写时用服务器 ZCode 配置里的密钥）。由管理员在「系统配置」页的 ai / publicApiKey 一行填写（值类型为敏感值）。私有数字员工不使用公共密钥，必须由归属人在这里登记密钥后才能执行。"
+        :description="publicKeyAlert"
       />
 
       <dl v-if="configured" class="key-facts">
@@ -232,6 +297,30 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
         </ul>
         <p v-else class="muted">你名下没有私有员工，这把密钥暂不会被使用。</p>
       </div>
+
+      <!-- 管理员在这里直接填写公共 AI 密钥：写回系统配置的 ai / publicApiKey，系统配置页保持原样 -->
+      <template v-if="canManagePublic">
+        <el-divider class="public-divider" />
+        <div class="public-key">
+          <h4>公共 AI 密钥（管理员）</h4>
+          <p class="muted">平台数字员工在 ZCode 通道使用它，未填写时用服务器 ZCode 配置里的密钥；私有数字员工不使用公共密钥。</p>
+          <el-form label-position="top" class="key-form" @submit.prevent="savePublicKey">
+            <el-form-item label="AIServer Key">
+              <el-input
+                v-model="publicKeyValue"
+                type="password"
+                show-password
+                autocomplete="new-password"
+                :maxlength="512"
+                :placeholder="context.publicKeyConfigured ? '已填写，输入新密钥保存即替换' : '粘贴公共密钥，保存后状态更新为已填写'"
+              />
+            </el-form-item>
+            <div class="actions">
+              <el-button type="primary" :loading="savingPublic" :disabled="busy || !publicKeyValue.trim()" @click="savePublicKey">保存公共密钥</el-button>
+            </div>
+          </el-form>
+        </div>
+      </template>
     </template>
   </section>
 </template>
@@ -249,7 +338,7 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
 .test-result { margin: 0; font-size: 13px; }
 .test-result.ok { color: var(--el-color-success-dark-2); }
 .test-result.failed { color: var(--el-color-danger-dark-2); }
-.employees h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.employees h4, .public-key h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 .employees ul { margin: 0; padding-left: 20px; }
 .employees li { line-height: 24px; }
 .muted { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; }

@@ -85,8 +85,15 @@ test('AI 配置卡片：个人 AI 密钥没有总开关，载入后即可登记�
   // 私有员工未登记密钥（NONE）显示无法执行，而不是“当前用某密钥”
   assert.match(card, /NONE: '未登记个人密钥，无法执行'/)
   assert.match(card, /if \(item\.aiKeySource === 'NONE'\) return \[item\.enabled \? '' : '已停用', '未登记 AIServer Key，无法执行'\]/)
-  // 公共密钥提示说明管理员在系统配置里填写；私有员工不用公共密钥
-  assert.match(card, /description="平台数字员工在 ZCode 通道使用它（未填写时用服务器 ZCode 配置里的密钥）。由管理员在「系统配置」页的 ai \/ publicApiKey 一行填写（值类型为敏感值）。私有数字员工不使用公共密钥，必须由归属人在这里登记密钥后才能执行。"/)
+  // 公共密钥提示按权限给说法；管理员在「我的」里直接填写公共密钥（写回 ai / publicApiKey），系统配置页保持原样
+  assert.match(card, /<el-alert\s+v-if="!context\.publicKeyConfigured"\s+type="info"[\s\S]*?title="公共 AI 密钥尚未填写"\s+:description="publicKeyAlert"/)
+  assert.match(card, /可在下方直接填写。'/)
+  assert.match(card, /请联系管理员填写。'/)
+  assert.match(card, /const canManagePublic = computed\(\(\) => auth\.hasAnyPermission\(\['system:config:update', 'system:config:manage'\]\)\)/)
+  assert.match(card, /import \{ fetchSystemConfigs, updateSystemConfig \} from '@\/api\/system-config'/)
+  assert.match(card, /<template v-if="canManagePublic">[\s\S]*?<h4>公共 AI 密钥（管理员）<\/h4>/)
+  assert.match(card, /await updateSystemConfig\(row\.id, \{[\s\S]*?configKey: 'publicApiKey',[\s\S]*?valueType: 'SECRET',/)
+  assert.match(card, /await ElMessageBox\.confirm\('保存后平台数字员工在 ZCode 通道将使用这把密钥。', '保存公共 AI 密钥'/)
   // 清单始终列名下全部私有员工并注明各自当前的密钥来源；会改变来源的员工：保存后是全部，替换或删除时是正在用它的
   assert.match(card, /const usingThisKey = computed\(\(\) => employees\.value\.filter\(item => item\.aiKeySource === 'OWNER'\)\)/)
   assert.match(card, /const affected = computed\(\(\) => \(configured\.value \? usingThisKey\.value : employees\.value\)\)/)
