@@ -303,7 +303,6 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
         <el-divider class="public-divider" />
         <div class="public-key">
           <h4>公共 AI 密钥（管理员）</h4>
-          <p class="muted">平台数字员工在 ZCode 通道使用它，未填写时平台数字员工无法执行；私有数字员工不使用公共密钥。</p>
           <el-form label-position="top" class="key-form" @submit.prevent="savePublicKey">
             <el-form-item label="AIServer Key">
               <el-input
