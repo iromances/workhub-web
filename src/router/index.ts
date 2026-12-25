@@ -134,6 +134,13 @@ const router = createRouter({
           redirect: '/demands/tickets',
         },
         {
+          // REQ-e28a2785：技能中心。公司技能和私人技能，AI 场景和数字员工引用技能
+          path: 'skills',
+          name: 'skills',
+          component: () => import('@/views/skill/SkillCenterView.vue'),
+          meta: { title: '技能中心', activeMenu: '/skills', permission: 'skill:view' },
+        },
+        {
           path: 'projects',
           redirect: '/projects/list',
         },
@@ -308,6 +315,20 @@ const router = createRouter({
           name: 'demands-tickets',
           component: () => import('@/views/intake/IterationTicketListView.vue'),
           meta: { title: '工单中心', activeMenu: '/demands/tickets', permission: 'demand:ticket:view' },
+        },
+        {
+          // REQ-e28a2785：用例库，挂在「需求管理」目录下（左边业务线 → 系统 → 模块树，右边用例）
+          path: 'demands/cases',
+          name: 'demands-cases',
+          component: () => import('@/views/test/TestCaseLibraryView.vue'),
+          meta: { title: '用例库', activeMenu: '/demands/cases', permission: 'test:case:view' },
+        },
+        {
+          // REQ-e28a2785：测试轮次详情，从需求「测试」页签的轮次列表进入
+          path: 'demands/test-rounds/:id',
+          name: 'demands-test-round',
+          component: () => import('@/views/test/TestRoundView.vue'),
+          meta: { title: '测试轮次', activeMenu: '/demands/list', permission: 'test:round:view' },
         },
         {
           // REQ-8537152e v1.16：巡检中心原来的地址（入口曾在工单中心页头），现在跳到 /agents/patrol-center

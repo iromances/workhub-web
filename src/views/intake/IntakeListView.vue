@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import IntakeTestDeploymentPanel from './IntakeTestDeploymentPanel.vue'
+import IntakeTestPanel from './IntakeTestPanel.vue'
+import { requestTestWaiver } from './intakeTestGate'
 import type { TestDeploymentRequest } from '@/types/test-deployment'
 
 import { ArrowLeft, ArrowRight, CircleCheckFilled, CircleCloseFilled, Clock, Close, DocumentCopy, EditPen, Loading, Picture, Plus, Refresh } from '@element-plus/icons-vue'
@@ -2216,7 +2218,14 @@ async function submitStageAction() {
         ? stageActionForm.aiDevelopmentEnabled
         : undefined,
     }
-    const detail = await advanceIntakeStage(stageActionRow.value.id, payload)
+    // REQ-e28a2785：「测试通过」先过测试门禁；被拦且能放行的，问一句理由随请求提交
+    let testWaiverReason: string | undefined
+    if (stageActionForm.action === 'PASS_TESTING') {
+      const waiver = await requestTestWaiver(stageActionRow.value.id)
+      if (waiver.kind === 'STOPPED') return
+      testWaiverReason = waiver.kind === 'WAIVED' ? waiver.reason : undefined
+    }
+    const detail = await advanceIntakeStage(stageActionRow.value.id, { ...payload, testWaiverReason })
     if (selectedDetail.value?.id === detail.id) {
       selectedDetail.value = detail
       if (isDevelopmentRequirement(detail)) {
@@ -5680,6 +5689,11 @@ onMounted(loadBaseData)
                   />
                 </div>
               </div>
+            </el-tab-pane>
+
+            <!-- REQ-e28a2785：测试页签。测试负责人、提测信息、测试点覆盖、关联用例；有「用例库」权限才显示 -->
+            <el-tab-pane v-if="isDevelopmentRequirement(selectedDetail) && authStore.hasPermission('test:case:view')" label="测试" name="test">
+              <IntakeTestPanel :key="'test-panel-' + selectedDetail.id" :intake-id="selectedDetail.id" />
             </el-tab-pane>
 
             <el-tab-pane :label="formatTodoTabLabel(activeDetailTodoCount)" name="todos">
