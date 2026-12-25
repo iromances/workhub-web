@@ -14,7 +14,6 @@ export interface PersonalAiKeyEmployee {
 }
 
 export interface PersonalAiKeyContext {
-  featureEnabled: boolean
   configured: boolean
   mask: string | null
   updatedAt: string | null
