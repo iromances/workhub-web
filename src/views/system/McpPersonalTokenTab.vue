@@ -17,7 +17,7 @@ onActivated(refreshManagementTab)
 <template>
   <el-alert v-if="mcp.failed" type="warning" :closable="false" show-icon>
     <template #title>
-      个人令牌权限获取失败
+      MCP 令牌权限获取失败
       <el-button link type="primary" @click="mcp.refresh">重试</el-button>
     </template>
   </el-alert>
@@ -26,6 +26,6 @@ onActivated(refreshManagementTab)
     :context="mcp.context"
     @refresh="mcp.refresh"
   />
-  <el-empty v-else-if="mcp.context" description="当前账号没有个人访问令牌权限" />
+  <el-empty v-else-if="mcp.context" description="当前账号没有 MCP 令牌权限" />
   <el-skeleton v-else-if="!mcp.failed" animated :rows="4" />
 </template>
