@@ -375,7 +375,6 @@ router.beforeEach(async (to) => {
   }
   const permission = to.meta.permission as string | undefined
   if (!authStore.hasPermission(permission)) {
-    if (to.name === 'dashboard') return { name: 'system-mcp-resources' }
     return '/403'
   }
   return true
