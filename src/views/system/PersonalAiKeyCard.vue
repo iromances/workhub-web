@@ -44,12 +44,12 @@ const usingThisKey = computed(() => employees.value.filter(item => item.aiKeySou
 const affected = computed(() => (configured.value ? usingThisKey.value : employees.value))
 /** 公共 AI 密钥只有能改系统配置的管理员能在这里填写，与系统配置页的编辑权限一致。 */
 const canManagePublic = computed(() => auth.hasAnyPermission(['system:config:update', 'system:config:manage']))
-/** 公共密钥未填写时的说明：管理员指向下方填写区，其他人请管理员处理。 */
+/** 公共密钥未填写时的说明：平台数字员工无法执行，服务器 ZCode 配置里的密钥不再兜底。 */
 const publicKeyAlert = computed(() => {
   if (context.value?.publicKeyConfigured) return ''
   return canManagePublic.value
-    ? '平台数字员工在 ZCode 通道使用它，未填写时用服务器 ZCode 配置里的密钥；私有数字员工不使用公共密钥。可在下方直接填写。'
-    : '平台数字员工在 ZCode 通道使用它，未填写时用服务器 ZCode 配置里的密钥；私有数字员工不使用公共密钥。请联系管理员填写。'
+    ? '平台数字员工在 ZCode 通道使用它，未填写时平台数字员工无法执行（服务器 ZCode 配置里的密钥不再兜底）；私有数字员工不使用公共密钥。可在下方直接填写。'
+    : '平台数字员工在 ZCode 通道使用它，未填写时平台数字员工无法执行（服务器 ZCode 配置里的密钥不再兜底）；私有数字员工不使用公共密钥。请联系管理员填写。'
 })
 
 const SOURCE_LABELS: Record<PersonalAiKeySource, string> = {
@@ -303,7 +303,7 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
         <el-divider class="public-divider" />
         <div class="public-key">
           <h4>公共 AI 密钥（管理员）</h4>
-          <p class="muted">平台数字员工在 ZCode 通道使用它，未填写时用服务器 ZCode 配置里的密钥；私有数字员工不使用公共密钥。</p>
+          <p class="muted">平台数字员工在 ZCode 通道使用它，未填写时平台数字员工无法执行；私有数字员工不使用公共密钥。</p>
           <el-form label-position="top" class="key-form" @submit.prevent="savePublicKey">
             <el-form-item label="AIServer Key">
               <el-input
