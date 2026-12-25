@@ -4,7 +4,7 @@ import IntakeTestPanel from './IntakeTestPanel.vue'
 import { requestTestWaiver } from './intakeTestGate'
 import type { TestDeploymentRequest } from '@/types/test-deployment'
 
-import { ArrowLeft, ArrowRight, CircleCheckFilled, CircleCloseFilled, Clock, Close, DocumentCopy, EditPen, Loading, Picture, Plus, Refresh } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, CircleCheckFilled, CircleCloseFilled, Clock, Close, DocumentCopy, EditPen, Loading, Picture, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -236,15 +236,89 @@ const clarificationAnalysisSubmitting = ref(false)
 const clarificationReplySubmittingKey = ref('')
 
 const filters = reactive({
-  approvalCode: '',
-  proposerName: '',
-  developmentOwnerUserName: '',
-  requirementName: '',
+  keyword: '',
   businessLine: '',
   requirementType: '',
   demandStatus: '',
   releasedDateRange: [] as string[] | null,
 })
+
+/** 搜索区里可选的条件字段，顺序即「添加条件」时的默认顺序；每个字段最多一组，组与组之间是「并且」。 */
+const searchConditionFieldOrder = ['businessLine', 'requirementType', 'demandStatus'] as const
+type SearchConditionField = (typeof searchConditionFieldOrder)[number]
+type SearchCondition = { key: number; field: SearchConditionField }
+const searchFieldLabels: Record<SearchConditionField, string> = {
+  businessLine: '业务线',
+  requirementType: '需求类型',
+  demandStatus: '需求状态',
+}
+const searchConditionLabels = ['第一组', '第二组', '第三组']
+
+// 禅道式搜索区：常显行只放关键词、上线日期和按钮；点「搜索」展开条件区，先选字段再出对应控件。
+const searchOpen = ref(false)
+/** 条件的值存在 filters 里，这里只记排了哪几组，改字段时把原字段的值清掉，避免看不见的条件继续生效。 */
+const searchConditions = reactive<SearchCondition[]>([])
+let searchConditionSeq = 0
+
+const activeConditionTags = computed(() =>
+  searchConditions
+    .filter((condition) => filters[condition.field])
+    .map((condition) => ({
+      field: condition.field,
+      text: `${searchFieldLabels[condition.field]}：${conditionValueLabel(condition.field)}`,
+    })),
+)
+
+function conditionValueLabel(field: SearchConditionField) {
+  const value = filters[field]
+  const group = field === 'businessLine' ? projectGroups.value.find((item) => item.businessLineCode === value) : null
+  return group ? businessLineLabel(group.businessLineCode, group.businessLineName) : value
+}
+
+/** 这一组还能换成哪些字段：已被别的组占用的不再出现，所以每个字段最多一组。 */
+function availableConditionFields(condition: SearchCondition) {
+  return searchConditionFieldOrder.filter(
+    (field) => field === condition.field || !searchConditions.some((item) => item.field === field),
+  )
+}
+
+function toggleSearch() {
+  searchOpen.value = !searchOpen.value
+  // 展开时至少留一组：先选字段，选了才出现对应控件
+  if (searchOpen.value && searchConditions.length === 0) addSearchCondition()
+}
+
+function addSearchCondition() {
+  const field = searchConditionFieldOrder.find((item) => !searchConditions.some((condition) => condition.field === item))
+  if (field) searchConditions.push({ key: ++searchConditionSeq, field })
+}
+
+function changeConditionField(condition: SearchCondition, field: SearchConditionField) {
+  if (field === condition.field) return
+  filters[condition.field] = ''
+  condition.field = field
+}
+
+function removeSearchCondition(condition: SearchCondition) {
+  filters[condition.field] = ''
+  const index = searchConditions.indexOf(condition)
+  if (index >= 0) searchConditions.splice(index, 1)
+}
+
+/** 常显行标签上的 ×：去掉这一组并立即重新查询 */
+function removeSearchConditionByField(field: SearchConditionField) {
+  const condition = searchConditions.find((item) => item.field === field)
+  if (!condition) return
+  removeSearchCondition(condition)
+  handleSearch()
+}
+
+/** 搜索区的「重置」只清条件区里的字段，关键词和上线日期不动 */
+function resetSearchConditions() {
+  searchConditions.splice(0)
+  searchConditionFieldOrder.forEach((field) => { filters[field] = '' })
+  handleSearch()
+}
 
 const pagination = reactive({
   page: 1,
@@ -511,10 +585,7 @@ async function loadIntakeRecords() {
   try {
     const releasedDateRange = Array.isArray(filters.releasedDateRange) ? filters.releasedDateRange : []
     const response = await fetchIntakeRecords({
-      approvalCode: filters.approvalCode || undefined,
-      proposerName: filters.proposerName || undefined,
-      developmentOwnerUserName: filters.developmentOwnerUserName || undefined,
-      requirementName: filters.requirementName || undefined,
+      keyword: filters.keyword.trim() || undefined,
       businessLine: filters.businessLine || undefined,
       requirementType: filters.requirementType || undefined,
       demandStatus: filters.demandStatus || undefined,
@@ -540,9 +611,8 @@ async function loadIntakeRecords() {
 
 /** 枢纽风格下「没有符合条件的需求」时的出口：清空筛选条件，页码回到第一页 */
 function clearFilters() {
-  filters.approvalCode = ''
-  filters.proposerName = ''
-  filters.requirementName = ''
+  filters.keyword = ''
+  searchConditions.splice(0)
   filters.businessLine = ''
   filters.requirementType = ''
   filters.demandStatus = ''
@@ -3918,97 +3988,130 @@ onMounted(loadBaseData)
   </div>
 
   <div class="page-card table-card intake-list-page">
-    <el-form inline class="filter-form" @submit.prevent="handleSearch">
-      <el-form-item label="需求编号">
-        <el-input
-          v-model="filters.approvalCode"
-          placeholder="需求编号"
-          clearable
-          style="width: 180px"
-          @keyup.enter="handleSearch"
-        />
-      </el-form-item>
-      <el-form-item label="提出人">
-        <el-input
-          v-model="filters.proposerName"
-          placeholder="提出人"
-          clearable
-          style="width: 180px"
-          @keyup.enter="handleSearch"
-        />
-      </el-form-item>
-      <el-form-item label="研发负责人">
-        <el-select v-model="filters.developmentOwnerUserName" filterable clearable placeholder="研发负责人" style="width: 180px">
-          <el-option
-            v-for="developer in developmentDeveloperSelectOptions()"
-            :key="developer.userName"
-            :label="formatDeveloperOption(developer)"
-            :value="developer.userName"
+    <!-- 筛选区：关键词、上线日期和按钮常显一行；点「搜索」展开禅道式条件区，先选字段再出对应控件。
+         已生效的条件以标签显示在常显行下方，点 × 直接去掉并重新查询。 -->
+    <el-form inline class="filter-form" label-position="left" label-width="88px" @submit.prevent="handleSearch">
+      <div class="filter-row">
+        <el-form-item label="关键词">
+          <el-input
+            v-model="filters.keyword"
+            placeholder="需求编号、提出人、研发负责人或需求名称"
+            clearable
+            style="width: 300px"
+            @keyup.enter="handleSearch"
           />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="需求名称">
-        <el-input
-          v-model="filters.requirementName"
-          placeholder="需求名称"
-          clearable
-          style="width: 180px"
-          @keyup.enter="handleSearch"
-        />
-      </el-form-item>
-      <el-form-item label="业务线">
-        <el-select v-model="filters.businessLine" filterable clearable placeholder="业务线" style="width: 180px">
-          <el-option
-            v-for="item in projectGroups.filter((group) => group.enabled)"
-            :key="item.id"
-            :label="businessLineLabel(item.businessLineCode, item.businessLineName)"
-            :value="item.businessLineCode"
+        </el-form-item>
+        <el-form-item label="上线日期">
+          <el-date-picker
+            v-model="filters.releasedDateRange"
+            type="daterange"
+            start-placeholder="上线开始"
+            end-placeholder="上线结束"
+            range-separator="至"
+            value-format="YYYY/MM/DD"
+            clearable
+            style="width: 260px"
           />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="需求类型">
-        <el-select v-model="filters.requirementType" placeholder="需求类型" clearable style="width: 180px">
-          <el-option label="研发需求" value="研发需求" />
-          <el-option label="数据提取/运维" value="数据提取/运维" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="需求状态">
-        <el-select v-model="filters.demandStatus" placeholder="需求状态" clearable style="width: 180px">
-          <el-option label="已收录" value="已收录" />
-          <el-option label="待澄清" value="待澄清" />
-          <el-option label="待处理" value="待处理" />
-          <el-option label="处理中" value="处理中" />
-          <el-option label="待评估" value="待评估" />
-          <el-option label="待排期" value="待排期" />
-          <el-option label="待设计" value="待设计" />
-          <el-option label="开发中" value="开发中" />
-          <el-option label="开发完成" value="开发完成" />
-          <el-option label="测试中" value="测试中" />
-          <el-option label="待验收" value="待验收" />
-          <el-option label="待上线" value="待上线" />
-          <el-option label="已暂停" value="已暂停" />
-          <el-option label="已完成" value="已完成" />
-          <el-option label="终止关闭" value="终止关闭" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="上线日期">
-        <el-date-picker
-          v-model="filters.releasedDateRange"
-          type="daterange"
-          start-placeholder="上线开始"
-          end-placeholder="上线结束"
-          range-separator="至"
-          value-format="YYYY/MM/DD"
-          clearable
-          style="width: 260px"
-        />
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" @click="handleSearch">查询</el-button>
-      </el-form-item>
-      <el-form-item>
-        <el-button @click="openCreateDialog">{{ createButtonLabel }}</el-button>
-      </el-form-item>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" @click="handleSearch">查询</el-button>
+          <el-button @click="openCreateDialog">{{ createButtonLabel }}</el-button>
+        </el-form-item>
+        <el-button :icon="Search" :type="searchOpen ? 'primary' : 'default'" :plain="searchOpen" @click="toggleSearch">搜索</el-button>
+      </div>
+
+      <!-- 已生效的条件：条件区收起后也看得到，点 × 直接去掉并重新查询 -->
+      <div v-if="activeConditionTags.length" class="search-tags">
+        <el-tag
+          v-for="tag in activeConditionTags"
+          :key="tag.field"
+          closable
+          @close="removeSearchConditionByField(tag.field)"
+        >{{ tag.text }}</el-tag>
+      </div>
+
+      <el-collapse-transition>
+        <div v-show="searchOpen" class="search-panel">
+          <template v-for="(condition, index) in searchConditions" :key="condition.key">
+            <!-- 组与组之间是「并且」，放在两组中间 -->
+            <div v-if="index > 0" class="search-join">并且</div>
+            <div class="search-condition">
+              <span class="search-condition__label">{{ searchConditionLabels[index] }}</span>
+              <el-select
+                :model-value="condition.field"
+                class="search-condition__field"
+                @update:model-value="changeConditionField(condition, $event)"
+              >
+                <el-option
+                  v-for="field in availableConditionFields(condition)"
+                  :key="field"
+                  :label="searchFieldLabels[field]"
+                  :value="field"
+                />
+              </el-select>
+              <el-select
+                v-if="condition.field === 'businessLine'"
+                v-model="filters.businessLine"
+                filterable
+                clearable
+                placeholder="请选择业务线"
+                class="search-condition__value"
+              >
+                <el-option
+                  v-for="item in projectGroups.filter((group) => group.enabled)"
+                  :key="item.id"
+                  :label="businessLineLabel(item.businessLineCode, item.businessLineName)"
+                  :value="item.businessLineCode"
+                />
+              </el-select>
+              <el-select
+                v-else-if="condition.field === 'requirementType'"
+                v-model="filters.requirementType"
+                clearable
+                placeholder="请选择需求类型"
+                class="search-condition__value"
+              >
+                <el-option label="研发需求" value="研发需求" />
+                <el-option label="数据提取/运维" value="数据提取/运维" />
+              </el-select>
+              <el-select
+                v-else
+                v-model="filters.demandStatus"
+                clearable
+                placeholder="请选择需求状态"
+                class="search-condition__value"
+              >
+                <el-option label="已收录" value="已收录" />
+                <el-option label="待澄清" value="待澄清" />
+                <el-option label="待处理" value="待处理" />
+                <el-option label="处理中" value="处理中" />
+                <el-option label="待评估" value="待评估" />
+                <el-option label="待排期" value="待排期" />
+                <el-option label="待设计" value="待设计" />
+                <el-option label="开发中" value="开发中" />
+                <el-option label="开发完成" value="开发完成" />
+                <el-option label="测试中" value="测试中" />
+                <el-option label="待验收" value="待验收" />
+                <el-option label="待上线" value="待上线" />
+                <el-option label="已暂停" value="已暂停" />
+                <el-option label="已完成" value="已完成" />
+                <el-option label="终止关闭" value="终止关闭" />
+              </el-select>
+              <el-button link type="danger" :icon="Close" @click="removeSearchCondition(condition)">删除</el-button>
+            </div>
+          </template>
+          <div class="search-panel__footer">
+            <el-button
+              link
+              type="primary"
+              :icon="Plus"
+              :disabled="searchConditions.length >= searchConditionFieldOrder.length"
+              @click="addSearchCondition"
+            >添加条件</el-button>
+            <el-button @click="resetSearchConditions">重置</el-button>
+          </div>
+        </div>
+      </el-collapse-transition>
     </el-form>
 
     <!-- 枢纽风格：加载失败用页内错误面板加重试；筛选没有结果时给出清空筛选的出口 -->
@@ -6340,6 +6443,79 @@ onMounted(loadBaseData)
 
 .table-card {
   padding: 24px;
+}
+
+/* 筛选区：常显行放关键词、上线日期、按钮和「搜索」；点「搜索」在下方展开条件区。
+   行内间距用 gap 给出：项自带的外边距在行尾也占宽度，会让折行提前。 */
+.filter-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  /* 末行到表单下沿的留白。放在内边距上，不与表单外元素的间距折叠 */
+  padding-bottom: 16px;
+}
+
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+}
+
+.filter-row :deep(.el-form-item) {
+  margin: 0;
+}
+
+/* 已生效的条件标签：单独一行，多了自动换行，常显行的排布不受影响 */
+.search-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 禅道式条件区：每组一行，「第几组」+ 字段下拉 + 对应控件；组与组之间标「并且」；底部是添加条件与重置 */
+.search-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+}
+
+.search-condition {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.search-condition__label {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+
+.search-condition__field {
+  width: 132px;
+}
+
+.search-condition__value {
+  width: 260px;
+}
+
+/* 两组之间的「并且」，缩进到字段下拉的下方 */
+.search-join {
+  padding-left: 60px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.search-panel__footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .pagination-wrap {
