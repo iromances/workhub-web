@@ -3,7 +3,7 @@ import http from './http'
 import type { ApiResponse } from '@/types/http'
 
 /** 个人 AI 密钥（REQ-d3447596）：登录即可，只操作本人的密钥。明文只在提交请求时使用，响应里只有掩码。 */
-export type PersonalAiKeySource = 'PUBLIC' | 'OWNER' | 'HOST' | 'PROVIDER'
+export type PersonalAiKeySource = 'PUBLIC' | 'OWNER' | 'HOST' | 'PROVIDER' | 'NONE'
 
 export interface PersonalAiKeyEmployee {
   id: string
@@ -43,6 +43,6 @@ const base = '/ai/personal-key'
 
 export const fetchPersonalAiKey = () => unwrap(http.get<ApiResponse<PersonalAiKeyContext>>(base))
 export const savePersonalAiKey = (apiKey: string) => unwrap(http.put<ApiResponse<PersonalAiKeyContext>>(base, { apiKey }))
-export const deletePersonalAiKey = () => unwrap(http.delete<ApiResponse<{ fallbackCount: number }>>(base))
+export const deletePersonalAiKey = () => unwrap(http.delete<ApiResponse<{ affectedCount: number }>>(base))
 /** 验证草稿密钥：向 AIServer 发一条最小请求并返回状态码，不保存。 */
 export const testPersonalAiKey = (apiKey: string) => unwrap(http.post<ApiResponse<PersonalAiKeyTestResult>>(`${base}/test`, { apiKey }))

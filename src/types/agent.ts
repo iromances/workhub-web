@@ -68,9 +68,9 @@ export interface AgentRunSpec {
   reasoningLevel?: string | null
 }
 /** 轮次详情（过程明细）：运行、配置快照、范围快照、通道绑定与事件。 */
-/** 本轮实际使用的密钥来源：PUBLIC 公共 AI 密钥、OWNER 个人 AI 密钥、HOST 服务器 ZCode 配置密钥、PROVIDER 接入配置密钥。label 只带掩码。 */
+/** 本轮实际使用的密钥来源：PUBLIC 公共 AI 密钥、OWNER 个人 AI 密钥、HOST 服务器 ZCode 配置密钥、PROVIDER 接入配置密钥、NONE 未登记个人密钥（私有员工无法执行）。label 只带掩码。 */
 export interface AgentRunAiKey {
-  source: 'PUBLIC' | 'OWNER' | 'HOST' | 'PROVIDER'
+  source: 'PUBLIC' | 'OWNER' | 'HOST' | 'PROVIDER' | 'NONE'
   label: string
 }
 

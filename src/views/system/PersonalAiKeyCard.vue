@@ -42,14 +42,16 @@ const SOURCE_LABELS: Record<PersonalAiKeySource, string> = {
   OWNER: '个人 AI 密钥',
   HOST: '服务器 ZCode 配置密钥',
   PROVIDER: '接入配置密钥',
+  NONE: '未登记个人密钥，无法执行',
 }
 
 function displayTime(value: string | null) {
   return value?.replace('T', ' ').slice(0, 19) || '—'
 }
 
-/** 员工名后面的说明：已停用，以及它当前用的是哪一路密钥。 */
+/** 员工名后面的说明：已停用，以及它当前用的是哪一路密钥；NONE 是私有员工没登记密钥、无法执行。 */
 function employeeNote(item: PersonalAiKeyEmployee) {
+  if (item.aiKeySource === 'NONE') return [item.enabled ? '' : '已停用', '未登记 AIServer Key，无法执行'].filter(Boolean).join('，')
   return [item.enabled ? '' : '已停用', item.aiKeySource === 'OWNER' ? '' : `当前用${SOURCE_LABELS[item.aiKeySource]}`]
     .filter(Boolean).join('，')
 }
@@ -144,14 +146,14 @@ async function save() {
 async function remove() {
   if (busy.value || !configured.value) return
   try {
-    await confirmLines('删除个人 AI 密钥', '删除后将改回公共密钥')
+    await confirmLines('删除个人 AI 密钥', '删除后名下的私有数字员工将无法执行，直到重新登记')
   } catch { return }
   saving.value = true
   try {
     const result = await deletePersonalAiKey()
     clearInput()
     await load()
-    ElMessage.success(result.fallbackCount ? `已删除，${result.fallbackCount} 个私有数字员工下一轮起改回公共密钥` : '已删除个人 AI 密钥')
+    ElMessage.success(result.affectedCount ? `已删除，${result.affectedCount} 个私有数字员工下一轮起无法执行，重新登记后恢复` : '已删除个人 AI 密钥')
   } catch (cause) {
     ElMessage.error(errorMessage(cause, '删除失败'))
   } finally {
@@ -171,7 +173,6 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
     <div class="card-header">
       <div>
         <h3 id="personal-ai-key-title">AI 配置</h3>
-        <p class="subtitle">个人 AI 密钥只用于你名下的私有数字员工；平台数字员工始终使用公共 AI 密钥。</p>
       </div>
     </div>
 
@@ -186,7 +187,7 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
         :closable="false"
         show-icon
         title="公共 AI 密钥尚未填写"
-        description="没有登记个人密钥的私有数字员工，在 ZCode 通道使用服务器 ZCode 配置里的密钥。"
+        description="平台数字员工在 ZCode 通道使用它（未填写时用服务器 ZCode 配置里的密钥）。由管理员在「系统配置」页的 ai / publicApiKey 一行填写（值类型为敏感值）。私有数字员工不使用公共密钥，必须由归属人在这里登记密钥后才能执行。"
       />
 
       <dl v-if="configured" class="key-facts">
@@ -196,7 +197,7 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
       </dl>
 
       <el-form label-position="top" class="key-form" @submit.prevent="runTest">
-        <el-form-item :label="configured ? '新密钥' : 'API Key'">
+        <el-form-item :label="configured ? '新密钥' : 'AIServer Key'">
           <el-input
             v-model="apiKey"
             type="password"
@@ -238,7 +239,6 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
 <style scoped>
 .personal-ai-key { display: flex; flex-direction: column; gap: 16px; }
 .card-header h3 { margin: 0; font-size: 16px; }
-.card-header .subtitle { margin: 4px 0 0; color: var(--el-text-color-secondary); font-size: 13px; }
 .key-facts { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
 .key-facts div { display: flex; gap: 8px; }
 .key-facts dt { color: var(--el-text-color-secondary); }

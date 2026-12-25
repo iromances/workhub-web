@@ -79,13 +79,21 @@ test('AI 配置卡片：个人 AI 密钥没有总开关，载入后即可登记�
   assert.match(card, /const writable = computed\(\(\) => context\.value !== null && !busy\.value && Boolean\(apiKey\.value\.trim\(\)\)\)/)
   assert.match(card, /:maxlength="512"\s+:disabled="busy"/)
   assert.match(card, /<el-button type="danger" plain :disabled="busy" @click="remove">删除<\/el-button>/)
+  // 文案叫 AIServer Key；没有副标题
+  assert.match(card, /:label="configured \? '新密钥' : 'AIServer Key'"/)
+  assert.doesNotMatch(card, /只用于你名下的私有数字员工/)
+  // 私有员工未登记密钥（NONE）显示无法执行，而不是“当前用某密钥”
+  assert.match(card, /NONE: '未登记个人密钥，无法执行'/)
+  assert.match(card, /if \(item\.aiKeySource === 'NONE'\) return \[item\.enabled \? '' : '已停用', '未登记 AIServer Key，无法执行'\]/)
+  // 公共密钥提示说明管理员在系统配置里填写；私有员工不用公共密钥
+  assert.match(card, /description="平台数字员工在 ZCode 通道使用它（未填写时用服务器 ZCode 配置里的密钥）。由管理员在「系统配置」页的 ai \/ publicApiKey 一行填写（值类型为敏感值）。私有数字员工不使用公共密钥，必须由归属人在这里登记密钥后才能执行。"/)
   // 清单始终列名下全部私有员工并注明各自当前的密钥来源；会改变来源的员工：保存后是全部，替换或删除时是正在用它的
   assert.match(card, /const usingThisKey = computed\(\(\) => employees\.value\.filter\(item => item\.aiKeySource === 'OWNER'\)\)/)
   assert.match(card, /const affected = computed\(\(\) => \(configured\.value \? usingThisKey\.value : employees\.value\)\)/)
   assert.match(card, /<ul v-if="employees\.length">/)
   assert.match(card, /你名下没有私有员工，这把密钥暂不会被使用。/)
   assert.match(card, /await confirmLines\(configured\.value \? '替换个人 AI 密钥' : '保存个人 AI 密钥', '保存后将使用这把密钥'\)/)
-  assert.match(card, /await confirmLines\('删除个人 AI 密钥', '删除后将改回公共密钥'\)/)
+  assert.match(card, /await confirmLines\('删除个人 AI 密钥', '删除后名下的私有数字员工将无法执行，直到重新登记'\)/)
   // 公共 AI 密钥未填写只是一个说明，不是接口返回的失败原因
   assert.match(card, /<el-alert\s+v-if="!context\.publicKeyConfigured"\s+type="info"[\s\S]*?title="公共 AI 密钥尚未填写"/)
   assert.doesNotMatch(card, /AI_KEY_NOT_CONFIGURED/)
@@ -96,7 +104,7 @@ test('个人 AI 密钥接口只操作本人的密钥：读取、登记或替换�
   assert.match(api, /const base = '\/ai\/personal-key'/)
   assert.match(api, /http\.get<ApiResponse<PersonalAiKeyContext>>\(base\)/)
   assert.match(api, /http\.put<ApiResponse<PersonalAiKeyContext>>\(base, \{ apiKey \}\)/)
-  assert.match(api, /http\.delete<ApiResponse<\{ fallbackCount: number \}>>\(base\)/)
+  assert.match(api, /http\.delete<ApiResponse<\{ affectedCount: number \}>>\(base\)/)
   assert.match(api, /http\.post<ApiResponse<PersonalAiKeyTestResult>>\(`\$\{base\}\/test`, \{ apiKey \}\)/)
   // 响应类型里没有密钥明文字段
   const responses = api.slice(api.indexOf('export interface PersonalAiKeyContext'), api.indexOf('async function unwrap'))

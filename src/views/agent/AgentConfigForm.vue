@@ -153,9 +153,11 @@ defineExpose({ submit, saving })
       <el-collapse v-if="showEmployeeType" class="more-settings">
         <el-collapse-item name="type" title="更多设置">
           <el-checkbox v-model="platform">平台数字员工</el-checkbox>
-          <p class="setting-hint">平台数字员工对所有用户开放使用，始终使用公共 AI 密钥。私有员工在归属人登记了个人 AI 密钥时使用该密钥，否则也使用公共 AI 密钥。身份创建后不能再修改。</p>
+          <p class="setting-hint">平台数字员工对所有用户开放使用，在 ZCode 通道使用公共 AI 密钥。私有员工使用归属人登记的个人 AI 密钥。身份创建后不能再修改。</p>
         </el-collapse-item>
       </el-collapse>
+      <!-- 创建私有员工时提醒密钥规则：归属人不登记个人密钥，这个员工就无法执行（REQ-d3447596）。 -->
+      <p v-if="!props.agent" class="setting-hint private-key-reminder">私有数字员工使用归属人在「我的」的 AI 配置里登记的 AIServer Key；归属人未登记时，这个员工无法执行。创建后可在「我的」里登记或验证密钥。</p>
     </el-form>
   </div>
 </template>
