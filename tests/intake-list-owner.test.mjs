@@ -33,6 +33,19 @@ test('需求清单在提出人后单列研发负责人，显示名优先、空�
   assert.match(page, /function ownerDisplay\(developmentOwnerUserName: string \| null\)/)
 })
 
+test('需求状态列只显示状态标签，不在下方重复显示研发负责人', () => {
+  const statusColumn = sliceBetween(page, '<el-table-column label="需求状态" width="150">', '<el-table-column prop="requirementType"')
+  assert.match(
+    statusColumn,
+    /<span class="demand-status-chip" :class="resolveDemandStatusClass\(row\.demandStatus\)">\s*\{\{ row\.demandStatus \|\| '-' \}\}\s*<\/span>/,
+    '状态列只有一个标签，与其他列一样垂直居中',
+  )
+  assert.ok(
+    !/stage-handler|formatStageHandler\(|demand-status-cell/.test(page),
+    '状态下方不再显示当前处理人，连同只为此存在的容器与样式一起去掉',
+  )
+})
+
 test('需求编号、提出人、研发负责人、需求名称合并成一个关键词框，随查询提交', () => {
   const form = filterForm()
   assert.match(
