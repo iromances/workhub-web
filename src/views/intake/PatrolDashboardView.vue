@@ -3,6 +3,7 @@
  * 巡检中心（REQ-8537152e）：四个级别的当前问题数、超时提示与历史趋势。
  * 统计口径是迭代工单，聚合在后端实时完成；页面只做筛选、展示与下钻。
  * 「Agent团队」下的独立菜单（/agents/patrol-center，agent:patrol-center:view），点级别卡片下钻到工单中心。项目没有图表库，趋势用页面内 SVG 画。
+ * 原「待处理」视图已移除（2026-12-25）：信号类问题在「信号事件」页按事件核实与处置，不再在这里另立一份待办。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -18,7 +19,6 @@ import type {
   TicketDashboardTrend,
 } from '@/types/patrol'
 import { localTime } from '@/views/agent/agentPresentation'
-import PatrolQueue from '@/views/ops/patrol/PatrolQueue.vue'
 import PatrolPreviewDialog from '@/views/ops/patrol/PatrolPreviewDialog.vue'
 import { NATURES, STATUSES } from '@/views/ops/patrol/patrolAssessment'
 import { TICKET_SOURCE_LABELS } from './iterationTicket'
@@ -49,9 +49,6 @@ const auth = useAuthStore()
 const canDrill = computed(() => auth.hasPermission('demand:ticket:view'))
 
 const canQueue = computed(() => auth.hasAnyPermission(['demand:ticket:view', 'ops:system-alert:view', 'ops:system-alert:manage', 'agent:signal-incident:view']))
-const view = ref('tickets')
-const viewChosen = ref(false)
-const queue = ref<InstanceType<typeof PatrolQueue>>()
 const trial = ref(false)
 const filters = ref({ businessLineCode: '', environmentCode: '', sourceType: '', nature: '', handlingStatus: '', overdue: false, includeReleased: false })
 const days = ref(30)
@@ -102,7 +99,6 @@ function onLineChange() {
 async function loadOptions() {
   try {
     options.value = await fetchTicketDashboardOptions()
-    if (!viewChosen.value && canQueue.value && options.value.queueDefault) view.value = 'queue'
   } catch { /* 下拉加载失败不阻塞统计 */ }
 }
 
@@ -173,7 +169,7 @@ function onChartMove(event: MouseEvent) {
 
 onMounted(loadOptions)
 // KeepAlive 返回时保留原筛选并刷新数据，离开页面时不监听其他页面的查询参数。
-watch(() => route.name === 'agent-patrol-center' && (view.value === 'tickets' || !canQueue.value) ? [query.value, days.value] : null, active => {
+watch(() => route.name === 'agent-patrol-center' ? [query.value, days.value] : null, active => {
   if (active) void load()
   else requestId++
 }, { immediate: true })
@@ -184,22 +180,16 @@ watch(() => route.name === 'agent-patrol-center' && (view.value === 'tickets' ||
     <div class="page-header">
       <div>
         <h2>巡检中心</h2>
-        <p class="subtitle">{{ canQueue && view === 'queue' ? '按风险和时限跟进巡检发现' : '按工单统计未关闭、超时和历史变化' + (overview ? ' · ' + asOfText : '') }}</p>
+        <p class="subtitle">{{ '按工单统计未关闭、超时和历史变化' + (overview ? ' · ' + asOfText : '') }}</p>
       </div>
       <div class="header-actions">
         <el-button v-if="canQueue" @click="trial = true">分级试算</el-button>
-        <el-button @click="canQueue && view === 'queue' ? queue?.load() : load()">刷新</el-button>
+        <el-button @click="load()">刷新</el-button>
       </div>
     </div>
 
-    <el-radio-group v-if="canQueue" v-model="view" aria-label="巡检视图" @change="viewChosen = true">
-      <el-radio-button value="queue">待处理</el-radio-button>
-      <el-radio-button value="tickets">工单统计</el-radio-button>
-    </el-radio-group>
-    <PatrolQueue v-if="canQueue" v-show="view === 'queue'" ref="queue" :active="view === 'queue'" :lines="options.businessLines" />
     <PatrolPreviewDialog v-if="canQueue" v-model="trial" :lines="options.businessLines" :line="filters.businessLineCode" :env="filters.environmentCode" />
 
-    <template v-if="!canQueue || view === 'tickets'">
     <el-form inline class="filter-form" @submit.prevent="load">
       <el-form-item label="业务线">
         <el-select v-model="filters.businessLineCode" placeholder="全部业务线" clearable filterable class="filter-select" @change="onLineChange">
@@ -380,7 +370,6 @@ watch(() => route.name === 'agent-patrol-center' && (view.value === 'tickets' ||
         </div>
       </div>
     </div>
-    </template>
   </section>
 </template>
 
