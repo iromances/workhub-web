@@ -98,7 +98,9 @@ test('AI 配置卡片：个人 AI 密钥没有总开关，载入后即可登记�
   assert.match(card, /const usingThisKey = computed\(\(\) => employees\.value\.filter\(item => item\.aiKeySource === 'OWNER'\)\)/)
   assert.match(card, /const affected = computed\(\(\) => \(configured\.value \? usingThisKey\.value : employees\.value\)\)/)
   assert.match(card, /<ul v-if="employees\.length">/)
-  assert.match(card, /你名下没有私有员工，这把密钥暂不会被使用。/)
+  // 员工清单不带标题行与空态提示（确认弹窗里仍会说明影响范围，那是交互文案）
+  const cardTemplate = card.slice(card.indexOf('<template>'))
+  assert.doesNotMatch(cardTemplate, /你名下没有私有员工|正在使用这把密钥的私有数字员工|保存后将使用这把密钥的私有数字员工/)
   assert.match(card, /await confirmLines\(configured\.value \? '替换个人 AI 密钥' : '保存个人 AI 密钥', '保存后将使用这把密钥'\)/)
   assert.match(card, /await confirmLines\('删除个人 AI 密钥', '删除后名下的私有数字员工将无法执行，直到重新登记'\)/)
   // 公共 AI 密钥未填写只是一个说明，不是接口返回的失败原因
@@ -122,5 +124,7 @@ test('「我的」里的 MCP 令牌块复用原有面板：自助账号不再经
   const tokensCard = read('../src/views/system/PersonalMcpTokensCard.vue')
   assert.match(tokensCard, /<McpPersonalTokenTab \/>/)
   assert.match(tokensCard, /onMounted\(refresh\)/)
+  // 标题下不再有说明文字
+  assert.doesNotMatch(tokensCard, /管理你自己的 MCP 访问令牌|subtitle/)
   assert.match(tokensCard, /onActivated\(refresh\)/)
 })
