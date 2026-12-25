@@ -74,7 +74,6 @@ import {
   STAGE_ACTION_PAUSE,
   STAGE_ACTION_RESUME,
   STAGE_ACTION_ROLLBACK,
-  formatStageHandler,
   formatStageHandlerHint,
   isStageActionAllowed,
 } from './intakeStageActions'
@@ -4206,19 +4205,9 @@ onMounted(loadBaseData)
       </el-table-column>
       <el-table-column label="需求状态" width="150">
         <template #default="{ row }">
-          <div class="demand-status-cell">
-            <span class="demand-status-chip" :class="resolveDemandStatusClass(row.demandStatus)">
-              {{ row.demandStatus || '-' }}
-            </span>
-            <!-- 当前提步由谁处理：后端按阶段处理人配置给出；不限人或没有时不显示。 -->
-            <el-tooltip
-              v-if="formatStageHandler(row.stageActions)"
-              :content="`${formatStageHandlerHint(row.stageActions)}，只有处理人或有代操作权限的人能推进`"
-              placement="top"
-            >
-              <span class="stage-handler">{{ formatStageHandler(row.stageActions) }}</span>
-            </el-tooltip>
-          </div>
+          <span class="demand-status-chip" :class="resolveDemandStatusClass(row.demandStatus)">
+            {{ row.demandStatus || '-' }}
+          </span>
         </template>
       </el-table-column>
       <el-table-column prop="requirementType" label="需求类型" width="140" />
@@ -7091,25 +7080,6 @@ onMounted(loadBaseData)
   padding-left: 20px;
   color: #344054;
   line-height: 1.8;
-}
-
-.demand-status-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-
-/* 需求状态下方的小字：当前这一步由谁处理，例如「研发负责人：石浩」。 */
-.stage-handler {
-  max-width: 100%;
-  color: #8a94a6;
-  font-size: 12px;
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: help;
 }
 
 .demand-status-chip {

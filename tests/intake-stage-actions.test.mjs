@@ -3,7 +3,7 @@ import test from 'node:test'
 import { loadTsModule } from './load-ts-module.mjs'
 
 // REQ-d4ba7da5 T-12：需求列表按后端返回的 stageActions 决定阶段按钮亮或灰，并写明由谁处理。
-const { formatStageHandler, formatStageHandlerHint, isStageActionAllowed } = await loadTsModule(
+const { formatStageHandlerHint, isStageActionAllowed } = await loadTsModule(
   new URL('../src/views/intake/intakeStageActions.ts', import.meta.url),
 )
 
@@ -55,21 +55,6 @@ test('有代操作权限的人全部可点；没有阶段操作权限的人 allo
     assert.equal(isStageActionAllowed(noPermission, action), false, action)
   }
   assert.equal(isStageActionAllowed(actions({ allowedActions: undefined }), 'PAUSE'), false, 'allowedActions 缺失时不放行')
-})
-
-test('行内处理人：角色名 + 姓名，多人用顿号；角色不限或没有角色、没有姓名时不显示', () => {
-  assert.equal(formatStageHandler(actions()), '研发负责人：石浩')
-  assert.equal(formatStageHandler(actions({ handlerDisplayNames: ['石浩', '王文龙'] })), '研发负责人：石浩、王文龙')
-  assert.equal(formatStageHandler(actions({ handlerRole: 'APPLICANT', handlerRoleName: '需求提出人', handlerDisplayNames: ['蔡锐'] })), '需求提出人：蔡锐')
-  assert.equal(formatStageHandler(actions({ handlerRole: 'ANY' })), '')
-  assert.equal(formatStageHandler(actions({ handlerRole: '' })), '')
-  assert.equal(formatStageHandler(actions({ handlerRole: null })), '')
-  assert.equal(formatStageHandler(actions({ handlerDisplayNames: [] })), '研发负责人：shihao', '没有显示名时退回账号')
-  assert.equal(formatStageHandler(actions({ handlerDisplayNames: null, handlerUserNames: [] })), '', '没有姓名时不显示')
-  assert.equal(formatStageHandler(actions({ handlerRoleName: null })), '研发负责人：石浩', '缺角色名时按角色码叫')
-  assert.equal(formatStageHandler(actions({ handlerRole: 'TEST_OWNER', handlerRoleName: ' ' })), '测试负责人：石浩')
-  assert.equal(formatStageHandler(null), '')
-  assert.equal(formatStageHandler(undefined), '')
 })
 
 test('悬停提示：当前由角色（姓名）处理；拼不出处理人时为空', () => {
