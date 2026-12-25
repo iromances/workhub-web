@@ -7,7 +7,7 @@ import NotifyPolicyPanel from '@/views/ops/patrol/NotifyPolicyPanel.vue'
 </script>
 
 <template>
-  <div class="page-card">
+  <div class="page-card page-card--padded">
     <NotifyPolicyPanel />
   </div>
 </template>

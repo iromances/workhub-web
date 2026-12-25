@@ -7,7 +7,7 @@ import SignalConfigPanel from '@/views/ops/patrol/SignalConfigPanel.vue'
 </script>
 
 <template>
-  <div class="page-card">
+  <div class="page-card page-card--padded">
     <SignalConfigPanel />
   </div>
 </template>

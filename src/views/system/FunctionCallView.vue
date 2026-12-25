@@ -469,6 +469,7 @@ onMounted(() => {
 
 <style scoped>
 .function-call-page {
+  padding: 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;

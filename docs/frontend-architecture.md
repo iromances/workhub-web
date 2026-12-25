@@ -477,3 +477,12 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 - 测试：`tests/intake-request.test.mjs` 19 项、`tests/intake-request-time.test.mjs` 3 项、`tests/intake-request-form.test.mjs` 9 项、`tests/intake-flow.test.mjs` 14 项、`tests/intake-stage-actions.test.mjs` 6 项。全量 `node --test tests/*.test.mjs` 300 项通过，`vue-tsc --noEmit -p tsconfig.app.json`、`tsc --noEmit -p tsconfig.node.json` 与 `vite build` 通过。
 - 页面实测（2026-12-24，开发库，cairui 账号）：菜单、我的需求单的列表、详情、新建、撤回，待我审批与我已处理的，审批弹窗（驳回意见必填），站内信跳转，需求清单的录入弹窗与置灰的阶段按钮都走通了。没有在页面上验证：审批流配置页（要管理员）、只有提出人角色的账号、研发负责人视角的阶段按钮。
 - 先发布后端（迁移建菜单与权限、新接口），再发布前端。前端先发而后端未发时，新路由要的权限点还不存在，所有账号进这两个菜单都会落到无权限页，录入弹窗里的「新建需求单」页签提交会失败。
+
+## 2026-12-25 页面卡片内边距补齐（全站排查）
+
+`.page-card` 只画边框、圆角和底色，不留内边距，各页在自己的根类里补。巡检团队的四个外壳页（值班与责任表、通报策略、信号事件、信号配置）搬出系统预警时只有一层 `page-card`，系统预警、Function Call、Job 管理三个页面的根类也一直没有内边距，页签、筛选和表格贴着卡片左上角的边线。按登录后的全部路由量过一遍，同类的一共 7 个页面，统一补 24px，与设计稿的卡片（`.card { padding: 24px }`）和其余页面一致：补完后页签文字与筛选标签距卡片边线 24px，表格首列文字 36px，和「登录日志」这类页签在顶部的页面相同。
+
+- 外壳页：`AgentOncallView.vue`、`AgentNotifyPolicyView.vue`、`AgentSignalIncidentView.vue`、`AgentSignalConfigView.vue` 的根节点改为 `class="page-card page-card--padded"`。这个类定义在 `src/assets/main.css`，给只多一层外壳、没有自己根类样式的页面用，枢纽风格不改它的内边距。
+- 有根类样式的页面照旧在根类里写：`.system-alert-page`、`.function-call-page`、`.job-admin-page` 加 `padding: 24px`。
+- 新增页面时，卡片里直接放页签、筛选或表格的，在根类里写 `padding`，或者加 `.page-card--padded`；自己画外框的页面（对话页 `.agent-chat`、需求看板、登录面板）不受影响。`tests/page-card-inset.test.mjs` 核对这 7 个页面。
+- 验证（2026-12-25，本地开发服务器接只返回空数据的桩接口，枢纽与经典两种风格）：46 个外壳路由逐个量卡片内边距与首行内容的位置，这 7 个页面修复前内容距卡片左边 1px、修复后 25px（24px 内边距加 1px 边框），其余带卡片的页面 23–25px；页签、标题、筛选标签相对最近一层带边框或底色的容器都没有贴边的（权限管理里带边框的权限矩阵不算，它的单元格自带内边距）。1280px 宽度下 7 个页面没有横向溢出。没有用真实数据验证表格有行时的样子。

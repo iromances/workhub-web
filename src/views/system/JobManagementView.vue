@@ -338,6 +338,7 @@ onMounted(loadJobs)
 
 <style scoped>
 .job-admin-page {
+  padding: 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;
