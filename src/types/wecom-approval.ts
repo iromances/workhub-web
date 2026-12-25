@@ -6,8 +6,9 @@ export type WecomApproverFilter = '@me' | '' | (string & {})
 export interface WecomApprovalQuery {
   templateType?: WecomTemplateType
   alreadyImported?: boolean
-  startTime: number
-  endTime: number
+  /** 都缺省表示不限时间（REQ-84c3c058：页面上清除了申请时间）。 */
+  startTime?: number
+  endTime?: number
   cursor?: string
   approverUserid?: string
   mineOnly?: boolean
