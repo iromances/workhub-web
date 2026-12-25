@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { MCP_MENU_PATH, buildSidebarMenus, flattenMenuLeaves } from '../src/layouts/menuTree.ts'
+import { buildSidebarMenus, flattenMenuLeaves } from '../src/layouts/menuTree.ts'
 
 // 超管拿到的菜单树：REQ-7d8d38e3 之后与改造前写死的侧边栏一一对应，系统管理多出「权限管理」；
 // REQ-16c4487d 起数字员工不再是顶层菜单，和组织关系并列挂在「Agent团队」目录下；
@@ -63,7 +63,7 @@ function labels(items) {
 }
 
 test('迁移后的菜单树与改造前的侧边栏一一对应，数字员工、组织关系、巡检团队的四个页面与巡检中心挂在 Agent团队下，系统管理多出权限管理', () => {
-  const sidebar = buildSidebarMenus(migratedTree, (path) => knownPaths.has(path), false)
+  const sidebar = buildSidebarMenus(migratedTree, (path) => knownPaths.has(path))
   assert.deepEqual(labels(sidebar), [
     '工作台',
     ['Agent团队', ['数字员工', '组织关系', '值班与责任表', '通报策略', '信号事件', '信号配置', '巡检中心']],
@@ -80,7 +80,7 @@ test('迁移后的菜单树与改造前的侧边栏一一对应，数字员工�
 
 test('前端没有对应路由的菜单不显示，空目录随之去掉', () => {
   const hasRoute = (path) => knownPaths.has(path) && !path.startsWith('/ops/')
-  const sidebar = buildSidebarMenus(migratedTree, hasRoute, false)
+  const sidebar = buildSidebarMenus(migratedTree, hasRoute)
   assert.deepEqual(labels(sidebar), [
     '工作台',
     ['Agent团队', ['数字员工', '组织关系', '值班与责任表', '通报策略', '信号事件', '信号配置', '巡检中心']],
@@ -93,60 +93,53 @@ test('前端没有对应路由的菜单不显示，空目录随之去掉', () =>
 test('组织关系未授权时后端不下发它，Agent团队目录下其余菜单照常，目录仍然保留', () => {
   const agentsOnly = migratedTree.map((item) => item.key !== 'agent-team:view' ? item
     : { ...item, children: item.children.filter((child) => child.key !== 'agent:org:view') })
-  assert.deepEqual(labels(buildSidebarMenus(agentsOnly, anything, false))[1],
+  assert.deepEqual(labels(buildSidebarMenus(agentsOnly, anything))[1],
     ['Agent团队', ['数字员工', '值班与责任表', '通报策略', '信号事件', '信号配置', '巡检中心']])
 })
 
 test('v1.16：只有工单中心查看权限的角色迁移后多了巡检中心；前端还没发布时它没有路由，不显示也不留空目录', () => {
   const centerOnly = migratedTree.map((item) => item.key !== 'agent-team:view' ? item
     : { ...item, children: item.children.filter((child) => child.key === PATROL_CENTER) })
-  assert.deepEqual(labels(buildSidebarMenus(centerOnly, anything, false))[1], ['Agent团队', ['巡检中心']])
+  assert.deepEqual(labels(buildSidebarMenus(centerOnly, anything))[1], ['Agent团队', ['巡检中心']])
   // 后端先发布、前端还没发布的窗口期：巡检中心没有对应路由，只剩它的目录整个不出现
   const beforeFrontend = (path) => knownPaths.has(path) && path !== PATROL_CENTER_PATH
-  assert.ok(!buildSidebarMenus(centerOnly, beforeFrontend, false).some((item) => item.label === 'Agent团队'), '目录不留空')
-  assert.ok(!buildSidebarMenus(migratedTree, beforeFrontend, false).some((item) => item.label === 'Agent团队'
+  assert.ok(!buildSidebarMenus(centerOnly, beforeFrontend).some((item) => item.label === 'Agent团队'), '目录不留空')
+  assert.ok(!buildSidebarMenus(migratedTree, beforeFrontend).some((item) => item.label === 'Agent团队'
     && item.children.some((child) => child.path === PATROL_CENTER_PATH)))
 })
 
 test('只有巡检团队四个菜单的授权（原来只看系统预警的角色）时，目录下只有它们；前端还没发布时它们没有路由，不显示也不留空目录', () => {
   const patrolOnly = migratedTree.map((item) => item.key !== 'agent-team:view' ? item
     : { ...item, children: item.children.filter((child) => PATROL_MENUS.includes(child.key)) })
-  assert.deepEqual(labels(buildSidebarMenus(patrolOnly, anything, false))[1],
+  assert.deepEqual(labels(buildSidebarMenus(patrolOnly, anything))[1],
     ['Agent团队', ['值班与责任表', '通报策略', '信号事件', '信号配置']])
   // 后端先发布、前端还没发布的窗口期：这四个菜单没有对应路由
   const beforeFrontend = (path) => knownPaths.has(path) && !PATROL_PATHS.includes(path)
-  assert.deepEqual(labels(buildSidebarMenus(patrolOnly, beforeFrontend, false)).map((item) => typeof item === 'string' ? item : item[0]),
+  assert.deepEqual(labels(buildSidebarMenus(patrolOnly, beforeFrontend)).map((item) => typeof item === 'string' ? item : item[0]),
     ['工作台', '需求管理', '运维', '项目管理', '系统管理'])
-  assert.ok(!buildSidebarMenus(migratedTree, beforeFrontend, false).some((item) => item.label === 'Agent团队'
+  assert.ok(!buildSidebarMenus(migratedTree, beforeFrontend).some((item) => item.label === 'Agent团队'
     && item.children.some((child) => PATROL_PATHS.includes(child.path))))
 })
 
-test('只有 MCP 自助资格时补 MCP 入口，树里已有 MCP 时不重复', () => {
-  const withoutMcp = migratedTree
-    .filter((item) => item.key !== 'ops:mcp-resource:view')
-    .map((item) => ({ ...item, children: item.children.filter((child) => child.key !== 'ops:mcp-resource:view') }))
-  const injected = buildSidebarMenus(withoutMcp, (path) => knownPaths.has(path), true)
-  assert.equal(injected.at(-1).label, '系统管理')
-  assert.equal(injected.at(-1).children.at(-1).path, MCP_MENU_PATH)
-  assert.equal(injected.at(-1).children.at(-1).injected, true)
-  assert.equal(injected.at(-1).children.at(-2).label, 'Function Call')
-
-  const already = buildSidebarMenus(migratedTree, (path) => knownPaths.has(path), true)
-  assert.deepEqual(labels(already), labels(buildSidebarMenus(migratedTree, (path) => knownPaths.has(path), false)))
-
-  const noSystem = buildSidebarMenus([menu('dashboard:view', '工作台', '/dashboard')], () => true, true)
-  assert.deepEqual(noSystem.map((item) => item.path ?? item.label), ['/dashboard', MCP_MENU_PATH])
+test('「我的」与「系统管理」平级：它是顶级菜单，没有系统管理权限的账号侧边栏里只有工作台和它', () => {
+  const mineOnly = [
+    menu('dashboard:view', '工作台', '/dashboard'),
+    menu('system:personal-config:view', '我的', '/personal'),
+  ]
+  assert.deepEqual(labels(buildSidebarMenus(mineOnly, anything)), ['工作台', '我的'])
+  // 前端还没有这个路由时不显示
+  assert.deepEqual(labels(buildSidebarMenus(mineOnly, (path) => path !== '/personal')), ['工作台'])
 })
 
 test('menus 缺失、不是数组或节点残缺时侧边栏为空且不抛错', () => {
   for (const value of [undefined, null, 'x', {}, 42]) {
-    assert.deepEqual(buildSidebarMenus(value, anything, false), [])
+    assert.deepEqual(buildSidebarMenus(value, anything), [])
   }
-  assert.deepEqual(buildSidebarMenus([null, 1, { label: '没有 key' }, { key: 'k' }], anything, false), [])
-  assert.deepEqual(buildSidebarMenus([{ key: 'k', label: '没有路由的目录', children: [{ key: 'c', label: '子项' }] }], anything, false), [])
+  assert.deepEqual(buildSidebarMenus([null, 1, { label: '没有 key' }, { key: 'k' }], anything), [])
+  assert.deepEqual(buildSidebarMenus([{ key: 'k', label: '没有路由的目录', children: [{ key: 'c', label: '子项' }] }], anything), [])
 })
 
 test('目录下还有目录时保留层级', () => {
   const nested = [menu('a', '外层', null, [menu('b', '内层', null, [menu('c', '页面', '/c')])])]
-  assert.deepEqual(labels(buildSidebarMenus(nested, anything, false)), [['外层', [['内层', ['页面']]]]])
+  assert.deepEqual(labels(buildSidebarMenus(nested, anything)), [['外层', [['内层', ['页面']]]]])
 })

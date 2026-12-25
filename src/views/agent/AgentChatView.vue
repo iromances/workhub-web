@@ -22,7 +22,7 @@ import {
   type AgentConversationStreamSession,
 } from '@/api/agent'
 import { useAuthStore } from '@/stores/auth'
-import type { AgentChatActivity, AgentConversation, AgentConversationDetail, AgentConversationInfo, AgentConversationMessage, AgentDefinition, AgentDeliverable, AgentEvent, AgentModelOptions, AgentOptions, AgentRun } from '@/types/agent'
+import type { AgentChatActivity, AgentConversation, AgentConversationDetail, AgentConversationInfo, AgentConversationMessage, AgentDefinition, AgentDeliverable, AgentEvent, AgentModelOptions, AgentOptions, AgentRun, AgentRunAiKey } from '@/types/agent'
 import AgentConversationList from './AgentConversationList.vue'
 import AgentChatMessages from './AgentChatMessages.vue'
 import { catchUp, denied, mergeStep, newProcess, responseStatus, type ProcessState } from './agentProcess'
@@ -64,6 +64,8 @@ const boundProvider = computed(() => providers.value.find(item => item.id === ag
 /** 仅 CLI 接入且具备操作权时支持按会话切换模型与推理强度（REQ-a94537c5）。 */
 const isCliAgent = computed(() => boundProvider.value?.channelType === 'CLI' && boundProvider.value?.enabled !== false)
 const canSelectModel = computed(() => canOperate.value && isCliAgent.value)
+/** 有定时任务的平台数字员工大家共用执行名额，页面给出提示（REQ-d3447596）。 */
+const sharedQueue = computed(() => agent.value?.employeeType === 'PLATFORM' && agent.value?.scheduleEnabled === true)
 const modelOptions = ref<AgentModelOptions | null>(null)
 const modelOptionsLoading = ref(false)
 const modelOptionsError = ref('')
@@ -155,6 +157,8 @@ const streamThinkingDurationMs = ref(0)
 const streamStatus = ref<string | null>(null)
 const activities = ref<AgentChatActivity[]>([])
 const processEvents = ref<Record<string, AgentEvent[]>>({})
+/** 各轮次实际使用的密钥来源，随过程明细一并取回（REQ-d3447596）。 */
+const processKeys = ref<Record<string, AgentRunAiKey | null>>({})
 const processLoading = ref<Record<string, boolean>>({})
 const processes = ref<Record<string, ProcessState>>({})
 const hasProgress = computed(() => !!(activeRun.value && processes.value[activeRun.value.id]))
@@ -390,6 +394,7 @@ function clearConversation() {
   hasMore.value = false
   processes.value = {}
   processEvents.value = {}
+  processKeys.value = {}
   processLoading.value = {}
   reports.value = {}
   reportErrors.value = {}
@@ -822,6 +827,7 @@ async function loadProcess(message: AgentConversationMessage) {
     if (active && epoch === messageEpoch && detail.run.id === runId) {
       processEvents.value[runId] = message.process
         ? detail.events.filter(event => event.kind === 'BUSINESS_MONITOR_RESULT') : detail.events
+      processKeys.value[runId] = detail.aiKey
     }
   } catch (cause) {
     if (active && epoch === messageEpoch && denied(cause)) accessLost()
@@ -953,9 +959,10 @@ onUnmounted(() => { active = false; cleanupTurn() })
           <el-icon><Expand v-if="sideCollapsed" /><Fold v-else /></el-icon>
         </button>
       </header>
-      <div v-if="convError || convCreateError" class="chat-notices">
+      <div v-if="convError || convCreateError || sharedQueue" class="chat-notices">
         <p v-if="convError" class="chat-notice">会话列表读取失败：{{ convError }}</p>
         <p v-if="convCreateError" class="chat-notice">新建会话失败：{{ convCreateError }}</p>
+        <p v-if="sharedQueue" class="chat-hint" role="status">该数字员工对全员开放，所有人共用它的执行名额，同时进行的对话多了需要排队</p>
       </div>
 
       <template v-if="conversationId">
@@ -971,7 +978,7 @@ onUnmounted(() => { active = false; cleanupTurn() })
               :streaming-message-id="streamingMessageId" :stream-text="streamText"
               :stream-thinking="streamThinking" :stream-thinking-duration-ms="streamThinkingDurationMs"
               :stream-status="streamStatus"
-              :activities="activities" :events="processEvents" :events-loading="processLoading"
+              :activities="activities" :events="processEvents" :events-loading="processLoading" :ai-keys="processKeys"
               :processes="processes" :elapsed-text="elapsedText" @load-steps="loadSteps" @inspect="measureReadingPosition"
               :reports="reports" :report-loading="reportLoading" :report-errors="reportErrors" :business-lines="businessLines"
               :can-operate="canOperate" :cancelling-run-ids="cancellingRunIds"

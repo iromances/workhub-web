@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ArrowRight } from '@element-plus/icons-vue'
 import type { AgentChatActivity } from '@/types/agent'
-import type { AgentEvent } from '@/types/agent'
+import type { AgentEvent, AgentRunAiKey } from '@/types/agent'
 import { eventLabels, eventSummary, localTime, prettyPayload } from './agentPresentation'
 import { monitorEvidence } from './agentMonitorEvidence'
 import AgentMonitorResults from './AgentMonitorResults.vue'
@@ -12,7 +12,7 @@ import AgentMonitorResults from './AgentMonitorResults.vue'
  * 本轮跑过业务监测正式批次时附规则结果表。forceOpen 为 true 时展开（中断消息的“查看运行详情”）。
  * 收起时是一行带边框的摘要（REQ-a94537c5 参考图里的工具摘要行），配色取自 agentChat.css 的变量。
  */
-const props = defineProps<{ activities: AgentChatActivity[]; events: AgentEvent[] | null; loading: boolean; forceOpen?: boolean; monitorOnly?: boolean }>()
+const props = defineProps<{ activities: AgentChatActivity[]; events: AgentEvent[] | null; loading: boolean; forceOpen?: boolean; monitorOnly?: boolean; aiKey?: AgentRunAiKey | null }>()
 const emit = defineEmits<{ load: [] }>()
 const open = ref(false)
 const visibleEvents = computed(() => (props.events ? props.events.filter(event => event.kind !== 'CHAT_THINKING') : null))
@@ -38,6 +38,7 @@ function toggle() {
       <span v-else>{{ open ? '收起过程明细' : '过程明细' }}{{ totalCount ? ` · ${totalCount} 项` : '' }}</span>
     </button>
     <div v-if="open" class="panel-body" v-loading="loading">
+      <p v-if="!monitorOnly && aiKey" class="empty-hint">本轮密钥：{{ aiKey.label }}</p>
       <p v-if="!activities.length && !visibleEvents?.length && !loading" class="empty-hint">暂无过程记录</p>
       <template v-if="monitorResults.length">
         <div v-if="!monitorOnly" class="panel-section-title">业务监测正式批次</div>

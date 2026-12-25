@@ -26,9 +26,11 @@ export const fetchAgentModelOptions = (agentId: string, forceRefresh = false) =>
 export const fetchAgents = (page: number, pageSize = 20) => data(http.get<ApiResponse<PageResponse<AgentDefinition>>>('/agents', { params: { page, pageSize } }))
 export const fetchAgent = (id: string) => data(http.get<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`))
 /** 保存员工配置：请求体只有配置版本与配置本身（REQ-33693caf 起没有预警机器人地址）。 */
-export const saveAgent = (id: string | null, expectedVersion: number | null, configuration: AgentConfigurationInput) => id
-  ? data(http.put<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`, { expectedVersion, configuration }))
-  : data(http.post<ApiResponse<AgentDefinition>>('/agents', { expectedVersion, configuration }))
+/** REQ-d3447596：employeeType 不传时创建即私有员工、保存时保持原值；设为平台数字员工仅管理员可用。 */
+export const saveAgent = (id: string | null, expectedVersion: number | null, configuration: AgentConfigurationInput,
+  employeeType?: AgentDefinition['employeeType']) => id
+  ? data(http.put<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`, { expectedVersion, configuration, employeeType }))
+  : data(http.post<ApiResponse<AgentDefinition>>('/agents', { expectedVersion, configuration, employeeType }))
 export const setAgentEnabled = (agent: AgentDefinition, enabled: boolean) => data(http.post<ApiResponse<AgentDefinition>>(`/agents/${segment(agent.id)}/${enabled ? 'enable' : 'disable'}`, { expectedVersion: agent.version }))
 export const deleteAgent = (agent: AgentDefinition) =>
   data(http.delete<ApiResponse<null>>(`/agents/${segment(agent.id)}`, { params: { expectedVersion: agent.version } }))

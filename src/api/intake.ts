@@ -18,6 +18,8 @@ export async function fetchIntakeRecords(params?: {
   approvalCode?: string
   proposerName?: string
   developmentOwnerUserName?: string
+  /** 一个词命中需求编号、名称、摘要、备注、提出人、研发负责人（账号或显示名）任一字段 */
+  keyword?: string
   businessLine?: string
   requirementType?: string
   demandStatus?: string

@@ -145,6 +145,14 @@ onMounted(() => {
       :closable="false"
       title="ELK 配置约定：configGroup 使用 elk.alert；先配置 baseUrl、authType 和认证信息，最后设置 enabled=true。日志索引模式在“系统预警 → 关注业务线”中维护；password、apiKey 的 valueType 必须选择 SECRET。"
     />
+    <el-alert
+      v-if="canUpdate"
+      class="config-tip"
+      type="info"
+      show-icon
+      :closable="false"
+      title="公共 AI 密钥在下方 ai / publicApiKey 一行填写（值类型为敏感值）。平台数字员工与未登记个人密钥的私有数字员工在 ZCode 通道使用它；留空时用服务器 ZCode 配置里的密钥。"
+    />
 
     <el-form inline class="filter-form" @submit.prevent="loadConfigs">
       <el-form-item label="配置分组">

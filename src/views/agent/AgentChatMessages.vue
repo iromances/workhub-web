@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ArrowRight, DocumentCopy, Download, EditPen, Loading } from '@element-plus/icons-vue'
-import type { AgentChatActivity, AgentConversationMessage, AgentDeliverable, AgentEvent, AgentOptions } from '@/types/agent'
+import type { AgentChatActivity, AgentConversationMessage, AgentDeliverable, AgentEvent, AgentOptions, AgentRunAiKey } from '@/types/agent'
 import { fetchAgentDeliverableObjectUrl } from '@/api/agent'
 import AgentChatActivityPanel from './AgentChatActivityPanel.vue'
 import AgentChatProcess from './AgentChatProcess.vue'
@@ -32,6 +32,8 @@ const props = defineProps<{
   activities: AgentChatActivity[]
   events: Record<string, AgentEvent[]>
   eventsLoading: Record<string, boolean>
+  /** 各轮次实际使用的密钥来源，随过程明细取回后才有（REQ-d3447596）。 */
+  aiKeys?: Record<string, AgentRunAiKey | null>
   processes: Record<string, ProcessState>
   elapsedText: string
   canOperate: boolean
@@ -242,6 +244,7 @@ function closePreview() {
             :monitor-only="hasSteps(message)"
             :activities="message.id === streamingMessageId ? activities : []"
             :events="message.runId ? (events[message.runId] ?? null) : null"
+            :ai-key="message.runId ? (aiKeys?.[message.runId] ?? null) : null"
             :loading="!!(message.runId && eventsLoading[message.runId])"
             :force-open="!!inspected[message.runId || message.id]"
             @load="emit('load-process', message)"

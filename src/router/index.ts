@@ -181,6 +181,13 @@ const router = createRouter({
           meta: { title: '系统配置', activeMenu: '/system-config', permission: 'system:config:view' },
         },
         {
+          // REQ-d3447596：「我的」与「系统配置」平级，放个人 AI 密钥与 MCP 个人访问令牌；所有登录用户都有，系统配置只有管理员有。
+          path: 'personal',
+          name: 'personal',
+          component: () => import('@/views/system/PersonalView.vue'),
+          meta: { title: '我的', activeMenu: '/personal', permission: 'system:personal-config:view' },
+        },
+        {
           path: 'system/ai-config',
           name: 'system-ai-config',
           component: () => import('@/views/system/AiConfigView.vue'),
@@ -370,8 +377,9 @@ router.beforeEach(async (to) => {
     const mcp = authStore.mcp
     if (mcp.canViewResources) return true
     await mcp.refresh()
-    // 状态不可用时仅显示自助重试入口，绝不以资源管理页兜底。
-    return mcp.canEnter || mcp.failed ? true : '/403'
+    // REQ-d3447596：个人访问令牌只在「我的」里配置。没有资源查看权限的账号进 MCP 页时带到「我的」，
+    // 状态不可用时也在那里重试，绝不以资源管理页兜底。
+    return { path: '/personal' }
   }
   const permission = to.meta.permission as string | undefined
   if (!authStore.hasPermission(permission)) {
