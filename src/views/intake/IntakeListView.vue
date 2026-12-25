@@ -238,6 +238,7 @@ const clarificationReplySubmittingKey = ref('')
 const filters = reactive({
   approvalCode: '',
   proposerName: '',
+  developmentOwnerUserName: '',
   requirementName: '',
   businessLine: '',
   requirementType: '',
@@ -512,6 +513,7 @@ async function loadIntakeRecords() {
     const response = await fetchIntakeRecords({
       approvalCode: filters.approvalCode || undefined,
       proposerName: filters.proposerName || undefined,
+      developmentOwnerUserName: filters.developmentOwnerUserName || undefined,
       requirementName: filters.requirementName || undefined,
       businessLine: filters.businessLine || undefined,
       requirementType: filters.requirementType || undefined,
@@ -1313,6 +1315,14 @@ function formatDeveloperOption(developer: UserOption) {
   return developer.displayName && developer.displayName !== developer.userName
     ? `${developer.displayName}（${developer.userName}）`
     : developer.userName
+}
+
+/** 列表「研发负责人」列的显示：账号管理里有对应记录时显示显示名，否则显示账号本身（REQ-ebc50a88）。 */
+function ownerDisplay(developmentOwnerUserName: string | null) {
+  const account = developmentOwnerUserName?.trim()
+  if (!account) return ''
+  const developer = developmentDeveloperOptions.value.find((item) => item.userName === account)
+  return developer?.displayName && developer.displayName !== developer.userName ? developer.displayName : account
 }
 
 function openCreateDialog() {
@@ -3923,16 +3933,26 @@ onMounted(loadBaseData)
           v-model="filters.proposerName"
           placeholder="提出人"
           clearable
-          style="width: 160px"
+          style="width: 180px"
           @keyup.enter="handleSearch"
         />
+      </el-form-item>
+      <el-form-item label="研发负责人">
+        <el-select v-model="filters.developmentOwnerUserName" filterable clearable placeholder="研发负责人" style="width: 180px">
+          <el-option
+            v-for="developer in developmentDeveloperSelectOptions()"
+            :key="developer.userName"
+            :label="formatDeveloperOption(developer)"
+            :value="developer.userName"
+          />
+        </el-select>
       </el-form-item>
       <el-form-item label="需求名称">
         <el-input
           v-model="filters.requirementName"
           placeholder="需求名称"
           clearable
-          style="width: 240px"
+          style="width: 180px"
           @keyup.enter="handleSearch"
         />
       </el-form-item>
@@ -3947,13 +3967,13 @@ onMounted(loadBaseData)
         </el-select>
       </el-form-item>
       <el-form-item label="需求类型">
-        <el-select v-model="filters.requirementType" placeholder="需求类型" clearable style="width: 160px">
+        <el-select v-model="filters.requirementType" placeholder="需求类型" clearable style="width: 180px">
           <el-option label="研发需求" value="研发需求" />
           <el-option label="数据提取/运维" value="数据提取/运维" />
         </el-select>
       </el-form-item>
       <el-form-item label="需求状态">
-        <el-select v-model="filters.demandStatus" placeholder="需求状态" clearable style="width: 160px">
+        <el-select v-model="filters.demandStatus" placeholder="需求状态" clearable style="width: 180px">
           <el-option label="已收录" value="已收录" />
           <el-option label="待澄清" value="待澄清" />
           <el-option label="待处理" value="待处理" />
@@ -4076,6 +4096,11 @@ onMounted(loadBaseData)
         </template>
       </el-table-column>
       <el-table-column prop="proposerName" label="提出人" width="120" />
+      <el-table-column label="研发负责人" width="120">
+        <template #default="{ row }">
+          {{ ownerDisplay(row.developmentOwnerUserName) || '-' }}
+        </template>
+      </el-table-column>
       <el-table-column label="需求状态" width="150">
         <template #default="{ row }">
           <div class="demand-status-cell">

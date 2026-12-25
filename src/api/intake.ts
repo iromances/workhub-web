@@ -17,6 +17,7 @@ export async function fetchIntakeRecords(params?: {
   requirementName?: string
   approvalCode?: string
   proposerName?: string
+  developmentOwnerUserName?: string
   businessLine?: string
   requirementType?: string
   demandStatus?: string
