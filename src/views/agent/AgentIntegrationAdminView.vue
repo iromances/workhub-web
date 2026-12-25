@@ -2,23 +2,23 @@
 import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { bindAgentImIdentity, bindAgentImManually, fetchAgent, fetchAgentImBindings, fetchAgentImIdentities, fetchAgents, unbindAgentImIdentity } from '@/api/agent'
+import { bindAgentIntegrationIdentity, bindAgentIntegrationManually, fetchAgent, fetchAgentIntegrationBindings, fetchAgentIntegrationIdentities, fetchAgents, unbindAgentIntegrationIdentity } from '@/api/agent'
 import { fetchSystemUsers } from '@/api/system'
 import { useAuthStore } from '@/stores/auth'
-import type { AgentDefinition, AgentImBindingItem, AgentImIdentities, AgentImIdentity, AgentImUnmappedUser } from '@/types/agent'
+import type { AgentDefinition, AgentIntegrationBindingItem, AgentIntegrationIdentities, AgentIntegrationIdentity, AgentIntegrationUnmappedUser } from '@/types/agent'
 import type { SysUser } from '@/types/system'
-import { filterImBindings, imAccountLabel, imBindingStatusLabels, imBindingTagType, imIdentitySourceLabels, imOnlineText, imRunModeLabels, imStatusLabel, imUserLabel, isImUnsupported, manualBindAgents, manualBindFailure, manualBindRequest, validateManualBind } from './agentIm'
+import { filterIntegrationBindings, integrationAccountLabel, integrationBindingStatusLabels, integrationBindingTagType, integrationIdentitySourceLabels, integrationOnlineText, integrationRunModeLabels, integrationStatusLabel, integrationUserLabel, isIntegrationUnsupported, manualBindAgents, manualBindFailure, manualBindRequest, validateManualBind } from './agentIntegration'
 import { errorText, localTime } from './agentPresentation'
 
 /**
- * IM 接入管理（REQ-f28567e3 一期，Design §2.5）：全部绑定、IM 账号与 WorkHub 账号的对应、试点期的手工绑定入口。
- * 菜单和页面入口由 agent:im:manage 决定（路由守卫），没有这个权限时页面不发请求；各项校验都在服务端。
- * 地址带 ?agentId= 时（配置页「IM 接入」分区的「手工绑定」入口）直接进「手工绑定」并选中该员工。
+ * Agent 接入管理（REQ-f28567e3 一期，Design §2.5）：全部绑定、平台用户与 WorkHub 账号的对应、试点期的手工绑定入口。
+ * 菜单和页面入口由 agent:integration:manage 决定（路由守卫），没有这个权限时页面不发请求；各项校验都在服务端。
+ * 地址带 ?agentId= 时（配置页「Agent 接入」分区的「手工绑定」入口）直接进「手工绑定」并选中该员工。
  */
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const canManage = computed(() => auth.hasPermission('agent:im:manage'))
+const canManage = computed(() => auth.hasPermission('agent:integration:manage'))
 const canOpenAgent = computed(() => auth.hasPermission('agent:view'))
 const requestedAgentId = computed(() => String(route.query.agentId || ''))
 const activeTab = ref(requestedAgentId.value ? 'MANUAL' : 'BINDINGS')
@@ -28,12 +28,12 @@ let active = true
 let initialized = false
 
 // ---- 绑定列表 ----
-const bindings = ref<AgentImBindingItem[]>([])
+const bindings = ref<AgentIntegrationBindingItem[]>([])
 const bindingsLoading = ref(false)
 const bindingsError = ref('')
 const bindingKeyword = ref('')
 const bindingStatus = ref('')
-const filteredBindings = computed(() => filterImBindings(bindings.value, bindingKeyword.value, bindingStatus.value))
+const filteredBindings = computed(() => filterIntegrationBindings(bindings.value, bindingKeyword.value, bindingStatus.value))
 let bindingsEpoch = 0
 
 async function loadBindings() {
@@ -41,29 +41,29 @@ async function loadBindings() {
   bindingsLoading.value = true
   bindingsError.value = ''
   try {
-    const result = await fetchAgentImBindings()
+    const result = await fetchAgentIntegrationBindings()
     if (epoch !== bindingsEpoch || !active) return
     bindings.value = result.items
   } catch (cause) {
     // 读取失败保留错误原因，不显示成「没有绑定」
     if (epoch !== bindingsEpoch) return
     bindings.value = []
-    if (isImUnsupported(cause)) unsupported.value = true
+    if (isIntegrationUnsupported(cause)) unsupported.value = true
     else bindingsError.value = errorText(cause)
   } finally { if (epoch === bindingsEpoch) bindingsLoading.value = false }
 }
 
-/** 从绑定列表进入该员工的配置页，IM 接入状态在那里。 */
+/** 从绑定列表进入该员工的配置页，Agent 接入状态在那里。 */
 function openAgent(agentId: string) {
   if (canOpenAgent.value) void router.push({ name: 'agent-settings', params: { agentId } })
 }
 
 // ---- 账号对应 ----
-const identities = ref<AgentImIdentities | null>(null)
+const identities = ref<AgentIntegrationIdentities | null>(null)
 const identitiesLoading = ref(false)
 const identitiesError = ref('')
 const mappingOpen = ref(false)
-const mappingUser = ref<AgentImUnmappedUser | null>(null)
+const mappingUser = ref<AgentIntegrationUnmappedUser | null>(null)
 const mappingUsername = ref('')
 const mappingError = ref('')
 const mappingSaving = ref(false)
@@ -83,13 +83,13 @@ async function loadIdentities() {
   identitiesLoading.value = true
   identitiesError.value = ''
   try {
-    const result = await fetchAgentImIdentities()
+    const result = await fetchAgentIntegrationIdentities()
     if (epoch !== identitiesEpoch || !active) return
     identities.value = result
   } catch (cause) {
     if (epoch !== identitiesEpoch) return
     identities.value = null
-    if (isImUnsupported(cause)) unsupported.value = true
+    if (isIntegrationUnsupported(cause)) unsupported.value = true
     else identitiesError.value = errorText(cause)
   } finally { if (epoch === identitiesEpoch) identitiesLoading.value = false }
 }
@@ -109,16 +109,16 @@ async function searchAccounts(keyword: string) {
   } finally { if (epoch === accountEpoch) accountsLoading.value = false }
 }
 
-/** 账号选项的文字：显示名（账号名）；已停用或已对应给别的 IM 用户时标出来，这两类不能选。 */
+/** 账号选项的文字：显示名（账号名）；已停用或已对应给别的平台用户时标出来，这两类不能选。 */
 function accountOptionLabel(user: SysUser): string {
   const note = user.status !== 'ACTIVE' ? '（已停用）' : mappedAccounts.value.has(user.userName) ? '（已对应）' : ''
-  return imAccountLabel(user.displayName, user.userName) + note
+  return integrationAccountLabel(user.displayName, user.userName) + note
 }
 function accountOptionDisabled(user: SysUser): boolean {
   return user.status !== 'ACTIVE' || mappedAccounts.value.has(user.userName)
 }
 
-function openMapping(user: AgentImUnmappedUser) {
+function openMapping(user: AgentIntegrationUnmappedUser) {
   mappingUser.value = user
   mappingUsername.value = ''
   mappingError.value = ''
@@ -139,19 +139,19 @@ async function confirmMapping() {
   mappingSaving.value = true
   mappingError.value = ''
   try {
-    const identity = await bindAgentImIdentity(user.imUserId, { username })
-    ElMessage.success(`已把 ${imUserLabel(user.imDisplayName, user.imUserId)} 对应到 ${imAccountLabel(identity.userDisplayName, identity.username)}`)
+    const identity = await bindAgentIntegrationIdentity(user.platformUserId, { username })
+    ElMessage.success(`已把 ${integrationUserLabel(user.platformDisplayName, user.platformUserId)} 对应到 ${integrationAccountLabel(identity.userDisplayName, identity.username)}`)
     mappingOpen.value = false
     await loadIdentities()
   } catch (cause) { mappingError.value = errorText(cause) }
   finally { mappingSaving.value = false }
 }
 
-async function unmapIdentity(identity: AgentImIdentity) {
+async function unmapIdentity(identity: AgentIntegrationIdentity) {
   try {
-    await ElMessageBox.confirm(`取消后，${imUserLabel(identity.imDisplayName, identity.imUserId)} 在 IM 里 @ 数字员工时可能因对应不上账号被拒绝。确定取消与「${imAccountLabel(identity.userDisplayName, identity.username)}」的对应？`,
+    await ElMessageBox.confirm(`取消后，${integrationUserLabel(identity.platformDisplayName, identity.platformUserId)} 在接入平台里 @ 数字员工时可能因对应不上账号被拒绝。确定取消与「${integrationAccountLabel(identity.userDisplayName, identity.username)}」的对应？`,
       '取消账号对应', { type: 'warning', confirmButtonText: '取消对应', cancelButtonText: '返回' })
-    await unbindAgentImIdentity(identity.imUserId)
+    await unbindAgentIntegrationIdentity(identity.platformUserId)
     ElMessage.success('已取消对应')
     await loadIdentities()
   } catch (cause) {
@@ -204,8 +204,8 @@ async function bindManually() {
   manualBusy.value = true
   manualError.value = ''
   try {
-    const view = await bindAgentImManually(manualAgentId.value, request)
-    ElMessage.success(`已绑定 IM 分身「${view.binding?.imAgentName || view.agentName}」`)
+    const view = await bindAgentIntegrationManually(manualAgentId.value, request)
+    ElMessage.success(`已绑定平台 Agent「${view.binding?.platformAgentName || view.agentName}」`)
     manualAgentId.value = ''
     void loadBindings()
   } catch (cause) {
@@ -246,24 +246,24 @@ watch(canManage, value => { if (value && !initialized) void initialize() })
 </script>
 
 <template>
-  <div class="agent-im-admin">
+  <div class="agent-integration-admin">
     <section class="page-card admin-card">
       <div class="page-header">
-        <div><h2>IM 接入管理</h2></div>
+        <div><h2>Agent 接入管理</h2></div>
         <div v-if="canManage && !unsupported" class="header-actions">
           <el-button :loading="bindingsLoading || identitiesLoading" @click="refresh">刷新</el-button>
         </div>
       </div>
 
-      <el-alert v-if="!canManage" title="仅持 agent:im:manage 的管理员可管理 IM 接入。" type="info" :closable="false" show-icon class="feedback" />
-      <el-alert v-else-if="unsupported" title="暂不可用：当前后端版本未提供 IM 接入管理。" type="info" :closable="false" show-icon class="feedback" />
+      <el-alert v-if="!canManage" title="仅持 agent:integration:manage 的管理员可管理 Agent 接入。" type="info" :closable="false" show-icon class="feedback" />
+      <el-alert v-else-if="unsupported" title="暂不可用：当前后端版本未提供 Agent 接入管理。" type="info" :closable="false" show-icon class="feedback" />
       <el-tabs v-else v-model="activeTab">
         <el-tab-pane label="绑定" name="BINDINGS">
           <div class="filter-bar">
-            <el-input v-model="bindingKeyword" clearable placeholder="按数字员工、归属人或 IM 分身筛选" class="filter-keyword" />
+            <el-input v-model="bindingKeyword" clearable placeholder="按数字员工、归属人或平台 Agent 筛选" class="filter-keyword" />
             <el-select v-model="bindingStatus" class="filter-status">
               <el-option label="全部状态" value="" />
-              <el-option v-for="(label, status) in imBindingStatusLabels" :key="status" :label="label" :value="status" />
+              <el-option v-for="(label, status) in integrationBindingStatusLabels" :key="status" :label="label" :value="status" />
             </el-select>
           </div>
           <el-alert v-if="bindingsError" :title="`绑定列表读取失败：${bindingsError}`" type="error" :closable="false" show-icon class="feedback" />
@@ -276,20 +276,20 @@ watch(canManage, value => { if (value && !initialized) void initialize() })
               </template>
             </el-table-column>
             <el-table-column label="归属人" min-width="110"><template #default="{ row }">{{ row.ownerDisplayName || row.ownerUserName || '—' }}</template></el-table-column>
-            <el-table-column label="IM 分身" min-width="170">
-              <template #default="{ row }"><span>{{ row.imAgentName }}</span><code class="im-id">{{ row.imAgentId }}</code></template>
+            <el-table-column label="平台 Agent" min-width="170">
+              <template #default="{ row }"><span>{{ row.platformAgentName }}</span><code class="integration-id">{{ row.platformAgentId }}</code></template>
             </el-table-column>
-            <el-table-column label="运行方式" width="100"><template #default="{ row }">{{ imStatusLabel(imRunModeLabels, row.runMode) }}</template></el-table-column>
+            <el-table-column label="运行方式" width="100"><template #default="{ row }">{{ integrationStatusLabel(integrationRunModeLabels, row.runMode) }}</template></el-table-column>
             <el-table-column label="状态" width="96">
-              <template #default="{ row }"><el-tag :type="imBindingTagType(row.status)" size="small">{{ imStatusLabel(imBindingStatusLabels, row.status) }}</el-tag></template>
+              <template #default="{ row }"><el-tag :type="integrationBindingTagType(row.status)" size="small">{{ integrationStatusLabel(integrationBindingStatusLabels, row.status) }}</el-tag></template>
             </el-table-column>
-            <el-table-column label="在线" width="80"><template #default="{ row }">{{ imOnlineText(row.runMode, row.online) }}</template></el-table-column>
+            <el-table-column label="在线" width="80"><template #default="{ row }">{{ integrationOnlineText(row.runMode, row.online) }}</template></el-table-column>
             <el-table-column label="最近心跳" width="170"><template #default="{ row }">{{ localTime(row.lastHeartbeatAt) }}</template></el-table-column>
-            <el-table-column label="开放到 IM" width="100">
+            <el-table-column label="开放给接入平台" width="130">
               <template #default="{ row }"><el-tag :type="row.shared ? 'success' : 'info'" size="small">{{ row.shared ? '已开放' : '未开放' }}</el-tag></template>
             </el-table-column>
             <el-table-column label="更新时间" width="170"><template #default="{ row }">{{ localTime(row.updatedAt) }}</template></el-table-column>
-            <template #empty>还没有绑定。员工在 IM 新建分身后会自动接入，试点期也可以在「手工绑定」里绑定已有的 IM 分身。</template>
+            <template #empty>还没有绑定。员工在接入平台新建分身后会自动接入，试点期也可以在「手工绑定」里绑定已有的平台 Agent。</template>
           </el-table>
         </el-tab-pane>
 
@@ -298,34 +298,34 @@ watch(canManage, value => { if (value && !initialized) void initialize() })
           <p v-else-if="identitiesLoading && !identities" class="section-hint">正在读取账号对应…</p>
           <template v-else-if="identities">
             <div class="identity-group">
-              <h4 class="group-title">待对应的 IM 用户</h4>
-              <p class="section-hint">在 IM 里 @ 过数字员工、但对不上 WorkHub 账号的人，对应后才能使用。</p>
-              <el-table v-if="identities.unmapped.length" v-loading="identitiesLoading" :data="identities.unmapped" size="small" row-key="imUserId">
-                <el-table-column label="IM 用户" min-width="200">
+              <h4 class="group-title">待对应的平台用户</h4>
+              <p class="section-hint">在接入平台里 @ 过数字员工、但对不上 WorkHub 账号的人，对应后才能使用。</p>
+              <el-table v-if="identities.unmapped.length" v-loading="identitiesLoading" :data="identities.unmapped" size="small" row-key="platformUserId">
+                <el-table-column label="平台用户" min-width="200">
                   <template #default="{ row }">
-                    <span>{{ imUserLabel(row.imDisplayName, row.imUserId) }}</span>
-                    <code v-if="row.imDisplayName" class="im-id">{{ row.imUserId }}</code>
+                    <span>{{ integrationUserLabel(row.platformDisplayName, row.platformUserId) }}</span>
+                    <code v-if="row.platformDisplayName" class="integration-id">{{ row.platformUserId }}</code>
                   </template>
                 </el-table-column>
                 <el-table-column label="最近出现" width="170"><template #default="{ row }">{{ localTime(row.lastSeenAt) }}</template></el-table-column>
                 <el-table-column label="任务数" width="90" prop="taskCount" />
                 <el-table-column label="操作" width="110"><template #default="{ row }"><el-button link type="primary" @click="openMapping(row)">对应账号</el-button></template></el-table-column>
               </el-table>
-              <p v-else class="section-hint">没有待对应的 IM 用户。</p>
+              <p v-else class="section-hint">没有待对应的平台用户。</p>
             </div>
 
             <div class="identity-group">
               <h4 class="group-title">已对应</h4>
-              <el-table v-if="identities.mapped.length" v-loading="identitiesLoading" :data="identities.mapped" size="small" row-key="imUserId">
-                <el-table-column label="IM 用户" min-width="200">
+              <el-table v-if="identities.mapped.length" v-loading="identitiesLoading" :data="identities.mapped" size="small" row-key="platformUserId">
+                <el-table-column label="平台用户" min-width="200">
                   <template #default="{ row }">
-                    <span>{{ imUserLabel(row.imDisplayName, row.imUserId) }}</span>
-                    <code v-if="row.imDisplayName" class="im-id">{{ row.imUserId }}</code>
+                    <span>{{ integrationUserLabel(row.platformDisplayName, row.platformUserId) }}</span>
+                    <code v-if="row.platformDisplayName" class="integration-id">{{ row.platformUserId }}</code>
                   </template>
                 </el-table-column>
-                <el-table-column label="IM 邮箱" min-width="180" show-overflow-tooltip><template #default="{ row }">{{ row.imEmail || '—' }}</template></el-table-column>
-                <el-table-column label="WorkHub 账号" min-width="170"><template #default="{ row }">{{ imAccountLabel(row.userDisplayName, row.username) }}</template></el-table-column>
-                <el-table-column label="来源" width="110"><template #default="{ row }">{{ imStatusLabel(imIdentitySourceLabels, row.source) }}</template></el-table-column>
+                <el-table-column label="平台邮箱" min-width="180" show-overflow-tooltip><template #default="{ row }">{{ row.platformEmail || '—' }}</template></el-table-column>
+                <el-table-column label="WorkHub 账号" min-width="170"><template #default="{ row }">{{ integrationAccountLabel(row.userDisplayName, row.username) }}</template></el-table-column>
+                <el-table-column label="来源" width="110"><template #default="{ row }">{{ integrationStatusLabel(integrationIdentitySourceLabels, row.source) }}</template></el-table-column>
                 <el-table-column label="对应时间" width="170"><template #default="{ row }">{{ localTime(row.boundAt) }}</template></el-table-column>
                 <el-table-column label="操作" width="110"><template #default="{ row }"><el-button link type="danger" @click="unmapIdentity(row)">取消对应</el-button></template></el-table-column>
               </el-table>
@@ -335,19 +335,19 @@ watch(canManage, value => { if (value && !initialized) void initialize() })
         </el-tab-pane>
 
         <el-tab-pane label="手工绑定" name="MANUAL">
-          <p class="section-hint">试点期使用：IM 侧「新建即接入」上线后停用。</p>
+          <p class="section-hint">试点期使用：平台侧「新建即接入」上线后停用。</p>
           <el-alert v-if="agentsError" :title="agentsError" type="error" :closable="false" show-icon class="feedback" />
           <el-form class="manual-form" label-width="96px" :disabled="manualBusy" @submit.prevent="bindManually">
             <el-form-item label="数字员工" required>
-              <el-select v-model="manualAgentId" filterable :loading="agentsLoading" placeholder="选择要绑定到 IM 分身的数字员工" class="manual-field">
+              <el-select v-model="manualAgentId" filterable :loading="agentsLoading" placeholder="选择要绑定到平台 Agent 的数字员工" class="manual-field">
                 <el-option v-for="item in agents" :key="item.id" :value="item.id" :label="item.configuration.name + (item.enabled ? '' : '（已停用）')" />
               </el-select>
             </el-form-item>
             <el-form-item label="接入地址" required>
-              <el-input v-model="manualGateway" maxlength="255" autocomplete="off" placeholder="在 IM 的分身页面查看，形如 http://<IM 地址>/agent/v1" class="manual-field" />
+              <el-input v-model="manualGateway" maxlength="255" autocomplete="off" placeholder="在接入平台的分身页面查看，形如 http://<接入平台地址>/agent/v1" class="manual-field" />
             </el-form-item>
             <el-form-item label="接入密钥" required>
-              <el-input v-model="manualToken" type="password" autocomplete="new-password" placeholder="在 IM 的分身页面获取；提交后不回显" class="manual-field" />
+              <el-input v-model="manualToken" type="password" autocomplete="new-password" placeholder="在接入平台的分身页面获取；提交后不回显" class="manual-field" />
             </el-form-item>
             <el-alert v-if="manualError" :title="manualError" type="error" :closable="false" show-icon class="feedback" />
             <el-button type="primary" :loading="manualBusy" native-type="submit">绑定</el-button>
@@ -358,9 +358,9 @@ watch(canManage, value => { if (value && !initialized) void initialize() })
 
     <el-dialog v-model="mappingOpen" title="对应 WorkHub 账号" width="520px">
       <el-form label-width="110px" @submit.prevent="confirmMapping">
-        <el-form-item label="IM 用户">
-          <span>{{ mappingUser ? imUserLabel(mappingUser.imDisplayName, mappingUser.imUserId) : '—' }}</span>
-          <code v-if="mappingUser?.imDisplayName" class="im-id">{{ mappingUser.imUserId }}</code>
+        <el-form-item label="平台用户">
+          <span>{{ mappingUser ? integrationUserLabel(mappingUser.platformDisplayName, mappingUser.platformUserId) : '—' }}</span>
+          <code v-if="mappingUser?.platformDisplayName" class="integration-id">{{ mappingUser.platformUserId }}</code>
         </el-form-item>
         <el-form-item label="WorkHub 账号" required>
           <el-select
@@ -385,7 +385,7 @@ watch(canManage, value => { if (value && !initialized) void initialize() })
 </template>
 
 <style scoped>
-.agent-im-admin { display: grid; gap: 20px; }
+.agent-integration-admin { display: grid; gap: 20px; }
 .admin-card { padding: 22px; }
 .page-header { align-items: center; gap: 12px; }
 .header-actions { display: flex; gap: 8px; }
@@ -395,7 +395,7 @@ h2 { margin: 0; }
 .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .filter-keyword { width: 320px; }
 .filter-status { width: 140px; }
-.im-id { margin-left: 8px; color: #6b7280; font-size: 12px; }
+.integration-id { margin-left: 8px; color: #6b7280; font-size: 12px; }
 .identity-group + .identity-group { margin-top: 18px; padding-top: 16px; border-top: 1px dashed #e4eaee; }
 .group-title { margin: 0; font-size: 13px; }
 .identity-group .section-hint { margin: 4px 0 10px; }
