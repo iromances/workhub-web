@@ -96,13 +96,13 @@ const router = createRouter({
           component: () => import('@/views/intake/PatrolDashboardView.vue'),
           meta: { title: '巡检中心', activeMenu: '/agents/patrol-center', permission: 'agent:patrol-center:view' },
         },
-        // REQ-f28567e3：IM 接入管理（全部绑定、IM 账号与 WorkHub 账号的对应、试点期手工绑定），「Agent团队」下的独立菜单；
+        // REQ-f28567e3：Agent 接入管理（全部绑定、平台用户与 WorkHub 账号的对应、试点期手工绑定），「Agent团队」下的独立菜单；
         // 菜单节点由后端迁移写入，这里只加路由。同样写在 agents/:agentId 之前。
         {
-          path: 'agents/im-admin',
-          name: 'agent-im-admin',
-          component: () => import('@/views/agent/AgentImAdminView.vue'),
-          meta: { title: 'IM 接入管理', activeMenu: '/agents/im-admin', permission: 'agent:im:manage' },
+          path: 'agents/integration',
+          name: 'agent-integration',
+          component: () => import('@/views/agent/AgentIntegrationAdminView.vue'),
+          meta: { title: 'Agent 接入管理', activeMenu: '/agents/integration', permission: 'agent:integration:manage' },
         },
         {
           path: 'agents/:agentId',

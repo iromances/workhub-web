@@ -3,6 +3,7 @@ import test from 'node:test'
 import { ref } from 'vue'
 
 import { useMcpSession } from '../src/stores/mcpSession.ts'
+import { buildMcpInstallInstruction } from '../src/views/system/mcpInstallInstruction.ts'
 import { creationBlockedReason, preferredClientTier } from '../src/views/system/mcpPersonalToken.ts'
 
 const context = {
@@ -13,7 +14,7 @@ const context = {
   mcpEndpoint: 'https://workhub.example.com/api/mcp/runtime',
 }
 
-test('个人令牌首选已授权的内网等级，不给仅云端或无授权用户补等级', () => {
+test('MCP 令牌首选已授权的内网等级，不给仅云端或无授权用户补等级', () => {
   assert.equal(preferredClientTier(context.clientTiers), 'INTERNAL_CLIENT')
   assert.equal(preferredClientTier(['EXTERNAL_CLOUD_AI']), 'EXTERNAL_CLOUD_AI')
   assert.equal(preferredClientTier([]), '')
@@ -82,4 +83,17 @@ test('本人状态请求失败不授予资源权限，可重试且局部刷新�
   await mcp.refresh()
   assert.equal(mcp.context, context)
   assert.equal(mcp.canViewResources, false)
+})
+
+test('MCP 安装指令带上地址和令牌，并交代 AI 只写进本机配置', () => {
+  const text = buildMcpInstallInstruction('http://10.0.0.8:8080/api/mcp/runtime', 'wh_pat_example')
+  assert.match(text, /地址：http:\/\/10\.0\.0\.8:8080\/api\/mcp\/runtime/)
+  assert.match(text, /Authorization: Bearer wh_pat_example/)
+  assert.match(text, /不要写进任何项目仓库/)
+})
+
+test('令牌明文拿不到时，安装指令里放占位符', () => {
+  const text = buildMcpInstallInstruction('http://10.0.0.8:8080/api/mcp/runtime', null)
+  assert.match(text, /Authorization: Bearer <你的 MCP 令牌>/)
+  assert.doesNotMatch(text, /null|undefined/)
 })
