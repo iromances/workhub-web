@@ -131,7 +131,7 @@ const router = createRouter({
         },
         {
           path: 'agent-issues',
-          redirect: '/agents/patrol-center',
+          redirect: '/demands/tickets',
         },
         {
           // REQ-e28a2785：技能中心。公司技能和私人技能，AI 场景和数字员工引用技能
