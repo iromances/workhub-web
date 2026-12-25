@@ -21,10 +21,7 @@ onActivated(refresh)
 <template>
   <section class="personal-mcp-tokens" aria-labelledby="personal-mcp-tokens-title">
     <div class="card-header">
-      <div>
-        <h3 id="personal-mcp-tokens-title">MCP 令牌</h3>
-        <p class="subtitle">管理你自己的 MCP 访问令牌；令牌的开通与授权由管理员在 MCP 页配置。</p>
-      </div>
+      <h3 id="personal-mcp-tokens-title">MCP 令牌</h3>
     </div>
     <McpPersonalTokenTab />
   </section>
@@ -33,5 +30,4 @@ onActivated(refresh)
 <style scoped>
 .personal-mcp-tokens { display: flex; flex-direction: column; gap: 16px; }
 .card-header h3 { margin: 0; font-size: 16px; }
-.card-header .subtitle { margin: 4px 0 0; color: var(--el-text-color-secondary); font-size: 13px; }
 </style>

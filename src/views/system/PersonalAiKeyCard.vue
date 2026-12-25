@@ -288,14 +288,12 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
       </p>
 
       <div class="employees">
-        <h4>{{ configured ? '正在使用这把密钥的私有数字员工' : '保存后将使用这把密钥的私有数字员工' }}</h4>
         <ul v-if="employees.length">
           <li v-for="item in employees" :key="item.id">
             {{ item.name }}
             <span v-if="employeeNote(item)" class="muted">{{ employeeNote(item) }}</span>
           </li>
         </ul>
-        <p v-else class="muted">你名下没有私有员工，这把密钥暂不会被使用。</p>
       </div>
 
       <!-- 管理员在这里直接填写公共 AI 密钥：写回系统配置的 ai / publicApiKey，系统配置页保持原样 -->
@@ -337,8 +335,8 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
 .test-result { margin: 0; font-size: 13px; }
 .test-result.ok { color: var(--el-color-success-dark-2); }
 .test-result.failed { color: var(--el-color-danger-dark-2); }
-.employees h4, .public-key h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 .employees ul { margin: 0; padding-left: 20px; }
+.public-key h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 .employees li { line-height: 24px; }
 .muted { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; }
 .employees .muted { margin-left: 8px; }
