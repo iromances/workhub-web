@@ -1,27 +1,11 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
 
-import { useAuthStore } from '@/stores/auth'
-import McpPersonalTokenTab from './McpPersonalTokenTab.vue'
-
-// 管理页挂载时会读取资源和堡垒机。自助账号只挂载 MCP 令牌页签。
+// 管理页挂载时会读取资源和堡垒机。REQ-d3447596：个人访问令牌只在「我的」页面里配置，
+// 没有资源查看权限的账号在路由守卫处就被带到 /personal，这里只剩管理页。
 const McpResourceView = defineAsyncComponent(() => import('./McpResourceView.vue'))
-const auth = useAuthStore()
 </script>
 
 <template>
-  <McpResourceView v-if="auth.mcp.canViewResources" />
-  <div v-else class="page-card personal-page">
-    <el-tabs model-value="PERSONAL">
-      <el-tab-pane label="MCP 令牌" name="PERSONAL">
-        <McpPersonalTokenTab />
-      </el-tab-pane>
-    </el-tabs>
-  </div>
+  <McpResourceView />
 </template>
-
-<style scoped>
-.personal-page {
-  padding: 16px 24px 24px;
-}
-</style>

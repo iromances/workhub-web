@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import { fetchAgentConfigurationModels, saveAgent } from '@/api/agent'
+import { useAuthStore } from '@/stores/auth'
 import type { AgentConfigurationModels, AgentDefinition, AgentOptions } from '@/types/agent'
 import { errorText, scopeKey, scopesFromKeys } from './agentPresentation'
 import { availableSelection, businessLineScopeOptions, modelFields, selectModel, type ModelSelection } from './agentModelChoice'
@@ -12,6 +13,11 @@ const props = defineProps<{ agent: AgentDefinition | null; options: AgentOptions
 const emit = defineEmits<{ saved: [AgentDefinition] }>()
 const saving = ref(false)
 const error = ref('')
+const auth = useAuthStore()
+/** 「更多设置」只在创建时、且只对管理员显示：只有管理员能创建平台数字员工，身份创建后不能再改（REQ-d3447596）。 */
+const showEmployeeType = computed(() => !props.agent && auth.hasPermission('agent:manage'))
+/** 是否平台数字员工；非管理员创建时不带类型，即私有员工。 */
+const platform = ref(false)
 
 const form = reactive({ name: '', description: '', position: '' })
 const positions = computed(() => props.options.positions ?? [])
@@ -63,6 +69,7 @@ watch([() => props.agent?.id, () => props.agent?.version], () => {
   form.description = config?.description ?? ''
   form.position = config?.position ?? ''
   selectedScopes.value = (config?.scopes ?? []).map(scopeKey)
+  platform.value = false
   draft.value = null
   catalog.value = undefined
   void loadModels()
@@ -82,6 +89,7 @@ async function submit() {
   if (!form.description.trim()) { error.value = '请填写描述'; return }
   if (draft.value && catalogLoading.value) { error.value = '请等待模型列表加载完成'; return }
   if (draft.value && unavailable.value) { error.value = '请重新选择可用的模型和推理强度'; return }
+  const employeeType = showEmployeeType.value ? (platform.value ? 'PLATFORM' : 'PRIVATE') : undefined
   saving.value = true
   error.value = ''
   try {
@@ -90,7 +98,7 @@ async function submit() {
         ...modelFields(props.agent?.configuration, draft.value),
         name: form.name.trim(), description: form.description,
         scopes: scopesFromKeys(selectedScopes.value), position: form.position?.trim() || null,
-      })
+      }, employeeType)
     ElMessage.success(props.agent ? 'Agent 配置已保存' : 'Agent 已创建，启用后即可对话')
     emit('saved', agent)
   } catch (cause) { error.value = errorText(cause) } finally { saving.value = false }
@@ -142,6 +150,12 @@ defineExpose({ submit, saving })
         <p v-else-if="catalog?.partial">部分模型未能加载，可先选择已有模型或刷新重试。</p>
         <p v-if="unavailable">{{ draft ? '所选模型或推理强度已不可用，请重新选择模型。' : '原模型设置暂不可用，未重新选择时将保留原配置。' }}</p>
       </div>
+      <el-collapse v-if="showEmployeeType" class="more-settings">
+        <el-collapse-item name="type" title="更多设置">
+          <el-checkbox v-model="platform">平台数字员工</el-checkbox>
+          <p class="setting-hint">平台数字员工对所有用户开放使用，始终使用公共 AI 密钥。私有员工在归属人登记了个人 AI 密钥时使用该密钥，否则也使用公共 AI 密钥。身份创建后不能再修改。</p>
+        </el-collapse-item>
+      </el-collapse>
     </el-form>
   </div>
 </template>
@@ -154,6 +168,9 @@ defineExpose({ submit, saving })
 .model-picker .el-select { flex: 1; min-width: 0; }
 .model-feedback { margin-left: 100px; color: var(--el-color-warning-dark-2); font-size: 12px; }
 .model-feedback p { margin: 0 0 4px; }
+.more-settings { margin-top: 8px; border-top: 1px solid var(--el-border-color-lighter); }
+.more-settings :deep(.el-collapse-item__header) { font-weight: 600; }
+.setting-hint { margin: 6px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
 @media (max-width: 760px) {
   .model-row { grid-template-columns: minmax(0, 1fr); }
 }

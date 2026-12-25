@@ -25,11 +25,17 @@ export interface AgentConfigurationModels {
   currentReasoningLevel: string | null
   currentAvailable: boolean
 }
+export type AgentEmployeeType = 'PRIVATE' | 'PLATFORM'
+
 export interface AgentDefinition {
   id: string
   configuration: AgentConfiguration
   enabled: boolean
   ownerName: string
+  /** PRIVATE 私有员工：归属人与管理员可用；PLATFORM 平台数字员工：全员可用（REQ-d3447596）。存量员工都是平台数字员工。 */
+  employeeType?: AgentEmployeeType
+  /** 有启用中的定时。有定时任务的平台数字员工在列表与对话页提示执行名额是全员共用的。 */
+  scheduleEnabled?: boolean
   version: number
   createdAt: string
   updatedAt: string
@@ -62,12 +68,20 @@ export interface AgentRunSpec {
   reasoningLevel?: string | null
 }
 /** 轮次详情（过程明细）：运行、配置快照、范围快照、通道绑定与事件。 */
+/** 本轮实际使用的密钥来源：PUBLIC 公共 AI 密钥、OWNER 个人 AI 密钥、HOST 服务器 ZCode 配置密钥、PROVIDER 接入配置密钥。label 只带掩码。 */
+export interface AgentRunAiKey {
+  source: 'PUBLIC' | 'OWNER' | 'HOST' | 'PROVIDER'
+  label: string
+}
+
 export interface AgentRunDetail {
   run: AgentRun
   configuration: AgentConfiguration
   spec: AgentRunSpec
   providerBinding: { providerConfigId: number; channelType: string; apiProtocol: string | null; configurationVersion: number }
   events: AgentEvent[]
+  /** 执行开始后才有；排队中的轮次与本需求之前的轮次为 null。 */
+  aiKey: AgentRunAiKey | null
 }
 export interface AgentOptions {
   providers: { id: number; code: string; name: string; channelType: string; defaultModel: string | null; defaultReasoningLevel?: string | null; enabled: boolean }[]

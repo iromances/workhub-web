@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+/**
+ * REQ-d3447596：「我的」与「系统配置」平级，是两个页面。系统配置只有管理员有；我的所有登录用户都有，
+ * 里面是个人 AI 密钥与 MCP 个人访问令牌。个人访问令牌不再从 MCP 页进入。这里核对静态结构：路由与守卫、页面与入口位置。
+ */
+const read = (relative) => readFileSync(new URL(relative, import.meta.url), 'utf8')
+
+test('「我的」是独立页面：系统配置看 system:config:view，我的看 system:personal-config:view', () => {
+  const router = read('../src/router/index.ts')
+  assert.match(router,
+    /path: 'personal',\s*name: 'personal',\s*component: \(\) => import\('@\/views\/system\/PersonalView\.vue'\),\s*meta: \{ title: '我的', activeMenu: '\/personal', permission: 'system:personal-config:view' \}/)
+  // 系统配置页的守卫不变，只有管理员能进
+  assert.match(router, /meta: \{ title: '系统配置', activeMenu: '\/system-config', permission: 'system:config:view' \}/)
+})
+
+test('没有资源查看权限的账号进 MCP 页时被带到「我的」，不再以令牌页签或 403 兜底', () => {
+  const router = read('../src/router/index.ts')
+  const guard = router.slice(router.indexOf("if (to.name === 'system-mcp-resources')"), router.indexOf('const permission = to.meta.permission'))
+  assert.match(guard, /if \(mcp\.canViewResources\) return true/)
+  assert.match(guard, /await mcp\.refresh\(\)/)
+  assert.match(guard, /return \{ path: '\/personal' \}/)
+  assert.doesNotMatch(guard, /'\/403'|mcp\.canEnter/)
+})
+
+test('MCP 管理页只剩管理功能：没有令牌页签，也没有通往「我的」的入口', () => {
+  const mcpView = read('../src/views/system/McpView.vue')
+  const resourceView = read('../src/views/system/McpResourceView.vue')
+  assert.match(mcpView, /<template>\s*<McpResourceView \/>\s*<\/template>/)
+  assert.doesNotMatch(mcpView, /McpPersonalTokenTab/)
+  assert.doesNotMatch(resourceView, /McpPersonalTokenTab|name="PERSONAL"|'PERSONAL'|个人访问令牌|\/personal/)
+})
+
+test('「我的」页面由 AI 配置与 MCP 令牌两块组成；侧边栏不再补 MCP 自助入口，也不需要按查询串区分菜单', () => {
+  const page = read('../src/views/system/PersonalView.vue')
+  const layout = read('../src/layouts/AppLayout.vue')
+  const menuTree = read('../src/layouts/menuTree.ts')
+  const menuTypes = read('../src/types/menu.ts')
+  assert.match(page, /<PersonalAiKeyCard \/>\s*<PersonalMcpTokensCard \/>/)
+  assert.match(page.match(/\.personal-page\s*{([^}]*)}/)[1], /padding: 24px;/)
+  for (const source of [layout, menuTree, menuTypes]) {
+    assert.doesNotMatch(source, /MCP_MENU_PATH|injected|menuRoute|SYSTEM_CONFIG_PATH|tab=personal/, '「我的」是独立路由，侧边栏不需要特殊处理')
+  }
+})
+
+test('系统配置页只多一条公共 AI 密钥的填写提示，没有「我的」的内容', () => {
+  const view = read('../src/views/system/SystemConfigView.vue')
+  assert.doesNotMatch(view, /PersonalAiKeyCard|PersonalMcpTokensCard|<el-tabs/)
+  const hints = view.match(/<el-alert[\s\S]*?\/>/g) || []
+  const keyHint = hints.find((hint) => hint.includes('v-if="canUpdate"') && hint.includes('ai / publicApiKey'))
+  assert.ok(keyHint, '给管理员的公共 AI 密钥填写提示要留在系统配置页')
+})
+
+test('AI 配置卡片：明文只留在输入框里，保存或离开即清空，页面上只显示掩码', () => {
+  const card = read('../src/views/system/PersonalAiKeyCard.vue')
+  const input = card.slice(card.indexOf('v-model="apiKey"'))
+  assert.match(input.slice(0, input.indexOf('/>')), /type="password"/)
+  assert.match(input.slice(0, input.indexOf('/>')), /autocomplete="new-password"/)
+  assert.match(input.slice(0, input.indexOf('/>')), /:maxlength="512"/)
+  // 状态里只展示掩码，没有任何把明文写进本地存储的代码
+  assert.doesNotMatch(card, /localStorage|sessionStorage|console\./)
+  assert.match(card, /<code>\{\{ context\.mask \}\}<\/code>/)
+  // 离开页面、卸载或切换账号都清空输入框
+  assert.match(card, /onDeactivated\(reset\)/)
+  assert.match(card, /onBeforeUnmount\(reset\)/)
+  assert.match(card, /watch\(\[\(\) => auth\.token, \(\) => auth\.userName\], reset, \{ flush: 'sync' \}\)/)
+  // 保存成功后清空输入框
+  assert.match(card, /context\.value = await savePersonalAiKey\(key\)\s*clearInput\(\)/)
+})
+
+test('AI 配置卡片：开关关闭时提示未启用，登记与验证不可用但可以删除；替换与删除前列出受影响的私有数字员工', () => {
+  const card = read('../src/views/system/PersonalAiKeyCard.vue')
+  assert.match(card, /v-if="!context\.featureEnabled"[\s\S]*?AI_KEY_FEATURE_DISABLED/)
+  assert.match(card, /:disabled="busy \|\| !context\?\.featureEnabled"/)
+  assert.match(card, /const writable = computed\(\(\) => Boolean\(context\.value\?\.featureEnabled\) && !busy\.value && Boolean\(apiKey\.value\.trim\(\)\)\)/)
+  assert.match(card, /<el-button type="danger" plain :disabled="busy" @click="remove">删除<\/el-button>/)
+  // 清单始终列名下全部私有员工并注明各自当前的密钥来源；会改变来源的员工：保存后是全部，替换或删除时是正在用它的
+  assert.match(card, /const usingThisKey = computed\(\(\) => employees\.value\.filter\(item => item\.aiKeySource === 'OWNER'\)\)/)
+  assert.match(card, /const affected = computed\(\(\) => \(configured\.value \? usingThisKey\.value : employees\.value\)\)/)
+  assert.match(card, /<ul v-if="employees\.length">/)
+  assert.match(card, /你名下没有私有员工，这把密钥暂不会被使用。/)
+  assert.match(card, /await confirmLines\(configured\.value \? '替换个人 AI 密钥' : '保存个人 AI 密钥', '保存后将使用这把密钥'\)/)
+  assert.match(card, /await confirmLines\('删除个人 AI 密钥', '删除后将改回公共密钥'\)/)
+  // 公共 AI 密钥未填写只是一个说明，不是接口返回的失败原因
+  assert.match(card, /title="公共 AI 密钥尚未填写"/)
+  assert.doesNotMatch(card, /AI_KEY_NOT_CONFIGURED/)
+})
+
+test('个人 AI 密钥接口只操作本人的密钥：读取、登记或替换、删除、验证，路径固定', () => {
+  const api = read('../src/api/personal-ai-key.ts')
+  assert.match(api, /const base = '\/ai\/personal-key'/)
+  assert.match(api, /http\.get<ApiResponse<PersonalAiKeyContext>>\(base\)/)
+  assert.match(api, /http\.put<ApiResponse<PersonalAiKeyContext>>\(base, \{ apiKey \}\)/)
+  assert.match(api, /http\.delete<ApiResponse<\{ fallbackCount: number \}>>\(base\)/)
+  assert.match(api, /http\.post<ApiResponse<PersonalAiKeyTestResult>>\(`\$\{base\}\/test`, \{ apiKey \}\)/)
+  // 响应类型里没有密钥明文字段
+  const responses = api.slice(api.indexOf('export interface PersonalAiKeyContext'), api.indexOf('async function unwrap'))
+  assert.doesNotMatch(responses, /\b(apiKey|plainKey|secret|encrypted)\??:/)
+})
+
+test('「我的」里的 MCP 令牌块复用原有面板：自助账号不再经过 MCP 页的守卫，本人令牌资格在这里取', () => {
+  const tokensCard = read('../src/views/system/PersonalMcpTokensCard.vue')
+  assert.match(tokensCard, /<McpPersonalTokenTab \/>/)
+  assert.match(tokensCard, /onMounted\(refresh\)/)
+  assert.match(tokensCard, /onActivated\(refresh\)/)
+})

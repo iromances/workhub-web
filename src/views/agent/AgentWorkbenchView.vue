@@ -100,7 +100,10 @@ onDeactivated(() => { active = false })
       <div class="page-header"><div><h2>数字员工</h2></div><div class="header-actions"><el-button v-if="collaboration" @click="router.push('/agents/collaboration')">协作工作台</el-button><el-button @click="initialize">刷新</el-button><el-button type="primary" @click="configure(null)">创建 Agent</el-button></div></div>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="feedback" />
       <el-table v-loading="loading" :data="agents" row-key="id" @row-click="enterWorkspace">
-        <el-table-column label="Agent" min-width="190"><template #default="{ row }"><strong>{{ row.configuration.name }}</strong></template></el-table-column>
+        <el-table-column label="Agent" min-width="190"><template #default="{ row }">
+          <div class="agent-name"><strong>{{ row.configuration.name }}</strong><el-tag v-if="row.employeeType === 'PLATFORM'" size="small" type="warning" effect="plain">平台</el-tag></div>
+          <p v-if="row.employeeType === 'PLATFORM' && row.scheduleEnabled" class="queue-hint">该数字员工对全员开放，所有人共用它的执行名额，同时进行的对话多了需要排队</p>
+        </template></el-table-column>
         <el-table-column label="岗位" min-width="110"><template #default="{ row }">{{ positionLabel(row.configuration.position, options.positions) || '—' }}</template></el-table-column>
         <el-table-column label="状态" width="90"><template #default="{ row }"><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '已启用' : '已停用' }}</el-tag></template></el-table-column>
         <el-table-column label="操作" width="350" fixed="right"><template #default="{ row }">
@@ -126,6 +129,8 @@ onDeactivated(() => { active = false })
 .header-actions .el-button + .el-button { margin-left: 0; }
 h2 { margin: 0; }
 .feedback { margin: 14px 0; }
+.agent-name { display: flex; align-items: center; gap: 8px; }
+.queue-hint { margin: 4px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }
 .el-pagination { margin-top: 18px; justify-content: flex-end; }
 :deep(.el-table__row) { cursor: pointer; }
 @media (max-width: 800px) { .page-header { flex-direction: column; align-items: flex-start; } .agent-card { padding: 14px; } }
