@@ -4,11 +4,11 @@ import test from 'node:test'
 import { loadTsModule } from './load-ts-module.mjs'
 
 /**
- * REQ-f28567e3 一期前端：IM 接入的纯逻辑（agentIm.ts）与页面、路由的静态结构。
- * agentIm.ts、agentConversation.ts 只有类型导入，转译后直接加载，沿用 agent-organization.test.mjs 的做法。
+ * REQ-f28567e3 一期前端：IM 接入的纯逻辑（agentIntegration.ts）与页面、路由的静态结构。
+ * agentIntegration.ts、agentConversation.ts 只有类型导入，转译后直接加载，沿用 agent-organization.test.mjs 的做法。
  */
 const read = relative => readFileSync(new URL(relative, import.meta.url), 'utf8')
-const im = await loadTsModule(new URL('../src/views/agent/agentIm.ts', import.meta.url))
+const im = await loadTsModule(new URL('../src/views/agent/agentIntegration.ts', import.meta.url))
 const { conversationSourceLabel, groupConversations } = await loadTsModule(new URL('../src/views/agent/agentConversation.ts', import.meta.url))
 
 test('运行方式、绑定状态、任务状态与对应来源的文案覆盖全部取值，未知状态原样显示', () => {
@@ -131,7 +131,7 @@ test('IM 接入管理页：路由 /agents/im-admin 用 agent:im:manage，排在 
   assert.ok(at > 0, '缺少路由 /agents/im-admin')
   assert.ok(at < employee, '/agents/im-admin 必须写在 agents/:agentId 之前，否则会被当成员工 ID')
   const route = router.slice(at, router.indexOf('},', at))
-  assert.ok(route.includes("import('@/views/agent/AgentImAdminView.vue')"), '页面组件')
+  assert.ok(route.includes("import('@/views/agent/AgentIntegrationAdminView.vue')"), '页面组件')
   assert.ok(route.includes("permission: 'agent:im:manage'"), '菜单权限码')
   assert.ok(route.includes("activeMenu: '/agents/im-admin'"), '高亮自己')
 })
@@ -141,7 +141,7 @@ test('配置页的第四个分区渲染 AgentImBindingPanel：接口 404 时显�
   assert.ok(settings.includes('<h3>IM 接入</h3>'), '分区标题')
   assert.ok(settings.indexOf('<h3>IM 接入</h3>') > settings.indexOf('<h3>组织关系</h3>'), '排在组织关系之后')
   assert.ok(settings.includes('<AgentImBindingPanel ref="imPanel" :agent-id="agentId" />'), '分区正文由面板渲染')
-  const panel = read('../src/views/agent/AgentImBindingPanel.vue')
+  const panel = read('../src/views/agent/AgentIntegrationBindingPanel.vue')
   assert.ok(panel.includes('isImUnsupported(cause)'), '按接口 404 判定后端没升级')
   assert.ok(panel.includes('暂不可用'), '后端没升级时显示暂不可用')
   assert.ok(panel.includes('由员工在 IM 新建分身后自动接入。'), '未绑定时的引导文案')
@@ -151,7 +151,7 @@ test('配置页的第四个分区渲染 AgentImBindingPanel：接口 404 时显�
 })
 
 test('管理页与对话页：权限按 agent:im:manage 控制，密钥输入提交后清空且不回显，IM 来源标「IM 群聊」', () => {
-  const admin = read('../src/views/agent/AgentImAdminView.vue')
+  const admin = read('../src/views/agent/AgentIntegrationAdminView.vue')
   assert.ok(admin.includes("auth.hasPermission('agent:im:manage')"), '页面内按 agent:im:manage 控制')
   assert.ok(admin.includes('v-model="manualToken" type="password"'), '密钥输入框是密码框')
   assert.equal(admin.includes('show-password'), false, '密钥输入框不提供显示明文')

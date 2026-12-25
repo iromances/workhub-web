@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import { fetchAgentImBinding, fetchAgentImTasks, setAgentImShared } from '@/api/agent'
 import { useAuthStore } from '@/stores/auth'
 import type { AgentImBindingView, AgentImTask } from '@/types/agent'
-import { imBindingStatusLabels, imBindingTagType, imGroupsText, imOnlineText, imRequesterText, imRunModeLabels, imStatusLabel, imTaskFailureText, imTaskStatusLabels, imTaskTagType, isImUnsupported } from './agentIm'
+import { imBindingStatusLabels, imBindingTagType, imGroupsText, imOnlineText, imRequesterText, imRunModeLabels, imStatusLabel, imTaskFailureText, imTaskStatusLabels, imTaskTagType, isImUnsupported } from './agentIntegration'
 import { errorText, localTime } from './agentPresentation'
 
 /**

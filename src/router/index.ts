@@ -101,7 +101,7 @@ const router = createRouter({
         {
           path: 'agents/im-admin',
           name: 'agent-im-admin',
-          component: () => import('@/views/agent/AgentImAdminView.vue'),
+          component: () => import('@/views/agent/AgentIntegrationAdminView.vue'),
           meta: { title: 'IM 接入管理', activeMenu: '/agents/im-admin', permission: 'agent:im:manage' },
         },
         {

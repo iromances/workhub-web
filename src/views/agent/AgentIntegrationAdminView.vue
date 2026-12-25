@@ -7,7 +7,7 @@ import { fetchSystemUsers } from '@/api/system'
 import { useAuthStore } from '@/stores/auth'
 import type { AgentDefinition, AgentImBindingItem, AgentImIdentities, AgentImIdentity, AgentImUnmappedUser } from '@/types/agent'
 import type { SysUser } from '@/types/system'
-import { filterImBindings, imAccountLabel, imBindingStatusLabels, imBindingTagType, imIdentitySourceLabels, imOnlineText, imRunModeLabels, imStatusLabel, imUserLabel, isImUnsupported, manualBindAgents, manualBindFailure, manualBindRequest, validateManualBind } from './agentIm'
+import { filterImBindings, imAccountLabel, imBindingStatusLabels, imBindingTagType, imIdentitySourceLabels, imOnlineText, imRunModeLabels, imStatusLabel, imUserLabel, isImUnsupported, manualBindAgents, manualBindFailure, manualBindRequest, validateManualBind } from './agentIntegration'
 import { errorText, localTime } from './agentPresentation'
 
 /**

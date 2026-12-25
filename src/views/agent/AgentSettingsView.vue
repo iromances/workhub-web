@@ -6,7 +6,7 @@ import { fetchAgentOptions, fetchAgentSchedule, setAgentScheduleEnabled } from '
 import { useAuthStore } from '@/stores/auth'
 import type { AgentDefinition, AgentOptions, AgentScheduleView } from '@/types/agent'
 import AgentConfigForm from './AgentConfigForm.vue'
-import AgentImBindingPanel from './AgentImBindingPanel.vue'
+import AgentImBindingPanel from './AgentIntegrationBindingPanel.vue'
 import { errorText, localTime } from './agentPresentation'
 
 /**
