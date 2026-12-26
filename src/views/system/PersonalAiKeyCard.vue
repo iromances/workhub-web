@@ -32,6 +32,8 @@ const testResult = ref<PersonalAiKeyTestResult | null>(null)
 const publicKeyRow = ref<SysConfigItem | null>(null)
 const publicKeyValue = ref('')
 const savingPublic = ref(false)
+const publicKeyTesting = ref(false)
+const publicKeyTestResult = ref<PersonalAiKeyTestResult | null>(null)
 
 const busy = computed(() => loading.value || testing.value || saving.value)
 const configured = computed(() => Boolean(context.value?.configured))
@@ -71,13 +73,14 @@ function employeeNote(item: PersonalAiKeyEmployee) {
     .filter(Boolean).join('，')
 }
 
-/** 验证结果的摘要：可用或未通过、上游状态码、模型与耗时。 */
-const testSummary = computed(() => {
-  const result = testResult.value
-  if (!result) return ''
+/** 验证结果的摘要：可用或未通过、上游状态码、模型与耗时；个人密钥与公共密钥共用同一个文案。 */
+function summarize(result: PersonalAiKeyTestResult) {
   const status = result.statusCode == null ? '无法连接 AIServer' : `HTTP ${result.statusCode}`
   return `${result.ok ? '密钥可用' : '验证未通过'}（${status}，模型 ${result.model}，${result.durationMs} ms）`
-})
+}
+
+const testSummary = computed(() => (testResult.value ? summarize(testResult.value) : ''))
+const publicTestSummary = computed(() => (publicKeyTestResult.value ? summarize(publicKeyTestResult.value) : ''))
 
 function errorMessage(cause: unknown, fallback: string) {
   const response = (cause as { response?: { data?: { message?: string } } })?.response
@@ -117,6 +120,7 @@ function reset() {
   publicKeyRow.value = null
   publicKeyValue.value = ''
   savingPublic.value = false
+  publicKeyTestResult.value = null
   clearInput()
 }
 
@@ -155,12 +159,28 @@ async function savePublicKey() {
       remark: row.remark || undefined,
     })
     publicKeyValue.value = ''
+    publicKeyTestResult.value = null
     await load()
     ElMessage.success('公共 AI 密钥已保存，下一轮起生效')
   } catch (cause) {
     ElMessage.error(errorMessage(cause, '保存公共 AI 密钥失败'))
   } finally {
     savingPublic.value = false
+  }
+}
+
+/** 验证公共密钥草稿：与个人密钥共用同一条「向 AIServer 发最小请求」的通道，不保存。 */
+async function runPublicKeyTest() {
+  const key = publicKeyValue.value.trim()
+  if (busy.value || publicKeyTesting.value || !key) return
+  publicKeyTesting.value = true
+  publicKeyTestResult.value = null
+  try {
+    publicKeyTestResult.value = await testPersonalAiKey(key)
+  } catch (cause) {
+    ElMessage.error(errorMessage(cause, '验证失败'))
+  } finally {
+    publicKeyTesting.value = false
   }
 }
 
@@ -313,9 +333,13 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
               />
             </el-form-item>
             <div class="actions">
+              <el-button :disabled="busy || !publicKeyValue.trim()" :loading="publicKeyTesting" @click="runPublicKeyTest">验证</el-button>
               <el-button type="primary" :loading="savingPublic" :disabled="busy || !publicKeyValue.trim()" @click="savePublicKey">保存公共密钥</el-button>
             </div>
           </el-form>
+          <p v-if="publicKeyTestResult" class="test-result" :class="publicKeyTestResult.ok ? 'ok' : 'failed'" role="status">
+            {{ publicTestSummary }}{{ !publicKeyTestResult.ok && publicKeyTestResult.statusCode != null ? `：${publicKeyTestResult.message}` : '' }}
+          </p>
         </div>
       </template>
     </template>
