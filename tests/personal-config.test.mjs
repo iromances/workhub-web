@@ -94,6 +94,10 @@ test('AI 配置卡片：个人 AI 密钥没有总开关，载入后即可登记�
   assert.match(card, /<template v-if="canManagePublic">[\s\S]*?<h4>公共 AI 密钥（管理员）<\/h4>/)
   assert.match(card, /await updateSystemConfig\(row\.id, \{[\s\S]*?configKey: 'publicApiKey',[\s\S]*?valueType: 'SECRET',/)
   assert.match(card, /await ElMessageBox\.confirm\('保存后平台数字员工在 ZCode 通道将使用这把密钥。', '保存公共 AI 密钥'/)
+  // 公共密钥也能先验证：与个人密钥共用「向 AIServer 发最小请求」的通道，保存前确认可用
+  assert.match(card, /<el-button :disabled="busy \|\| !publicKeyValue\.trim\(\)" :loading="publicKeyTesting" @click="runPublicKeyTest">验证<\/el-button>/)
+  assert.match(card, /publicKeyTestResult\.value = await testPersonalAiKey\(key\)/)
+  assert.match(card, /\{\{ publicTestSummary \}\}/)
   // 清单始终列名下全部私有员工并注明各自当前的密钥来源；会改变来源的员工：保存后是全部，替换或删除时是正在用它的
   assert.match(card, /const usingThisKey = computed\(\(\) => employees\.value\.filter\(item => item\.aiKeySource === 'OWNER'\)\)/)
   assert.match(card, /const affected = computed\(\(\) => \(configured\.value \? usingThisKey\.value : employees\.value\)\)/)
