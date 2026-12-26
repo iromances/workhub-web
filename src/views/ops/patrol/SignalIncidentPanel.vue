@@ -546,7 +546,7 @@ onMounted(async () => {
         </el-table-column>
         <el-table-column label="工单" width="90">
           <template #default="{ row }">
-            <router-link v-if="canViewTickets && row.relatedTicketId" :to="{ path: '/demands/tickets', query: { ticketId: row.relatedTicketId } }">#{{ row.relatedTicketId }}</router-link>
+            <router-link v-if="canViewTickets && row.relatedTicketId" class="ticket-link" :to="{ path: '/demands/tickets', query: { ticketId: row.relatedTicketId } }">#{{ row.relatedTicketId }}</router-link>
             <span v-else class="muted">—</span>
           </template>
         </el-table-column>
@@ -887,7 +887,7 @@ onMounted(async () => {
             <el-descriptions-item label="消息模板" :span="2"><span class="mono">{{ detail.incident.messageTemplate || '—' }}</span></el-descriptions-item>
             <el-descriptions-item label="指纹" :span="2"><span class="mono">{{ detail.incident.fingerprint }}</span></el-descriptions-item>
             <el-descriptions-item label="工单">
-              <router-link v-if="canViewTickets && detail.incident.relatedTicketId" :to="{ path: '/demands/tickets', query: { ticketId: detail.incident.relatedTicketId } }">#{{ detail.incident.relatedTicketId }}</router-link>
+              <router-link v-if="canViewTickets && detail.incident.relatedTicketId" class="ticket-link" :to="{ path: '/demands/tickets', query: { ticketId: detail.incident.relatedTicketId } }">#{{ detail.incident.relatedTicketId }}</router-link>
               <span v-else class="muted">{{ detail.incident.relatedTicketId ? '无工单查看权限' : '未建单' }}</span>
             </el-descriptions-item>
             <el-descriptions-item label="硬信号直通">{{ assessmentByEvent[detail.incident.id] ? '请查看处置通知回执' : detail.incident.directNotifiedAt ? `已于 ${formatUtc(detail.incident.directNotifiedAt)} 通报` : '未通报' }}</el-descriptions-item>
@@ -1115,6 +1115,9 @@ onMounted(async () => {
 .incident-headline { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .incident-sub { color: var(--el-text-color-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .muted { color: var(--el-text-color-secondary); font-size: 12px; }
+/* 工单跳转链接：加粗加下划线，一眼看出可点 */
+.ticket-link { color: var(--el-color-primary); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.ticket-link:hover { color: var(--el-color-primary-dark-2); }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .summary { margin-left: 6px; color: var(--el-text-color-regular); }
 .hard { color: var(--el-color-danger); font-size: 12px; }

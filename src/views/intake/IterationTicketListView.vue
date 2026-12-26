@@ -66,6 +66,22 @@ function defaultFilters() {
 
 const filter = ref(defaultFilters())
 
+/** 地址栏 ticketId（信号事件等入口跳转）：作为列表过滤条件并显示成可移除的标签，移除即回到全量。 */
+const routeTicketId = computed(() => {
+  const raw = route.query.ticketId
+  const id = Number(Array.isArray(raw) ? raw[0] : raw)
+  return route.name === 'demands-tickets' && Number.isFinite(id) && id > 0 ? id : null
+})
+
+/** 移除「工单 #N」过滤：地址栏去掉 ticketId，由 watch 统一刷新（详情抽屉随之关闭）。 */
+function clearTicketFilter() {
+  page.value = 1
+  const query = { ...route.query }
+  delete query.ticketId
+  if (router.resolve({ query }).fullPath === route.fullPath) void loadList()
+  else void router.replace({ query })
+}
+
 const options = ref<IterationTicketOptions>({
   businessLines: [],
   users: [],
@@ -158,6 +174,7 @@ async function loadList() {
       systemName: filter.value.systemName || undefined,
       ...developerFilterParams(filter.value.developer),
       keyword: filter.value.keyword.trim() || undefined,
+      ticketId: routeTicketId.value || undefined,
       page: page.value,
       pageSize: pageSize.value,
     })
@@ -212,7 +229,12 @@ function changeScope() {
 
 function resetFilters() {
   filter.value = defaultFilters()
-  changeScope()
+  page.value = 1
+  // 重置同时去掉地址栏 ticketId：筛选条件用默认值重写，watch 统一加载。
+  const query = { ...replaceDrillQuery(route.query, filter.value) }
+  delete query.ticketId
+  if (router.resolve({ query }).fullPath === route.fullPath) void loadList()
+  else void router.replace({ query })
 }
 
 function openCreateDialog() {
@@ -416,8 +438,9 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
       <el-button @click="resetFilters">重置</el-button>
     </div>
 
-    <div v-if="filter.openOnly" class="drill-tags" aria-label="巡检筛选">
+    <div v-if="filter.openOnly || routeTicketId" class="drill-tags" aria-label="巡检筛选">
       <span>当前范围</span>
+      <el-tag v-if="routeTicketId" closable @close="clearTicketFilter">工单 #{{ routeTicketId }}</el-tag>
       <el-tag v-if="filter.businessLineCode" closable @close="removeScope('businessLineCode')">{{ filter.businessLineCode }}</el-tag>
       <el-tag v-if="filter.environmentCode" closable @close="removeScope('environmentCode')">{{ filter.environmentCode }}</el-tag>
       <el-tag v-if="filter.sourceType" closable @close="removeScope('sourceType')">{{ sourceLabels[filter.sourceType] || filter.sourceType }}</el-tag>

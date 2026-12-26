@@ -239,6 +239,8 @@ export interface IterationTicketQuery {
   devOwner?: string
   /** 只看未指派研发负责人的工单。 */
   devUnassigned?: boolean
+  /** 按工单编号精确筛选（信号事件等入口跳转时带入）。 */
+  ticketId?: number
   page?: number
   pageSize?: number
 }

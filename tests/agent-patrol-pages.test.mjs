@@ -88,3 +88,12 @@ test('信号事件的事件列表不再整行点击弹出详情，只有详情�
   assert.ok(!incidentsTable.includes('@click.stop'), '行点击取消后，列表内的处置按钮、工单链接和操作按钮不再需要 stop 修饰')
   assert.match(panel, /@click="openDetail\(row\)">详情<\/el-button>/, '详情按钮弹出详情')
 })
+
+test('信号事件的工单链接更醒目，工单中心按地址栏 ticketId 过滤列表', () => {
+  const panel = read('../src/views/ops/patrol/SignalIncidentPanel.vue')
+  assert.match(panel, /class="ticket-link"[^>]*>#\{\{ row\.relatedTicketId \}\}<\/router-link>/, '列表的工单链接加粗下划线')
+  assert.match(panel, /class="ticket-link"[^>]*>#\{\{ detail\.incident\.relatedTicketId \}\}<\/router-link>/, '详情里的工单链接同样醒目')
+  const view = read('../src/views/intake/IterationTicketListView.vue')
+  assert.match(view, /ticketId: routeTicketId\.value \|\| undefined/, '工单列表查询带上地址栏 ticketId')
+  assert.match(view, /<el-tag v-if="routeTicketId" closable @close="clearTicketFilter">工单 #\{\{ routeTicketId \}\}<\/el-tag>/, '过滤显示成可一键移除的标签')
+})
