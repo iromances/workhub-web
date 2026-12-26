@@ -7,6 +7,6 @@ export function preferredClientTier(tiers: string[]): string {
 export function creationBlockedReason(context: McpPersonalTokenContext): string {
   if (!context.externalMcpEnabled) return '外部 MCP 暂未开放，无法创建 MCP 令牌。'
   if (!context.patEnabled) return 'MCP 令牌功能已关闭，无法创建新令牌。'
-  if (!context.clientTiers.length) return '当前账号没有可用的 MCP 客户端授权，无法创建 MCP 令牌。'
+  // 没有客户端授权也允许创建（2026-12-26 用户结论），使用时由服务端提示未授权
   return ''
 }

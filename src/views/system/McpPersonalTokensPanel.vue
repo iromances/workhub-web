@@ -16,7 +16,9 @@ const auth = useAuthStore()
 
 const label = ref('')
 const expireDays = ref<number | undefined>(30)
-const clientTier = ref(preferredClientTier(props.context.clientTiers))
+// 没有客户端授权时也能创建（2026-12-26 用户结论）：等级选项回落到内部客户端，使用等授权后再提示
+const tierOptions = computed(() => (props.context.clientTiers.length ? props.context.clientTiers : ['INTERNAL_CLIENT']))
+const clientTier = ref(preferredClientTier(tierOptions.value))
 const tokens = ref<McpPersonalToken[]>([])
 const created = ref<McpPersonalTokenCreateResponse | null>(null)
 const instructionText = ref<HTMLElement>()
@@ -34,7 +36,7 @@ const createdInstruction = computed(() => (
 ))
 
 watch(() => props.context.clientTiers, (tiers) => {
-  if (!tiers.includes(clientTier.value)) clientTier.value = preferredClientTier(tiers)
+  if (!tierOptions.value.includes(clientTier.value)) clientTier.value = preferredClientTier(tierOptions.value)
 })
 
 function tierName(tier: string) {
@@ -64,7 +66,7 @@ function clearPanel() {
   tokens.value = []
   label.value = ''
   expireDays.value = 30
-  clientTier.value = preferredClientTier(props.context.clientTiers)
+  clientTier.value = preferredClientTier(tierOptions.value)
   loading.value = creating.value = revoking.value = listError.value = false
 }
 
@@ -107,7 +109,7 @@ function refresh() {
 
 async function createToken() {
   if (busy.value || !active || blockedReason.value || created.value) return
-  if (!props.context.clientTiers.includes(clientTier.value)) return
+  if (!tierOptions.value.includes(clientTier.value)) return
   const days = expireDays.value
   if (days == null || !Number.isInteger(days) || days < 1 || days > 365) {
     ElMessage.warning('有效期应为 1 到 365 天的整数')
@@ -191,13 +193,20 @@ function copyRowInstruction(row: McpPersonalToken) {
 <template>
   <div class="personal-tokens">
     <el-alert v-if="blockedReason" type="info" show-icon :closable="false" :title="blockedReason" />
+    <el-alert
+      v-else-if="!context.clientTiers.length"
+      type="info"
+      show-icon
+      :closable="false"
+      title="当前账号还没有 MCP 客户端授权：令牌可以创建，但在管理员配置角色策略授权之前无法调用工具。"
+    />
     <el-form v-else inline :disabled="busy || !!created" @submit.prevent="createToken">
       <el-form-item label="用途">
         <el-input v-model="label" maxlength="120" placeholder="例如 ZCode 测试" clearable />
       </el-form-item>
       <el-form-item label="客户端等级">
         <el-select v-model="clientTier" style="width: 150px">
-          <el-option v-for="tier in context.clientTiers" :key="tier" :label="tierName(tier)" :value="tier" />
+          <el-option v-for="tier in tierOptions" :key="tier" :label="tierName(tier)" :value="tier" />
         </el-select>
       </el-form-item>
       <el-form-item label="有效期（天）">
