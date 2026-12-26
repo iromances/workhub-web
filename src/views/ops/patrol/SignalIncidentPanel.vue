@@ -97,7 +97,7 @@ let incidentRequest = 0
 const incidentLoading = ref(false)
 const incidents = ref<SignalIncident[]>([])
 const incidentTotal = ref(0)
-const incidentQuery = ref({ businessLineCode: '', environmentCode: '', status: '', reason: '', keyword: '', page: 1, pageSize: 20 })
+const incidentQuery = ref({ businessLineCode: '', status: '', reason: '', keyword: '', page: 1, pageSize: 20 })
 
 async function loadIncidents() {
   const id = ++incidentRequest
@@ -105,7 +105,6 @@ async function loadIncidents() {
   try {
     const page = await fetchSignalIncidents({
       businessLineCode: incidentQuery.value.businessLineCode || undefined,
-      environmentCode: incidentQuery.value.environmentCode.trim().toUpperCase() || undefined,
       status: incidentQuery.value.status || undefined,
       reason: incidentQuery.value.reason || undefined,
       keyword: incidentQuery.value.keyword.trim() || undefined,
@@ -468,9 +467,6 @@ onMounted(async () => {
           <el-select v-model="incidentQuery.businessLineCode" placeholder="全部业务线" clearable filterable class="line-select">
             <el-option v-for="line in lineOptions" :key="line.code" :label="lineText(line.code)" :value="line.code" />
           </el-select>
-        </el-form-item>
-        <el-form-item label="环境">
-          <el-input v-model="incidentQuery.environmentCode" placeholder="如 PROD" clearable class="env-input" @keyup.enter="searchIncidents" />
         </el-form-item>
         <el-form-item label="状态">
           <el-select v-model="incidentQuery.status" placeholder="全部" clearable class="small-select">
@@ -1104,7 +1100,6 @@ onMounted(async () => {
 .section-tabs :deep(.el-tabs__header) { margin-bottom: 4px; }
 .filter-form { margin-bottom: 0; }
 .line-select { width: 240px; }
-.env-input { width: 110px; }
 .small-select { width: 120px; }
 .reason-select { width: 150px; }
 .keyword-input { width: 260px; }
