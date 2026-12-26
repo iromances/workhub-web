@@ -102,18 +102,45 @@ export const signalTypeLabel = (type: SignalSourceType | string | null | undefin
 export const collectModeLabel = (mode: SignalCollectMode | string | null | undefined) => label(COLLECT_MODES, mode)
 export const triggerTypeLabel = (type: string | null | undefined) => label(TRIGGER_TYPES, type)
 
+type IncidentTitleSource = Pick<SignalIncident, 'signalType' | 'monitorType' | 'objectKey' | 'sourceCode' | 'exceptionClass' | 'messageTemplate' | 'representativeMessage' | 'loggerName'>
+
 /**
- * 事件的标题：状态类是「监测类型 对象」；日志类先用能说明问题的那句话，也就是消息模板，其次代表日志的第一行，
- * 都没有才退到异常类与 logger。异常类常常是 BizException 这种看不出内容的，放在副行与详情里。
+ * 事件的标题：状态类是「监测类型 对象」；xxl-job 任务失败（REQ-c7c6b289）是「任务名 · 事件描述」，任务名取 logger 位的任务、
+ * 不带编号；其余日志类先用能说明问题的那句话，也就是消息模板，其次代表日志的第一行，都没有才退到异常类与 logger。
+ * 异常类常常是 BizException 这种看不出内容的，放在副行与详情里。
  */
-export function incidentTitle(incident: Pick<SignalIncident, 'signalType' | 'monitorType' | 'objectKey' | 'exceptionClass' | 'messageTemplate' | 'representativeMessage' | 'loggerName'> | null | undefined): string {
+export function incidentTitle(incident: IncidentTitleSource | null | undefined): string {
   if (!incident) return '—'
   if (incident.signalType === 'STATE') return `${incident.monitorType || '监测'} ${incident.objectKey || ''}`.trim()
+  if (isTaskFailureIncident(incident)) {
+    const task = taskName(incident.loggerName)
+    const description = task ? logHeadline({ ...incident, loggerName: null }) : ''
+    return task && description !== task && description !== '—' ? `${task} · ${description}` : task || logHeadline(incident)
+  }
+  return logHeadline(incident)
+}
+
+/** 日志类事件的描述：消息模板的首句，其次代表日志的第一行，都没有才退到异常类与 logger。 */
+function logHeadline(incident: IncidentTitleSource): string {
   return headlineText(incident.messageTemplate)
     || headlineText(incident.representativeMessage)
     || exceptionShortName(incident.exceptionClass)
     || incident.loggerName
     || '—'
+}
+
+/** xxl-job 任务失败的来源：这类事件的 logger 位放的是任务 `job#ID 中文名`。 */
+export const TASK_FAILURE_SOURCE = 'XXL_JOB_TASK'
+
+export function isTaskFailureIncident(incident: Pick<SignalIncident, 'sourceCode'> | null | undefined): boolean {
+  return incident?.sourceCode === TASK_FAILURE_SOURCE
+}
+
+/** 任务标题里的中文名；不是任务标题时原样返回。列表里只显示它，编号在详情里。 */
+export function taskName(loggerName: string | null | undefined): string {
+  const value = (loggerName || '').trim()
+  const matched = /^job#\d+(?:\s+(.*))?$/.exec(value)
+  return matched ? (matched[1] || '').trim() : value
 }
 
 /** 异常类的简名：`java.lang.IllegalStateException` 取 `IllegalStateException`。 */
@@ -303,8 +330,11 @@ export function validateSignalConfigForm(form: SignalConfigPayload, options: { b
 // ---- 信号源 ----
 
 export const SOURCE_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,31}$/
-/** 平台已有采集器的来源，不能删除，只能停用。ELK_SLOW_SQL 是系统预警归入「慢 SQL」的日志，默认停用：慢 SQL 只留在系统预警，不参与巡检（REQ-8537152e v1.9）。 */
-export const BUILT_IN_SOURCES = ['ELK', 'ELK_SLOW_SQL', 'XXL_JOB']
+/**
+ * 平台已有采集器的来源，不能删除，只能停用。ELK_SLOW_SQL 是系统预警归入「慢 SQL」的日志，默认停用：慢 SQL 只留在系统预警，
+ * 不参与巡检（REQ-8537152e v1.9）。XXL_JOB_TASK 是 xxl-job 任务失败，按任务、按异常归并成事件（REQ-c7c6b289）。
+ */
+export const BUILT_IN_SOURCES = ['ELK', 'ELK_SLOW_SQL', 'XXL_JOB', TASK_FAILURE_SOURCE]
 
 export function emptySourceForm(): SignalSourcePayload {
   return { sourceName: '', signalType: 'LOG', collectMode: 'SCHEDULED', defaultIntervalSeconds: 60, enabled: true, description: '' }

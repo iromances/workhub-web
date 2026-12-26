@@ -97,3 +97,10 @@ test('信号事件的工单链接更醒目，工单中心按地址栏 ticketId �
   assert.match(view, /ticketId: routeTicketId\.value \|\| undefined/, '工单列表查询带上地址栏 ticketId')
   assert.match(view, /<el-tag v-if="routeTicketId" closable @close="clearTicketFilter">工单 #\{\{ routeTicketId \}\}<\/el-tag>/, '过滤显示成可一键移除的标签')
 })
+
+test('信号事件：xxl-job 任务失败的副行只留系统名，详情里 logger 一项标成「任务」', () => {
+  const panel = read('../src/views/ops/patrol/SignalIncidentPanel.vue')
+  assert.match(panel, /row\.exceptionClass && !isTaskFailureIncident\(row\)/, '标题行已经是「任务名 · 事件描述」，副行不再重复异常类')
+  assert.match(panel, /:label="isTaskFailureIncident\(detail\.incident\) \? '任务' : 'logger'"/, '任务失败事件在详情里把 logger 一项叫作「任务」')
+  assert.match(panel, /'任务' : 'logger'" :span="2"><span class="mono">\{\{ detail\.incident\.loggerName \|\| '—' \}\}/, '任务一项显示后端给的 job#ID 与中文名，不截掉编号')
+})

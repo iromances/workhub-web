@@ -55,6 +55,30 @@ test('事件标题：状态类取监测类型与对象，日志类依次取消�
   assert.equal(config.firstLine(null), '')
 })
 
+test('事件标题：xxl-job 任务失败显示「任务名 · 事件描述」，任务名不带编号；其他来源不变', () => {
+  const description = 'Cannot invoke "Order.getId()" because "order" is null'
+  const base = { signalType: 'LOG', monitorType: null, objectKey: null, exceptionClass: 'java.lang.NullPointerException', messageTemplate: description, representativeMessage: null, loggerName: 'job#23 日终对账' }
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'XXL_JOB_TASK' }), `日终对账 · ${description}`)
+  // 描述为空，或和任务名一样时，只显示任务名
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'XXL_JOB_TASK', exceptionClass: null, messageTemplate: null }), '日终对账')
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'XXL_JOB_TASK', messageTemplate: '日终对账' }), '日终对账')
+  // logger 位不是任务（为空或没有中文名）时退回通用显示
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'XXL_JOB_TASK', loggerName: null }), description)
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'XXL_JOB_TASK', loggerName: 'job#23' }), description)
+  // 静默任务太多时合成的整库事件：标题不是任务格式，原样当作任务名
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'XXL_JOB_TASK', loggerName: '整库任务' }), `整库任务 · ${description}`)
+  // ELK 等其他来源的标题与改动前一致
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'ELK' }), description)
+  assert.equal(config.incidentTitle({ ...base, sourceCode: null }), description)
+  assert.equal(config.taskName('job#23 日终对账'), '日终对账')
+  assert.equal(config.taskName(' job#23   '), '')
+  assert.equal(config.taskName('cn.demo.PayService'), 'cn.demo.PayService')
+  assert.equal(config.taskName(null), '')
+  assert.equal(config.isTaskFailureIncident({ sourceCode: 'XXL_JOB_TASK' }), true)
+  assert.equal(config.isTaskFailureIncident({ sourceCode: 'XXL_JOB' }), false)
+  assert.equal(config.isTaskFailureIncident(null), false)
+})
+
 test('事件标题：正文里的 Cause: 与 ### 不动，只有 MyBatis 包装头才拆', () => {
   assert.equal(config.headlineText('下单失败，Cause: 余额不足'), '下单失败，Cause: 余额不足')
   assert.equal(config.headlineText('### 绑卡申请异常,{}'), '绑卡申请异常')
@@ -158,7 +182,7 @@ test('信号源表单：编码、名称、形态、采集方式与周期', () =>
   assert.equal(config.validateSourceForm('NEW', { ...form, defaultIntervalSeconds: null }), '定时采集的信号源必须填写采集周期（秒）')
   assert.equal(config.validateSourceForm('NEW', { ...form, collectMode: 'PUSH', defaultIntervalSeconds: null }), '')
   assert.equal(config.validateSourceForm('NEW', { ...form, collectMode: 'PUSH', defaultIntervalSeconds: -1 }), '采集周期须是正整数（秒）')
-  assert.deepEqual(config.BUILT_IN_SOURCES, ['ELK', 'ELK_SLOW_SQL', 'XXL_JOB'])
+  assert.deepEqual(config.BUILT_IN_SOURCES, ['ELK', 'ELK_SLOW_SQL', 'XXL_JOB', 'XXL_JOB_TASK'], 'xxl-job 任务失败也是平台已有来源：不能删除，只能停用')
 })
 
 test('归并特例：追加替换的 JSON 形态与正则可编译', () => {

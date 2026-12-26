@@ -62,6 +62,7 @@ import {
   incidentStatusLabel,
   incidentStatusTone,
   incidentTitle,
+  isTaskFailureIncident,
   ruleToForm,
   taskScopeText,
   triggerTypeLabel,
@@ -495,8 +496,9 @@ onMounted(async () => {
               <el-tag v-if="row.reason === 'HARD_SIGNAL'" type="danger" size="small" effect="dark">硬</el-tag>
               <span class="incident-headline" :title="incidentTitle(row)">{{ incidentTitle(row) }}</span>
             </div>
+            <!-- xxl-job 任务失败：标题行已经是「任务名 · 事件描述」，副行只留系统名（执行器），不重复描述 -->
             <div class="incident-sub">
-              {{ row.serviceName }}<span v-if="row.monitorType"> · {{ row.monitorType }}</span><span v-if="row.exceptionClass"> · {{ exceptionShortName(row.exceptionClass) }}</span>
+              {{ row.serviceName }}<span v-if="row.monitorType"> · {{ row.monitorType }}</span><span v-if="row.exceptionClass && !isTaskFailureIncident(row)"> · {{ exceptionShortName(row.exceptionClass) }}</span>
             </div>
           </template>
         </el-table-column>
@@ -879,7 +881,7 @@ onMounted(async () => {
             <el-descriptions-item label="最近出现">{{ formatUtc(detail.incident.lastSeenAt) }}</el-descriptions-item>
             <el-descriptions-item label="异常类" :span="2"><span class="mono">{{ detail.incident.exceptionClass || '—' }}</span></el-descriptions-item>
             <el-descriptions-item label="应用帧" :span="2"><span class="mono">{{ detail.incident.appFrame || '—' }}</span></el-descriptions-item>
-            <el-descriptions-item label="logger" :span="2"><span class="mono">{{ detail.incident.loggerName || '—' }}</span></el-descriptions-item>
+            <el-descriptions-item :label="isTaskFailureIncident(detail.incident) ? '任务' : 'logger'" :span="2"><span class="mono">{{ detail.incident.loggerName || '—' }}</span></el-descriptions-item>
             <el-descriptions-item label="消息模板" :span="2"><span class="mono">{{ detail.incident.messageTemplate || '—' }}</span></el-descriptions-item>
             <el-descriptions-item label="指纹" :span="2"><span class="mono">{{ detail.incident.fingerprint }}</span></el-descriptions-item>
             <el-descriptions-item label="工单">
