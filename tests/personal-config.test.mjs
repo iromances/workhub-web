@@ -95,8 +95,12 @@ test('AI 配置卡片：个人 AI 密钥没有总开关，载入后即可登记�
   assert.match(card, /await updateSystemConfig\(row\.id, \{[\s\S]*?configKey: 'publicApiKey',[\s\S]*?valueType: 'SECRET',/)
   assert.match(card, /await ElMessageBox\.confirm\('保存后平台数字员工在 ZCode 通道将使用这把密钥。', '保存公共 AI 密钥'/)
   // 公共密钥也能先验证：与个人密钥共用「向 AIServer 发最小请求」的通道，保存前确认可用
-  assert.match(card, /<el-button :disabled="busy \|\| !publicKeyValue\.trim\(\)" :loading="publicKeyTesting" @click="runPublicKeyTest">验证<\/el-button>/)
-  assert.match(card, /publicKeyTestResult\.value = await testPersonalAiKey\(key\)/)
+  // 已保存的密钥在页面上回显掩码，不用重新粘贴就能验证库里那把；明文仍不出接口（2026-12-26 用户要求「配置好的回显下」）
+  assert.match(card, /<p v-if="context\.publicKeyConfigured" class="public-key-saved">已保存：<code>\{\{ context\.publicKeyMask \}\}<\/code><\/p>/)
+  assert.match(card, /<el-button :disabled="busy \|\| !\(publicKeyValue\.trim\(\) \|\| context\.publicKeyConfigured\)" :loading="publicKeyTesting" @click="runPublicKeyTest">验证<\/el-button>/)
+  assert.match(card, /if \(busy\.value \|\| publicKeyTesting\.value \|\| \(!key && !context\.value\?\.publicKeyConfigured\)\) return/)
+  assert.match(card, /publicKeyTestResult\.value = key \? await testPersonalAiKey\(key\) : await testSavedPublicKey\(\)/)
+  assert.match(card, /publicKeyTestTarget\.value === 'saved' \? '已保存的密钥：' : ''/)
   assert.match(card, /\{\{ publicTestSummary \}\}/)
   // 清单始终列名下全部私有员工并注明各自当前的密钥来源；会改变来源的员工：保存后是全部，替换或删除时是正在用它的
   assert.match(card, /const usingThisKey = computed\(\(\) => employees\.value\.filter\(item => item\.aiKeySource === 'OWNER'\)\)/)
@@ -119,6 +123,10 @@ test('个人 AI 密钥接口只操作本人的密钥：读取、登记或替换�
   assert.match(api, /http\.put<ApiResponse<PersonalAiKeyContext>>\(base, \{ apiKey \}\)/)
   assert.match(api, /http\.delete<ApiResponse<\{ affectedCount: number \}>>\(base\)/)
   assert.match(api, /http\.post<ApiResponse<PersonalAiKeyTestResult>>\(`\$\{base\}\/test`, \{ apiKey \}\)/)
+  // 验证已保存的公共密钥不带请求体：服务端直接用库里那把
+  assert.match(api, /export const testSavedPublicKey = \(\) => unwrap\(http\.post<ApiResponse<PersonalAiKeyTestResult>>\(`\$\{base\}\/public-key\/test`\)\)/)
+  // 公共密钥在响应里只有「是否已填写」与掩码
+  assert.match(api, /publicKeyConfigured: boolean\n  \/\*\*[^\n]*\*\/\n  publicKeyMask: string \| null/)
   // 响应类型里没有密钥明文字段
   const responses = api.slice(api.indexOf('export interface PersonalAiKeyContext'), api.indexOf('async function unwrap'))
   assert.doesNotMatch(responses, /\b(apiKey|plainKey|secret|encrypted)\??:/)

@@ -7,6 +7,7 @@ import {
   fetchPersonalAiKey,
   savePersonalAiKey,
   testPersonalAiKey,
+  testSavedPublicKey,
   type PersonalAiKeyContext,
   type PersonalAiKeyEmployee,
   type PersonalAiKeySource,
@@ -34,6 +35,8 @@ const publicKeyValue = ref('')
 const savingPublic = ref(false)
 const publicKeyTesting = ref(false)
 const publicKeyTestResult = ref<PersonalAiKeyTestResult | null>(null)
+/** 这次公共密钥验证验的是哪一把：输入框里的草稿，还是库里已保存的那把。 */
+const publicKeyTestTarget = ref<'draft' | 'saved' | ''>('')
 
 const busy = computed(() => loading.value || testing.value || saving.value)
 const configured = computed(() => Boolean(context.value?.configured))
@@ -80,7 +83,9 @@ function summarize(result: PersonalAiKeyTestResult) {
 }
 
 const testSummary = computed(() => (testResult.value ? summarize(testResult.value) : ''))
-const publicTestSummary = computed(() => (publicKeyTestResult.value ? summarize(publicKeyTestResult.value) : ''))
+const publicTestSummary = computed(() => (publicKeyTestResult.value
+  ? `${publicKeyTestTarget.value === 'saved' ? '已保存的密钥：' : ''}${summarize(publicKeyTestResult.value)}`
+  : ''))
 
 function errorMessage(cause: unknown, fallback: string) {
   const response = (cause as { response?: { data?: { message?: string } } })?.response
@@ -121,6 +126,7 @@ function reset() {
   publicKeyValue.value = ''
   savingPublic.value = false
   publicKeyTestResult.value = null
+  publicKeyTestTarget.value = ''
   clearInput()
 }
 
@@ -160,6 +166,7 @@ async function savePublicKey() {
     })
     publicKeyValue.value = ''
     publicKeyTestResult.value = null
+    publicKeyTestTarget.value = ''
     await load()
     ElMessage.success('公共 AI 密钥已保存，下一轮起生效')
   } catch (cause) {
@@ -169,14 +176,16 @@ async function savePublicKey() {
   }
 }
 
-/** 验证公共密钥草稿：与个人密钥共用同一条「向 AIServer 发最小请求」的通道，不保存。 */
+/** 验证公共密钥：与个人密钥共用同一条「向 AIServer 发最小请求」的通道，不保存。输入框里有草稿就验草稿；
+ *  没有草稿而已保存时直接验库里那把（2026-12-26 用户要求「配置好的回显下」），明文不用再带回页面。 */
 async function runPublicKeyTest() {
   const key = publicKeyValue.value.trim()
-  if (busy.value || publicKeyTesting.value || !key) return
+  if (busy.value || publicKeyTesting.value || (!key && !context.value?.publicKeyConfigured)) return
   publicKeyTesting.value = true
   publicKeyTestResult.value = null
+  publicKeyTestTarget.value = key ? 'draft' : 'saved'
   try {
-    publicKeyTestResult.value = await testPersonalAiKey(key)
+    publicKeyTestResult.value = key ? await testPersonalAiKey(key) : await testSavedPublicKey()
   } catch (cause) {
     ElMessage.error(errorMessage(cause, '验证失败'))
   } finally {
@@ -321,6 +330,7 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
         <el-divider class="public-divider" />
         <div class="public-key">
           <h4>公共 AI 密钥（管理员）</h4>
+          <p v-if="context.publicKeyConfigured" class="public-key-saved">已保存：<code>{{ context.publicKeyMask }}</code></p>
           <el-form label-position="top" class="key-form" @submit.prevent="savePublicKey">
             <el-form-item label="AIServer Key">
               <el-input
@@ -329,11 +339,11 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
                 show-password
                 autocomplete="new-password"
                 :maxlength="512"
-                :placeholder="context.publicKeyConfigured ? '已填写，输入新密钥保存即替换' : '粘贴公共密钥，保存后状态更新为已填写'"
+                :placeholder="context.publicKeyConfigured ? '输入新密钥可替换；留空时点「验证」验的是已保存的这把' : '粘贴公共密钥，保存后状态更新为已填写'"
               />
             </el-form-item>
             <div class="actions">
-              <el-button :disabled="busy || !publicKeyValue.trim()" :loading="publicKeyTesting" @click="runPublicKeyTest">验证</el-button>
+              <el-button :disabled="busy || !(publicKeyValue.trim() || context.publicKeyConfigured)" :loading="publicKeyTesting" @click="runPublicKeyTest">验证</el-button>
               <el-button type="primary" :loading="savingPublic" :disabled="busy || !publicKeyValue.trim()" @click="savePublicKey">保存公共密钥</el-button>
             </div>
           </el-form>
@@ -361,6 +371,7 @@ watch([() => auth.token, () => auth.userName], reset, { flush: 'sync' })
 .test-result.failed { color: var(--el-color-danger-dark-2); }
 .employees ul { margin: 0; padding-left: 20px; }
 .public-key h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.public-key-saved { margin: 0 0 12px; font-size: 13px; color: var(--el-text-color-secondary); }
 .employees li { line-height: 24px; }
 .muted { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; }
 .employees .muted { margin-left: 8px; }

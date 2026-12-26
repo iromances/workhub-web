@@ -20,6 +20,8 @@ export interface PersonalAiKeyContext {
   lastUsedAt: string | null
   version: number
   publicKeyConfigured: boolean
+  /** 已保存的公共 AI 密钥的掩码（末 4 位）；未填写时为 null。明文不出接口。 */
+  publicKeyMask: string | null
   privateEmployees: PersonalAiKeyEmployee[]
 }
 
@@ -46,3 +48,5 @@ export const savePersonalAiKey = (apiKey: string) => unwrap(http.put<ApiResponse
 export const deletePersonalAiKey = () => unwrap(http.delete<ApiResponse<{ affectedCount: number }>>(base))
 /** 验证草稿密钥：向 AIServer 发一条最小请求并返回状态码，不保存。 */
 export const testPersonalAiKey = (apiKey: string) => unwrap(http.post<ApiResponse<PersonalAiKeyTestResult>>(`${base}/test`, { apiKey }))
+/** 验证已保存的公共 AI 密钥：服务端直接用库里那把发最小请求，页面上不用把明文再带回来。 */
+export const testSavedPublicKey = () => unwrap(http.post<ApiResponse<PersonalAiKeyTestResult>>(`${base}/public-key/test`))
