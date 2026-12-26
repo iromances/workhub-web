@@ -491,7 +491,8 @@ onMounted(async () => {
         </el-form-item>
       </el-form>
 
-      <el-table v-loading="incidentLoading" :data="incidents" row-key="id" @row-click="(row: SignalIncident) => openDetail(row)">
+      <!-- 事件详情只从「详情」按钮进入：不再整行点击弹出，行内的处置按钮、工单链接可以直接点 -->
+      <el-table v-loading="incidentLoading" :data="incidents" row-key="id">
         <el-table-column label="事件" min-width="300">
           <template #default="{ row }">
             <div class="incident-title">
@@ -514,7 +515,7 @@ onMounted(async () => {
         </el-table-column>
         <el-table-column label="处置状态" width="135">
           <template #default="{ row }">
-            <el-button v-if="assessmentByEvent[row.id]" link type="primary" @click.stop="selectedAssessment = assessmentByEvent[row.id].id">
+            <el-button v-if="assessmentByEvent[row.id]" link type="primary" @click="selectedAssessment = assessmentByEvent[row.id].id">
               {{ assessmentByEvent[row.id].currentSeverity }} {{ STATUSES[assessmentByEvent[row.id].handlingStatus] }}
             </el-button>
             <span v-else class="muted">—</span>
@@ -545,15 +546,15 @@ onMounted(async () => {
         </el-table-column>
         <el-table-column label="工单" width="90">
           <template #default="{ row }">
-            <router-link v-if="canViewTickets && row.relatedTicketId" @click.stop :to="{ path: '/demands/tickets', query: { ticketId: row.relatedTicketId } }">#{{ row.relatedTicketId }}</router-link>
+            <router-link v-if="canViewTickets && row.relatedTicketId" :to="{ path: '/demands/tickets', query: { ticketId: row.relatedTicketId } }">#{{ row.relatedTicketId }}</router-link>
             <span v-else class="muted">—</span>
           </template>
         </el-table-column>
         <el-table-column v-if="canUpdate" label="操作" width="170" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" size="small" @click.stop="openDetail(row)">详情</el-button>
-            <el-button v-if="row.status !== 'DISMISSED'" link type="danger" size="small" @click.stop="dismiss(row)">标噪声</el-button>
-            <el-button link size="small" @click.stop="openFeedback(row)">反馈</el-button>
+            <el-button link type="primary" size="small" @click="openDetail(row)">详情</el-button>
+            <el-button v-if="row.status !== 'DISMISSED'" link type="danger" size="small" @click="dismiss(row)">标噪声</el-button>
+            <el-button link size="small" @click="openFeedback(row)">反馈</el-button>
           </template>
         </el-table-column>
       </el-table>

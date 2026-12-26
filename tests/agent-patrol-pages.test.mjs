@@ -79,8 +79,12 @@ test('v1.16：巡检中心是 Agent团队下的独立菜单，旧地址跳过去
   assert.ok(!tickets.includes('demands-ticket-dashboard'), '工单中心不再跳旧路由')
 })
 
-test('信号事件的处置按钮与工单链接不触发行点击的事件详情', () => {
+test('信号事件的事件列表不再整行点击弹出详情，只有详情按钮弹出', () => {
   const panel = read('../src/views/ops/patrol/SignalIncidentPanel.vue')
-  assert.match(panel, /@click\.stop="selectedAssessment = assessmentByEvent\[row\.id\]\.id"/)
-  assert.match(panel, /<router-link v-if="canViewTickets && row\.relatedTicketId" @click\.stop/)
+  const tableTag = /<el-table v-loading="incidentLoading"[^>]*>/.exec(panel)[0]
+  assert.ok(!tableTag.includes('@row-click'), '事件列表不再绑整行点击，详情只从「详情」按钮进入')
+  const start = panel.indexOf('v-loading="incidentLoading"')
+  const incidentsTable = panel.slice(start, panel.indexOf('</el-table>', start))
+  assert.ok(!incidentsTable.includes('@click.stop'), '行点击取消后，列表内的处置按钮、工单链接和操作按钮不再需要 stop 修饰')
+  assert.match(panel, /@click="openDetail\(row\)">详情<\/el-button>/, '详情按钮弹出详情')
 })
