@@ -24,7 +24,7 @@ import { ALL_BUSINESS_LINES, environmentLabel, scopeLabel } from './patrolConfig
  */
 
 export const INCIDENT_STATUSES: { code: SignalIncidentPhase; label: string; tone: 'success' | 'info' | 'warning' | 'danger' | 'primary' }[] = [
-  { code: 'DISCOVERED', label: '发现', tone: 'primary' },
+  { code: 'DISCOVERED', label: '新增', tone: 'primary' },
   { code: 'RECURRENT', label: '复现', tone: 'danger' },
   { code: 'ACTIVE', label: '活跃', tone: 'warning' },
   { code: 'SPIKE', label: '激增', tone: 'danger' },
@@ -34,12 +34,8 @@ export const INCIDENT_STATUSES: { code: SignalIncidentPhase; label: string; tone
 ]
 
 export const INCIDENT_FILTERS = [
-  ...INCIDENT_STATUSES.map(({ code, label }) => {
-    if (code === 'ACTIVE') return { code: 'LIVE', label: '活跃（含激增、回落）' }
-    if (code === 'RECURRENT') return { code, label: '复现（本轮未停止）' }
-    return { code, label }
-  }),
-  { code: 'UNVERIFIED', label: '待核实' },
+  { code: 'ACTIVE', label: '未停止' },
+  ...INCIDENT_STATUSES.map(({ code, label }) => ({ code: code === 'ACTIVE' ? 'LIVE' : code, label })),
 ]
 
 export function canResolveSignal(incident: Pick<SignalIncident, 'status' | 'sourceCode'>): boolean {

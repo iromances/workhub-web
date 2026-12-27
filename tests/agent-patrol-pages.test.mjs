@@ -104,3 +104,13 @@ test('信号事件：xxl-job 任务失败的副行只留系统名，详情里 lo
   assert.match(panel, /:label="isTaskFailureIncident\(detail\.incident\) \? '任务' : 'logger'"/, '任务失败事件在详情里把 logger 一项叫作「任务」')
   assert.match(panel, /'任务' : 'logger'" :span="2"><span class="mono">\{\{ detail\.incident\.loggerName \|\| '—' \}\}/, '任务一项显示后端给的 job#ID 与中文名，不截掉编号')
 })
+
+test('信号事件默认查未停止，列表只显示业务线并移除原因筛选', () => {
+  const panel = read('../src/views/ops/patrol/SignalIncidentPanel.vue')
+  assert.match(panel, /const incidentQuery = ref\(\{[^}]*status: 'ACTIVE'/)
+  assert.doesNotMatch(panel, /incidentQuery(?:\.value)?\.reason/)
+  const start = panel.indexOf('v-loading="incidentLoading"')
+  const table = panel.slice(start, panel.indexOf('</el-table>', start))
+  assert.match(table, /label="业务线"/)
+  assert.doesNotMatch(table, /row\.environmentCode/)
+})

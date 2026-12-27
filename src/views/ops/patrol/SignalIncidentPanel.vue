@@ -46,7 +46,6 @@ import type {
 import {
   BATCH_STATUSES,
   CATEGORIES,
-  INCIDENT_REASONS,
   INCIDENT_FILTERS,
   batchStatusLabel,
   batchStatusTone,
@@ -101,7 +100,7 @@ let incidentRequest = 0
 const incidentLoading = ref(false)
 const incidents = ref<SignalIncident[]>([])
 const incidentTotal = ref(0)
-const incidentQuery = ref({ businessLineCode: '', status: '', reason: '', keyword: '', page: 1, pageSize: 20 })
+const incidentQuery = ref({ businessLineCode: '', status: 'ACTIVE', keyword: '', page: 1, pageSize: 20 })
 
 async function loadIncidents() {
   const id = ++incidentRequest
@@ -110,7 +109,6 @@ async function loadIncidents() {
     const page = await fetchSignalIncidents({
       businessLineCode: incidentQuery.value.businessLineCode || undefined,
       status: incidentQuery.value.status || undefined,
-      reason: incidentQuery.value.reason || undefined,
       keyword: incidentQuery.value.keyword.trim() || undefined,
       page: incidentQuery.value.page,
       pageSize: incidentQuery.value.pageSize,
@@ -513,11 +511,6 @@ onMounted(async () => {
             <el-option v-for="item in INCIDENT_FILTERS" :key="item.code" :label="item.label" :value="item.code" />
           </el-select>
         </el-form-item>
-        <el-form-item label="原因">
-          <el-select v-model="incidentQuery.reason" placeholder="全部" clearable class="reason-select">
-            <el-option v-for="item in INCIDENT_REASONS" :key="item.code" :label="item.label" :value="item.code" />
-          </el-select>
-        </el-form-item>
         <el-form-item label="关键字">
           <el-input v-model="incidentQuery.keyword" placeholder="指纹前缀、异常类或代表性日志" clearable class="keyword-input" @keyup.enter="searchIncidents" />
         </el-form-item>
@@ -541,10 +534,9 @@ onMounted(async () => {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="业务线 / 环境" width="130">
+        <el-table-column label="业务线" width="130">
           <template #default="{ row }">
             <div class="incident-line" :title="lineText(row.businessLineCode)">{{ lineOptions.find(item => item.code === row.businessLineCode)?.name || row.businessLineCode }}</div>
-            <div class="incident-sub">{{ row.environmentCode }}</div>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="110">
@@ -1165,7 +1157,7 @@ onMounted(async () => {
 .filter-form { margin-bottom: 0; }
 .line-select { width: 240px; }
 .small-select { width: 120px; }
-.phase-select { width: 210px; }
+.phase-select { width: 130px; }
 .reason-select { width: 150px; }
 .keyword-input { width: 260px; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

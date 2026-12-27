@@ -5,8 +5,11 @@ import { loadTsModule } from './load-ts-module.mjs'
 
 const config = await loadTsModule(new URL('../src/views/ops/patrol/signalConfig.ts', import.meta.url))
 
-test('待核实是独立查询条件，不能覆盖已停止等信号状态；标噪声范围限定到业务线与环境', () => {
-  assert.equal(config.INCIDENT_FILTERS.find(item => item.code === 'UNVERIFIED').label, '待核实')
+test('事件筛选只保留生命周期和噪声，标噪声范围限定到业务线与环境', () => {
+  assert.deepEqual(config.INCIDENT_FILTERS.map(item => [item.code, item.label]), [
+    ['ACTIVE', '未停止'], ['DISCOVERED', '新增'], ['RECURRENT', '复现'], ['LIVE', '活跃'],
+    ['SPIKE', '激增'], ['FALLING', '回落'], ['STOPPED', '已停止'], ['DISMISSED', '已标噪声'],
+  ])
   assert.equal(config.INCIDENT_STATUSES.some(item => item.code === 'UNVERIFIED'), false)
   assert.equal(config.incidentStatusLabel('STOPPED'), '已停止')
   assert.match(config.categoryDescription('NOISE'), /同一业务线、同一环境/)
@@ -207,11 +210,10 @@ test('巡检任务的范围文案', () => {
 })
 
 test('事件阶段由服务端返回，激增和回落属于活跃，复现不需要安静期', () => {
-  assert.equal(config.incidentStatusLabel('DISCOVERED'), '发现')
+  assert.equal(config.incidentStatusLabel('DISCOVERED'), '新增')
   assert.equal(config.incidentStatusLabel('SPIKE'), '激增')
   assert.equal(config.incidentStatusLabel('FALLING'), '回落')
   assert.equal(config.incidentStatusLabel('RECURRENT'), '复现')
-  assert.match(config.INCIDENT_FILTERS.find(item => item.code === 'LIVE').label, /激增、回落/)
   assert.equal(config.SIGNAL_PARAM_FIELDS.some(item => item.key === 'recurrentQuietDays'), false)
   assert.equal(config.canResolveSignal({ status: 'ACTIVE', sourceCode: 'ELK' }), true)
   assert.equal(config.canResolveSignal({ status: 'STOPPED', sourceCode: 'ELK' }), false)
