@@ -1,7 +1,7 @@
 /** SKILL.md 的文件头和正文的拆装、技能表单的校验（REQ-e28a2785）。纯逻辑，不依赖任何运行时库。 */
 
 export const SKILL_SCOPE_LABELS: Record<string, string> = {
-  COMPANY: '公司技能',
+  COMPANY: '公开技能',
   PERSONAL: '私人技能',
 }
 

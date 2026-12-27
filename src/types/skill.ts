@@ -1,4 +1,4 @@
-/** 技能中心（REQ-e28a2785）：公司技能和私人技能。格式和 ZCode 的技能一致：一个目录加一份 SKILL.md。 */
+/** 技能中心（REQ-e28a2785）：公开技能和私人技能。格式和 ZCode 的技能一致：一个目录加一份 SKILL.md。 */
 
 export type SkillScope = 'COMPANY' | 'PERSONAL'
 export type SkillStatus = 'ENABLED' | 'DISABLED'

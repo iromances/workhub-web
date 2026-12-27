@@ -4,7 +4,7 @@ import type { SkillDetail, SkillForm, SkillRef, SkillRefTarget, SkillSummary, Sk
 import http from './http'
 
 /**
- * 技能列表。scope 传 COMPANY / PERSONAL 只看一类；不传时公司技能和自己的私人技能都返回。
+ * 技能列表。scope 传 COMPANY / PERSONAL 只看一类；不传时公开技能和自己的私人技能都返回。
  * 别人的私人技能在任何情况下都查不到。
  */
 export async function fetchSkills(params?: { scope?: string; keyword?: string; status?: string; page?: number; pageSize?: number }): Promise<PageResponse<SkillSummary>> {
@@ -54,7 +54,7 @@ export async function setSkillStatus(id: number, status: 'ENABLED' | 'DISABLED',
   return response.data.data
 }
 
-/** 私人技能发布为公司技能。 */
+/** 私人技能发布为公开技能。 */
 export async function publishSkill(id: number, expectedVersion: number): Promise<SkillDetail> {
   const response = await http.post<ApiResponse<SkillDetail>>(`/skills/${id}/publish`, { expectedVersion })
   return response.data.data
@@ -62,7 +62,7 @@ export async function publishSkill(id: number, expectedVersion: number): Promise
 
 /**
  * 复制成自己的私人技能。目录名不传就沿用原目录名，自己已经占用时后端自动加 -copy 后缀；
- * 想发布一个公司里已经有人用过的目录名，就在这里换一个。
+ * 想发布一个公开技能里已经有人用过的目录名，就在这里换一个。
  */
 export async function copySkill(id: number, options?: { skillCode?: string; name?: string }): Promise<SkillDetail> {
   const response = await http.post<ApiResponse<SkillDetail>>(`/skills/${id}/copy`, options ?? {})

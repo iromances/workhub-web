@@ -32,7 +32,7 @@ import {
 } from './skillForm'
 
 /**
- * 技能中心（REQ-e28a2785）：公司技能全员可用、人人可发布；私人技能只有作者可用。
+ * 技能中心（REQ-e28a2785）：公开技能全员可用、人人可发布；私人技能只有作者可用。
  * 技能的格式和 ZCode 一致：目录名 + SKILL.md（文件头写名称和「什么时候用」，正文写「怎么做」）。
  */
 const authStore = useAuthStore()
@@ -133,15 +133,15 @@ async function publish(row: SkillSummary) {
     ElMessage.warning('请先打开这条技能的详情')
     return
   }
-  await run(() => publishSkill(row.id, row.version), '已发布为公司技能', '发布失败')
+  await run(() => publishSkill(row.id, row.version), '已发布为公开技能', '发布失败')
 }
 
-/** 复制成自己的私人技能。目录名可以改：公司里已经有同目录名的技能时，发布前先复制一份换个目录名。 */
+/** 复制成自己的私人技能。目录名可以改：公开技能里已经有同目录名的技能时，发布前先复制一份换个目录名。 */
 async function copy(row: SkillSummary) {
   let skillCode: string
   try {
     const answer = await ElMessageBox.prompt(
-      `把「${row.name}」复制成你的私人技能。目录名默认沿用原目录名；你自己已经占用它，或者打算发布成一个公司里已有人用的目录名时，换一个。`,
+      `把「${row.name}」复制成你的私人技能。目录名默认沿用原目录名；你自己已经占用它，或者打算发布成一个公开技能里已有人用的目录名时，换一个。`,
       '复制技能',
       { inputValue: row.skillCode, inputPattern: SKILL_CODE_PATTERN, inputErrorMessage: '目录名只能用小写字母、数字和连字符，例如 test-case-review' },
     )
@@ -283,7 +283,7 @@ const codeHint = computed(() => (form.value.skillCode && !SKILL_CODE_PATTERN.tes
     <div class="page-header">
       <div>
         <h2>技能中心</h2>
-        <p class="subtitle">把专业经验写成技能：文件头写「什么时候用」，正文写「怎么做」。公司技能人人可发布、全员可用；私人技能只有自己可用。</p>
+        <p class="subtitle">把专业经验写成技能：文件头写「什么时候用」，正文写「怎么做」。公开技能人人可发布、全员可用；私人技能只有自己可用。</p>
       </div>
       <div v-if="canEdit" class="header-actions">
         <el-button @click="importVisible = true; openCreate()">从 SKILL.md 导入</el-button>
@@ -292,7 +292,7 @@ const codeHint = computed(() => (form.value.skillCode && !SKILL_CODE_PATTERN.tes
     </div>
 
     <el-tabs v-model="scope" class="scope-tabs">
-      <el-tab-pane label="公司技能" name="COMPANY" />
+      <el-tab-pane label="公开技能" name="COMPANY" />
       <el-tab-pane label="我的私人技能" name="PERSONAL" />
     </el-tabs>
 
@@ -329,7 +329,7 @@ const codeHint = computed(() => (form.value.skillCode && !SKILL_CODE_PATTERN.tes
           <el-button link size="small" @click="download(row)">下载</el-button>
           <el-button v-if="canEdit && row.editable" link size="small" type="primary" @click="openEdit(row)">编辑</el-button>
           <el-button v-if="canEdit" link size="small" @click="copy(row)">复制</el-button>
-          <el-button v-if="canEdit && row.editable && row.scope === 'PERSONAL'" link size="small" type="warning" @click="publish(row)">发布为公司技能</el-button>
+          <el-button v-if="canEdit && row.editable && row.scope === 'PERSONAL'" link size="small" type="warning" @click="publish(row)">发布为公开技能</el-button>
           <el-button v-if="canEdit && row.editable" link size="small" :type="row.status === 'ENABLED' ? 'danger' : 'success'" @click="toggleStatus(row)">
             {{ row.status === 'ENABLED' ? '停用' : '启用' }}
           </el-button>
@@ -416,7 +416,7 @@ const codeHint = computed(() => (form.value.skillCode && !SKILL_CODE_PATTERN.tes
         </el-form-item>
         <el-form-item label="归属">
           <el-radio-group v-model="form.scope" :disabled="!!editing">
-            <el-radio value="COMPANY">公司技能（全员可用）</el-radio>
+            <el-radio value="COMPANY">公开技能（全员可用）</el-radio>
             <el-radio value="PERSONAL">私人技能（只有自己可用）</el-radio>
           </el-radio-group>
         </el-form-item>
