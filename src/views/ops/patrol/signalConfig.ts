@@ -110,7 +110,16 @@ function tone<T extends string>(list: { code: T; tone: string }[], code: T | str
   return list.find(item => item.code === code)?.tone || 'info'
 }
 
-export const incidentStatusLabel = (status: SignalIncidentStatus | string | null | undefined) => label(INCIDENT_STATUSES, status)
+/** 已并入仅出现在证据或旧批次里，不作为事件阶段参与筛选。 */
+export const incidentStatusLabel = (status: SignalIncidentStatus | string | null | undefined) =>
+  status === 'MERGED' ? '已并入' : label(INCIDENT_STATUSES, status)
+
+export const signalEventId = (row: Pick<SignalIncident, 'id' | 'summary'>) => row.summary?.eventId ?? row.id
+
+export function signalHistoryTotal(detail: { historyTotal?: number; history: unknown[] }): number {
+  return detail.historyTotal ?? detail.history.length
+}
+
 export const incidentStatusTone = (status: SignalIncidentStatus | string | null | undefined) => tone(INCIDENT_STATUSES, status)
 export const incidentReasonLabel = (reason: SignalIncidentReason | string | null | undefined) => label(INCIDENT_REASONS, reason)
 export const incidentReasonDescription = (reason: SignalIncidentReason | string | null | undefined) =>

@@ -221,3 +221,14 @@ test('事件阶段由服务端返回，激增和回落属于活跃，复现不�
   assert.match(config.stopCondition({ status: 'ACTIVE', sourceCode: 'ELK' }), /确认已解决/)
   assert.match(config.stopCondition({ status: 'ACTIVE', sourceCode: 'XXL_JOB_TASK', representativeMessage: '调度失败：失败' }), /后续调度成功/)
 })
+
+test('事件编号跨轮次不变，历史含并入记录，兼容原接口，已并入不作为处置阶段', () => {
+  const incident = { id: 25, summary: { eventId: 3, latestIncidentId: 25, roundCount: 20, mergedCount: 2 } }
+  assert.equal(config.signalEventId(incident), 3)
+  assert.equal(config.signalEventId({ id: 25 }), 25)
+  assert.equal(config.signalHistoryTotal({ incident, historyTotal: 21, history: [] }), 21)
+  assert.equal(config.signalHistoryTotal({ incident: { id: 25 }, history: [{ id: 1 }] }), 1)
+  assert.equal(config.incidentStatusLabel('MERGED'), '已并入')
+  assert.equal(config.INCIDENT_FILTERS.some(row => row.code === 'MERGED'), false)
+  assert.equal(config.canResolveSignal({ status: 'MERGED', sourceCode: 'ELK' }), false)
+})

@@ -40,6 +40,9 @@ export const fetchSignalIncidents = (query: SignalIncidentQuery) =>
 export const fetchSignalIncident = (id: number) =>
   unwrap(http.get<ApiResponse<SignalIncidentDetail>>(`/ops/signal-incidents/${id}`))
 
+export const fetchSignalHistory = (id: number, page: number) =>
+  unwrap(http.get<ApiResponse<PageResponse<SignalIncident>>>(`/ops/signal-incidents/${id}/history`, { params: { page } }))
+
 /** 确认解决当前一轮，保留同指纹再次发生的监测。 */
 export const resolveSignalIncident = (id: number, reason: string) =>
   unwrap(http.post<ApiResponse<SignalIncident>>(`/ops/signal-incidents/${id}/resolve`, { reason }))
