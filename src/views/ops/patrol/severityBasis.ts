@@ -1,6 +1,7 @@
 import type { IterationTicket } from '@/types/iteration-ticket'
 import type { PatrolItem, PatrolLevel, SeverityBasis, TicketSeverity } from '@/types/patrol-assessment'
 import type { SignalIncident } from '@/types/signal'
+import { ticketAnalysisText } from '../../intake/ticketAnalysisText'
 import { productionRules } from './productionSeverity'
 
 export interface LevelHint {
@@ -36,7 +37,7 @@ function ticketHint(ticket: Pick<TicketSeverity, 'severity' | 'sourceType' | 'in
   if (initialSeverity && initialSeverity !== severity) {
     return { severity, note: `巡检报告初定 ${initialSeverity}，后调整为 ${severity}。没有保存此次调整的规则明细。` }
   }
-  const text = ticket.problemSummary?.replace(/\s+/g, ' ').trim()
+  const text = ticketAnalysisText(ticket.problemSummary).replace(/\s+/g, ' ')
   return {
     severity, note: '沿用巡检报告的级别，未保存自动判级规则。',
     summary: text && text.length >= 180 ? text.slice(0, 179) + '…' : text,

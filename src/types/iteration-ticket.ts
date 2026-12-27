@@ -127,6 +127,8 @@ export interface IterationTicket {
   sourceReportId: string | null
   signature: string | null
   problemSummary: string | null
+  /** 巡检详情从当前关联报告读取，旧接口或无法核实时可缺省。 */
+  readonly impactSummary?: string | null
   evidenceSummary: string | null
   rootCause: string | null
   fixSuggestion: string | null

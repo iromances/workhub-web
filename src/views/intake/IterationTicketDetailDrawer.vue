@@ -26,6 +26,7 @@ import type {
 } from '@/types/iteration-ticket'
 import { localTime } from '@/views/agent/agentPresentation'
 import { ticketCollaborationLabel } from '@/views/agent/agentConversation'
+import { ticketAnalysisText } from './ticketAnalysisText'
 import {
   ATTRIBUTION_STATUS_META,
   developerOwnerText,
@@ -332,7 +333,7 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
         <SeverityBadge :hint="workOrderHint(ticket, assessment)" />
         <span class="ticket-no">{{ ticket.ticketNo }}</span>
         <el-tag :type="statusTagType(ticket.status)" size="small" effect="plain">{{ ticket.statusLabel }}</el-tag>
-        <span class="title-text">{{ ticket.title }}</span>
+        <span class="title-text">{{ ticketAnalysisText(ticket.title) || '工单详情' }}</span>
       </div>
     </template>
 
@@ -380,19 +381,13 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
             </div>
           </el-form-item>
         </el-form>
-        <div v-else class="analysis-list">
+        <div v-else-if="analysisItems.length" class="analysis-list">
           <div v-for="item in analysisItems" :key="item.label" class="analysis-row">
             <strong>{{ item.label }}</strong>
-            <details v-if="item.long">
-              <summary>
-                <span class="preview">{{ item.preview }} <span class="toggle">展开全文</span></span>
-                <span class="toggle collapse">收起全文</span>
-              </summary>
-              <p class="pre">{{ item.body }}</p>
-            </details>
-            <div v-else class="analysis-body">{{ item.body }}</div>
+            <div class="analysis-body">{{ item.body }}</div>
           </div>
         </div>
+        <span v-else class="muted">暂无可展示的分析内容</span>
       </section>
 
       <section v-if="managed" class="card-section">
@@ -728,11 +723,10 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
 .analysis-row + .analysis-row { border-top: 1px solid var(--el-border-color-lighter); }
 .analysis-row strong { color: var(--el-text-color-secondary); font-size: 13px; }
 .analysis-body { white-space: pre-wrap; }
-.analysis-row summary { cursor: pointer; }
-.analysis-row .toggle { color: var(--el-color-primary); white-space: nowrap; }
-.analysis-row details[open] .preview, .analysis-row details:not([open]) .collapse { display: none; }
+@media (max-width: 540px) {
+  .analysis-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
 .ticket-tabs .card-section + .card-section { margin-top: 12px; }
-.pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; color: #1e293b; background: #f8fafc; padding: 8px 10px; border-radius: 6px; line-height: 1.55; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .stage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .stage-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; background: #f8fafc; font-size: 12px; color: #334155; }

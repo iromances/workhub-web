@@ -51,5 +51,6 @@ test('非自动来源与历史调整不伪造命中', () => {
   assert.match(changed.note, /P3.*P2/)
   assert.equal(changed.summary, undefined)
   assert.equal(workOrderHint({ ...legacy, problemSummary: '词'.repeat(250) }).summary.length, 180)
+  assert.equal(workOrderHint({ ...legacy, problemSummary: 'run_readonly_query / db-prod.demo.logs：磁盘使用超过阈值' }).summary, '磁盘使用超过阈值')
   for (const code of ['A01', 'F01', 'F02', 'M01', 'T01', 'V2', 'I01']) assert.ok(ruleNames[code])
 })
