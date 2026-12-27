@@ -5,6 +5,16 @@ import { loadTsModule } from './load-ts-module.mjs'
 
 const config = await loadTsModule(new URL('../src/views/ops/patrol/signalConfig.ts', import.meta.url))
 
+test('趋势坐标和登记时间用同一时区，兼容带时区时间与无时区 UTC', () => {
+  const instant = Date.UTC(2026, 11, 27, 11, 5, 7)
+  for (const value of ['2026-12-27T11:05:07', '2026-12-27T11:05:07Z', '2026-12-27T19:05:07+08:00']) {
+    assert.equal(config.utcMillis(value), instant)
+    assert.equal(config.formatUtc(value), config.formatUtc(new Date(instant).toISOString()))
+  }
+  assert.ok(Number.isNaN(config.utcMillis(null)))
+  assert.equal(config.formatUtc(undefined), '')
+})
+
 test('事件筛选只保留生命周期，标噪声范围限定到业务线与环境', () => {
   assert.deepEqual(config.INCIDENT_FILTERS.map(item => [item.code, item.label]), [
     ['DISCOVERED', '新增'], ['RECURRENT', '复现'], ['LIVE', '活跃'],

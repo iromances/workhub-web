@@ -33,6 +33,7 @@ import {
   statusTagType,
   TICKET_ACTION_LABELS,
   TICKET_LOG_LABELS,
+  ticketAnalysisItems,
   ticketSourceText,
 } from './iterationTicket'
 import {
@@ -58,22 +59,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
-const analysisItems = computed(() => {
-  const t = props.ticket
-  if (!t) return []
-  const seen = new Set<string>()
-  const fields: [string, string | null | undefined][] = [
-    ['问题现象', t.problemSummary || t.title], ['根因分析', t.rootCause],
-    ['修复建议', t.fixSuggestion], ['关键证据', t.evidenceSummary],
-  ]
-  return fields.flatMap(([label, raw]) => {
-    const body = raw?.trim().replace(/\n{3,}/g, '\n\n')
-    if (!body || seen.has(body)) return []
-    seen.add(body)
-    return [{ label, body, long: body.length > 240 || body.split('\n').length > 5,
-      preview: body.replace(/\s+/g, ' ').slice(0, 112) }]
-  })
-})
+const analysisItems = computed(() => props.ticket ? ticketAnalysisItems(props.ticket) : [])
 
 const editing = ref(false)
 const saving = ref(false)
@@ -397,7 +383,10 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
           <div v-for="item in analysisItems" :key="item.label" class="analysis-row">
             <strong>{{ item.label }}</strong>
             <details v-if="item.long">
-              <summary>{{ item.preview }}… <span>展开全文</span></summary>
+              <summary>
+                <span class="preview">{{ item.preview }} <span class="toggle">展开全文</span></span>
+                <span class="toggle collapse">收起全文</span>
+              </summary>
               <p class="pre">{{ item.body }}</p>
             </details>
             <div v-else class="analysis-body">{{ item.body }}</div>
@@ -739,7 +728,8 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
 .analysis-row strong { color: var(--el-text-color-secondary); font-size: 13px; }
 .analysis-body { white-space: pre-wrap; }
 .analysis-row summary { cursor: pointer; }
-.analysis-row summary span { color: var(--el-color-primary); }
+.analysis-row .toggle { color: var(--el-color-primary); white-space: nowrap; }
+.analysis-row details[open] .preview, .analysis-row details:not([open]) .collapse { display: none; }
 .ticket-tabs .card-section + .card-section { margin-top: 12px; }
 .pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; color: #1e293b; background: #f8fafc; padding: 8px 10px; border-radius: 6px; line-height: 1.55; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }

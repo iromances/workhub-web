@@ -597,6 +597,9 @@ onMounted(async () => {
           </template>
         </el-table-column>
         <el-table-column label="处置" width="116">
+          <template #header>
+            <el-tooltip content="未结束时显示当前巡检处置进度，已处理后显示最终处置方式。"><span>处置 ⓘ</span></el-tooltip>
+          </template>
           <template #default="{ row }">
             <span v-if="row.status === 'STOPPED'" :title="row.stopReason || ''">{{ dispositionLabel(row.disposition) }}</span>
             <div v-else-if="assessmentByEvent[row.id]">
@@ -604,18 +607,19 @@ onMounted(async () => {
                 {{ STATUSES[assessmentByEvent[row.id].handlingStatus] }}
               </el-button>
             </div>
-            <span v-else class="muted">—</span>
+            <span v-else class="muted" title="暂无可见的巡检处置记录">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="派发" width="122">
+        <el-table-column label="核实安排" width="122">
           <template #header>
-            <el-tooltip content="将事件交给巡检数字员工核实，次数为本轮已安排的核实次数。"><span>派发 ⓘ</span></el-tooltip>
+            <el-tooltip content="系统安排巡检数字员工核实异常，次数只统计本轮。"><span>核实安排 ⓘ</span></el-tooltip>
           </template>
           <template #default="{ row }">
             <el-tooltip :content="incidentReasonDescription(row.reason)" placement="top">
               <span>{{ incidentReasonLabel(row.reason) }}</span>
             </el-tooltip>
-            <div class="incident-sub">{{ row.dispatchCount ? '已派发 ' + row.dispatchCount + ' 次' : '未派发' }}</div>
+            <div v-if="row.dispatchCount" class="incident-sub">已安排 {{ row.dispatchCount }} 次</div>
+            <div v-else-if="!waitingText(row)" class="incident-sub">尚未安排</div>
             <el-tooltip v-if="waitingText(row)" :content="waitingText(row)">
               <span class="incident-sub">{{ row.nextDispatchAt ? '等待再次核实' : '等待安排核实' }}</span>
             </el-tooltip>
@@ -630,7 +634,7 @@ onMounted(async () => {
             <router-link v-if="canViewTickets && row.relatedTicketId" class="ticket-link" :to="{ path: '/demands/tickets', query: { ticketId: row.relatedTicketId } }">#{{ row.relatedTicketId }}</router-link>
           </template>
         </el-table-column>
-        <el-table-column label="操作" :width="canUpdate ? 192 : 76" fixed="right">
+        <el-table-column label="操作" :width="canUpdate ? 220 : 76" fixed="right">
           <template #default="{ row }">
             <div class="incident-actions">
               <el-button link type="primary" size="small" @click="openDetail(row)">详情</el-button>
@@ -936,14 +940,14 @@ onMounted(async () => {
     <PatrolPreviewDialog v-model="previewIncident" :lines="lineOptions" :incident-id="detail?.incident.id" />
     <!-- 事件详情 -->
     <el-drawer v-model="detailVisible" :title="detail ? '事件 #' + signalEventId(detail.incident) : '事件详情'" size="min(1160px, 96vw)">
-      <div v-loading="detailLoading" class="drawer-body">
+      <div v-loading="detailLoading" class="drawer-body incident-detail">
         <template v-if="detail">
           <div v-if="detail.incident.summary" class="event-overview">
             <div>
               <strong>{{ detail.incident.summary.roundCount }} 轮 · 累计 {{ detail.incident.summary.totalSignalCount }} 次</strong>
               <span v-if="detail.incident.summary.mergedCount"> · 已并入 {{ detail.incident.summary.mergedCount }} 条记录</span>
               <span v-if="canViewTickets && detail.incident.summary.ticketCount"> · {{ detail.incident.summary.ticketCount }} 张工单</span>
-              <div class="event-origin">最早出现 {{ formatUtc(detail.incident.summary.firstSeenAt) }}</div>
+              <div class="event-origin">首次登记 {{ formatUtc(detail.incident.summary.firstSeenAt) }}</div>
             </div>
             <el-button v-if="detail.incident.summary.latestIncidentId !== detail.incident.id" link type="primary" @click="openDetail({ id: detail.incident.summary.latestIncidentId })">返回最新一轮 #{{ detail.incident.summary.latestIncidentId }}</el-button>
           </div>
@@ -966,31 +970,38 @@ onMounted(async () => {
             <el-descriptions-item label="状态">
               <el-tag :type="incidentStatusTone(detail.incident.phase || detail.incident.status)" size="small">{{ incidentStatusLabel(detail.incident.phase || detail.incident.status) }}</el-tag>
             </el-descriptions-item>
-            <el-descriptions-item label="派发原因">
+            <el-descriptions-item label="核实原因">
               <el-tooltip :content="incidentReasonDescription(detail.incident.reason)" placement="top">
                 <span>{{ incidentReasonLabel(detail.incident.reason) }}</span>
               </el-tooltip>
             </el-descriptions-item>
             <el-descriptions-item label="次数 / 峰值">{{ detail.incident.signalCount }} 次，每分钟峰值 {{ detail.incident.peakPerMinute }}</el-descriptions-item>
-            <el-descriptions-item label="派发核实">{{ detail.incident.dispatchCount }} 次<span v-if="waitingText(detail.incident, detail.currentBatch)"> · {{ waitingText(detail.incident, detail.currentBatch) }}</span></el-descriptions-item>
-            <el-descriptions-item label="首次出现">{{ formatUtc(detail.incident.firstSeenAt) }}</el-descriptions-item>
+            <el-descriptions-item label="核实安排">
+              巡检数字员工
+              <span v-if="detail.incident.dispatchCount"> · 已安排 {{ detail.incident.dispatchCount }} 次</span>
+              <span v-if="waitingText(detail.incident, detail.currentBatch)"> · {{ waitingText(detail.incident, detail.currentBatch) }}</span>
+              <span v-else-if="!detail.incident.dispatchCount"> · 尚未安排</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="本轮首见">{{ formatUtc(detail.incident.firstSeenAt) }}</el-descriptions-item>
             <el-descriptions-item label="最近出现">{{ formatUtc(detail.incident.lastSeenAt) }}</el-descriptions-item>
             <el-descriptions-item v-if="detail.incident.recurrenceCount" label="复现记录" :span="2">
               第 {{ detail.incident.recurrenceCount }} 次复现
               <el-button v-if="detail.incident.previousIncidentId" class="gap" link type="primary" @click="openDetail({ id: detail.incident.previousIncidentId })">上一轮 #{{ detail.incident.previousIncidentId }}</el-button>
             </el-descriptions-item>
             <el-descriptions-item label="活跃变化" :span="2">
-              <SignalActivityTrend :key="detail.incident.id" :id="detail.incident.id" />
-              <span v-if="detail.incident.spikeCount" class="gap">
-              激增 {{ detail.incident.spikeCount }} 次，最近激增 {{ formatUtc(detail.incident.spikedAt) }}</span>
-              <span v-if="detail.incident.fellAt">，最近回落 {{ formatUtc(detail.incident.fellAt) }}</span>
+              <SignalActivityTrend :key="detail.incident.id" :id="detail.incident.id"
+                :recorded-at="detail.incident.summary?.firstSeenAt ?? detail.incident.firstSeenAt"
+                :missing-stop-time="detail.incident.status === 'STOPPED' && !detail.incident.stoppedAt" />
+              <span v-if="detail.incident.spikeCount" class="gap">激增 {{ detail.incident.spikeCount }} 次</span>
+              <span v-if="detail.incident.spikedAt" class="gap">最近激增 {{ formatUtc(detail.incident.spikedAt) }}</span>
+              <span v-if="detail.incident.fellAt" class="gap">最近回落 {{ formatUtc(detail.incident.fellAt) }}</span>
             </el-descriptions-item>
             <el-descriptions-item v-if="detail.incident.status === 'ACTIVE'" label="处理条件" :span="2">
               {{ stopCondition(detail.incident) }}
             </el-descriptions-item>
             <template v-if="detail.incident.status === 'STOPPED'">
               <el-descriptions-item label="处置方式">{{ dispositionLabel(detail.incident.disposition) }}</el-descriptions-item>
-              <el-descriptions-item label="处理时间">{{ formatUtc(detail.incident.stoppedAt) }}</el-descriptions-item>
+              <el-descriptions-item label="处理时间">{{ formatUtc(detail.incident.stoppedAt) || '未记录' }}</el-descriptions-item>
               <el-descriptions-item label="操作人">{{ detail.incident.stoppedBy || '—' }}</el-descriptions-item>
               <el-descriptions-item label="处置依据" :span="2">{{ detail.incident.stopReason || '历史事件未记录' }}</el-descriptions-item>
             </template>
@@ -1260,7 +1271,7 @@ onMounted(async () => {
 .ticket-link { color: var(--el-color-primary); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .ticket-link:hover { color: var(--el-color-primary-dark-2); }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
-.incident-actions { display: flex; align-items: center; gap: 6px; }
+.incident-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .incident-actions .el-button + .el-button { margin-left: 0; }
 .hard { color: var(--el-color-danger); font-size: 12px; }
 .failure { color: var(--el-color-danger); }
@@ -1270,6 +1281,9 @@ onMounted(async () => {
 .signal-history { display: grid; gap: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .history-heading { display: flex; align-items: baseline; gap: 8px; }
 .drawer-body { display: flex; flex-direction: column; gap: 14px; min-height: 120px; }
+.incident-detail :deep(.el-descriptions__label) { white-space: nowrap; }
+.incident-detail :deep(.el-descriptions__content) { overflow-wrap: anywhere; }
+.incident-detail .mono { white-space: pre-wrap; }
 .actions { display: flex; gap: 8px; }
 .section-title { font-weight: 600; margin-top: 4px; }
 .log-block { margin: 0; padding: 10px 12px; background: var(--el-fill-color-light); border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-all; }

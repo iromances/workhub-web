@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { fetchSignalTrend, type SignalTrend } from '@/api/signal'
-import { formatUtc } from './signalConfig'
+import { formatUtc, utcMillis } from './signalConfig'
 
-const props = defineProps<{ id: number }>()
+const props = defineProps<{ id: number; recordedAt?: string | null; missingStopTime?: boolean }>()
 const visible = ref(false)
 const loading = ref(false)
 const error = ref('')
@@ -15,8 +15,9 @@ const ticks = computed(() => {
   const unit = Math.ceil(max.value / 4)
   return Array.from({ length: Math.ceil(max.value / unit) + 1 }, (_, i) => i * unit)
 })
-const start = computed(() => Date.parse((data.value?.start ?? '').replace(/Z?$/, 'Z')))
-const end = computed(() => Date.parse((data.value?.end ?? '').replace(/Z?$/, 'Z')))
+const start = computed(() => utcMillis(data.value?.start))
+const end = computed(() => utcMillis(data.value?.end))
+const beforeRegistration = computed(() => start.value < utcMillis(props.recordedAt))
 const duration = computed(() => Math.max(1, end.value - start.value))
 const step = computed(() => (data.value?.intervalSeconds ?? 60) * 1000)
 const interval = computed(() => {
@@ -69,7 +70,11 @@ async function show() {
     <div v-loading="loading" class="trend">
       <el-alert v-if="error" type="error" :closable="false" :title="error"><el-button link @click="show">重试</el-button></el-alert>
       <template v-else-if="data && !loading">
-        <div class="caption">{{ formatUtc(data.start) }} 至 {{ formatUtc(data.end) }} · 每 {{ interval }} 统计一次</div>
+        <div class="caption">
+          {{ formatUtc(data.start) }} 至 {{ formatUtc(data.end) }} · 每 {{ interval }} 统计异常次数
+          <div v-if="beforeRegistration">首批信号早于事件登记，已从最早的信号开始统计。</div>
+          <div v-if="missingStopTime">历史记录缺少处理时间，统计截至本轮最后一次出现。</div>
+        </div>
         <el-alert v-if="total !== data.expectedCount" type="warning" :closable="false"
           :title="'可查明细 ' + total + ' 次，事件累计 ' + data.expectedCount + ' 次。折线仅反映可查明细。'" />
         <el-empty v-if="!total" description="暂无可绘制的异常明细" />

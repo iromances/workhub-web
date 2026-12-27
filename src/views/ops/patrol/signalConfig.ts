@@ -218,11 +218,15 @@ export function firstLine(value: string | null | undefined): string {
   return (value.split(/\r?\n/).find(line => line.trim()) || '').trim()
 }
 
-/** 后端返回的 UTC 时间（不带时区）按浏览器时区显示；空值或无法解析返回空串。 */
+/** 接口默认返回无时区的 UTC 时间。显式时区按原偏移解析，图表与文本使用相同的时间。 */
+export function utcMillis(value: string | null | undefined): number {
+  if (!value) return NaN
+  return Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value}Z`)
+}
+
+/** 按浏览器时区显示，空值或无法解析时返回空串。 */
 export function formatUtc(value: string | null | undefined): string {
-  if (!value) return ''
-  const normalized = /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value}Z`
-  const date = new Date(normalized)
+  const date = new Date(utcMillis(value))
   if (Number.isNaN(date.getTime())) return ''
   const pad = (part: number) => String(part).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`

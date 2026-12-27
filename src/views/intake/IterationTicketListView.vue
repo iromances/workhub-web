@@ -41,7 +41,7 @@ import {
 
 /**
  * 运维 · 工单中心（REQ-2c66af44）：
- * 列表默认分页查询，支持按状态、业务线、系统（联动业务线「涉及系统」清单）、级别、来源、开发人员（含「未指派」）与关键词筛选。
+ * 普通入口默认本人未关闭工单，工单直达和巡检看板下钻沿用链接范围。
  */
 const route = useRoute()
 const router = useRouter()
@@ -65,7 +65,7 @@ function defaultFilters() {
 
 const filter = ref(defaultFilters())
 
-/** 地址栏 ticketId（信号事件等入口跳转）：作为列表过滤条件并显示成可移除的标签，移除即回到全量。 */
+/** 工单直达条件显示为可移除标签。移除后按剩余链接条件或普通入口默认范围查询。 */
 const routeTicketId = computed(() => {
   const raw = route.query.ticketId
   const id = Number(Array.isArray(raw) ? raw[0] : raw)

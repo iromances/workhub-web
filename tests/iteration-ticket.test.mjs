@@ -6,6 +6,30 @@ import { loadTsModule } from './load-ts-module.mjs'
 // iterationTicket.ts 在运行时依赖 constants/businessLine（业务线的展示写法），要用能跟随相对导入的加载器
 const ticketMod = await loadTsModule(new URL('../src/views/intake/iterationTicket.ts', import.meta.url))
 
+test('工单分析优先展示完整句子，保留原始证据，略过空字段和重复项', () => {
+  const sentence = '应用等待上游响应超时，导致本次任务失败。'
+  const cause = sentence + '需要进一步验证调用链。'.repeat(28)
+  const evidence = '异常时间\n\n\n原始日志\n  第一行\n  第二行'
+  const items = ticketMod.ticketAnalysisItems({
+    title: '任务失败', problemSummary: '   ', rootCause: cause, fixSuggestion: ' ' + cause, evidenceSummary: evidence,
+  })
+  assert.deepEqual(items.map(item => item.label), ['问题现象', '根因分析', '关键证据'])
+  assert.equal(items[0].body, '任务失败')
+  assert.equal(items[0].long, false)
+  assert.equal(items[1].preview, sentence)
+  assert.equal(items[1].long, true)
+  assert.equal(items[1].body, cause)
+  assert.equal(items[2].body, evidence)
+  assert.equal(items[2].long, true)
+})
+
+test('没有句号的长消息缩略展示，查看全文仍能看到截点后的文字', () => {
+  const message = '任'.repeat(111) + '🔎' + '继续核实'.repeat(36)
+  const [item] = ticketMod.ticketAnalysisItems({ title: '工单', problemSummary: message })
+  assert.equal(item.preview, '任'.repeat(111) + '🔎…')
+  assert.equal(item.body, message)
+})
+
 const sampleTicket = {
   devOwner: 'dev1',
   testOwner: 'qa1',

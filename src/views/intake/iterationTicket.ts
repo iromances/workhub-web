@@ -292,6 +292,30 @@ export const TICKET_SOURCE_LABELS: Record<IterationTicket['sourceType'], string>
   MANUAL: '手工新建',
 }
 
+type TicketAnalysis = Pick<IterationTicket, 'title' | 'problemSummary' | 'rootCause' | 'fixSuggestion' | 'evidenceSummary'>
+
+/** 摘要优先读到完整句子。展开时保留原始换行与证据内容，不改工单字段。 */
+export function ticketAnalysisItems(ticket: TicketAnalysis) {
+  const fields = [
+    ['问题现象', ticket.problemSummary?.trim() || ticket.title],
+    ['根因分析', ticket.rootCause],
+    ['修复建议', ticket.fixSuggestion],
+    ['关键证据', ticket.evidenceSummary],
+  ] as const
+  const seen = new Set<string>()
+  return fields.flatMap(([label, value]) => {
+    const body = value?.trim()
+    if (!body || seen.has(body)) return []
+    seen.add(body)
+    const text = body.replace(/\s+/g, ' ')
+    const long = text.length > 160 || body.split('\n').length > 4
+    const firstSentence = text.match(/^.{12,110}?[。！？]/u)?.[0]
+    const excerpt = firstSentence || Array.from(text).slice(0, 112).join('')
+    const preview = !firstSentence && excerpt.length < text.length ? excerpt + '…' : excerpt
+    return [{ label, body, long, preview }]
+  })
+}
+
 // 巡检处置既可能自动建单，也可能由有权操作的人转单。保留统一筛选来源，按实际记录展示建单人。
 export function ticketSourceText(ticket: Pick<IterationTicket, 'sourceType' | 'sla' | 'createdBy' | 'sourceAgentName' | 'sourceAgentId'>): string {
   const agent = ticket.sourceAgentName || ticket.sourceAgentId || '数字员工'
