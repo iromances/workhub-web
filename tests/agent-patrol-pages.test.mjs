@@ -149,6 +149,11 @@ test('工单中心默认本人未关闭，分析置顶，详情分五个标签',
   assert.doesNotMatch(source, /environmentCode/)
   const detail = read('../src/views/intake/IterationTicketDetailDrawer.vue')
   assert.ok(detail.indexOf('<h4>问题与分析') < detail.indexOf('<el-tabs'))
+  const analysis = detail.split('<h4>问题与分析</h4>')[1].split('</section>')[0]
+  assert.doesNotMatch(analysis, /<details|<summary|展开全文|收起全文|item\.preview|item\.long/)
+  assert.match(analysis, /class="analysis-body">{{ item\.body }}/)
+  assert.match(analysis, /暂无可展示的分析内容/)
+  assert.match(detail, /evidenceSummary: t\.evidenceSummary \|\| ''/, '编辑态读取原始证据')
   assert.deepEqual([...detail.matchAll(/<el-tab-pane label="([^"]+)"/g)].map(m => m[1]),
     ['时限与升级', '复查', '巡检与负责人', '开发测试验收上线明细', '流转记录'])
 })

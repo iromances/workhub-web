@@ -8,6 +8,7 @@ import type {
   IterationTicketTransitionPayload,
 } from '@/types/iteration-ticket'
 import { businessLineLabel } from '../../constants/businessLine'
+import { ticketAnalysisText } from './ticketAnalysisText'
 
 export const TICKET_STATUS_META: { code: IterationTicketStatus; label: string; tagType: 'info' | 'primary' | 'warning' | 'success' | 'danger' }[] = [
   { code: 'PENDING_DEV', label: '待开发', tagType: 'info' },
@@ -294,25 +295,19 @@ export const TICKET_SOURCE_LABELS: Record<IterationTicket['sourceType'], string>
 
 type TicketAnalysis = Pick<IterationTicket, 'title' | 'problemSummary' | 'rootCause' | 'fixSuggestion' | 'evidenceSummary'>
 
-/** 摘要优先读到完整句子。展开时保留原始换行与证据内容，不改工单字段。 */
+/** 只整理阅读态。先清理再回退、去重，编辑表单仍读取工单原值。 */
 export function ticketAnalysisItems(ticket: TicketAnalysis) {
   const fields = [
-    ['问题现象', ticket.problemSummary?.trim() || ticket.title],
-    ['根因分析', ticket.rootCause],
-    ['修复建议', ticket.fixSuggestion],
-    ['关键证据', ticket.evidenceSummary],
+    ['问题现象', ticketAnalysisText(ticket.problemSummary) || ticketAnalysisText(ticket.title)],
+    ['根因分析', ticketAnalysisText(ticket.rootCause)],
+    ['修复建议', ticketAnalysisText(ticket.fixSuggestion)],
+    ['关键证据', ticketAnalysisText(ticket.evidenceSummary)],
   ] as const
   const seen = new Set<string>()
-  return fields.flatMap(([label, value]) => {
-    const body = value?.trim()
+  return fields.flatMap(([label, body]) => {
     if (!body || seen.has(body)) return []
     seen.add(body)
-    const text = body.replace(/\s+/g, ' ')
-    const long = text.length > 160 || body.split('\n').length > 4
-    const firstSentence = text.match(/^.{12,110}?[。！？]/u)?.[0]
-    const excerpt = firstSentence || Array.from(text).slice(0, 112).join('')
-    const preview = !firstSentence && excerpt.length < text.length ? excerpt + '…' : excerpt
-    return [{ label, body, long, preview }]
+    return [{ label, body }]
   })
 }
 
