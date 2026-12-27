@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import SeverityBadge from '@/views/ops/patrol/SeverityBadge.vue'
+import { workOrderHint } from '@/views/ops/patrol/severityBasis'
 import PatrolAssessmentDrawer from '@/views/ops/patrol/PatrolAssessmentDrawer.vue'
 import { ACTIONS, STATUSES, mainAction } from '@/views/ops/patrol/patrolAssessment'
 import { fetchPatrolAssessments } from '@/api/patrol'
@@ -28,7 +30,6 @@ import {
   ATTRIBUTION_STATUS_META,
   developerOwnerText,
   selectableSystems,
-  severityTagType,
   stageStepIndex,
   statusTagType,
   TICKET_ACTION_LABELS,
@@ -328,7 +329,7 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
   >
     <template #header>
       <div v-if="ticket" class="drawer-title">
-        <el-tag :type="severityTagType(ticket.severity)" size="small">{{ ticket.severity }}</el-tag>
+        <SeverityBadge :hint="workOrderHint(ticket, assessment)" />
         <span class="ticket-no">{{ ticket.ticketNo }}</span>
         <el-tag :type="statusTagType(ticket.status)" size="small" effect="plain">{{ ticket.statusLabel }}</el-tag>
         <span class="title-text">{{ ticket.title }}</span>

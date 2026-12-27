@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import SeverityBadge from '@/views/ops/patrol/SeverityBadge.vue'
+import { workOrderHint } from '@/views/ops/patrol/severityBasis'
+import { fetchTicketSeverities } from '@/api/patrol'
+import type { TicketSeverity } from '@/types/patrol-assessment'
 import { canWriteP3 } from './ticketSla'
 import { NATURES, STATUSES } from '@/views/ops/patrol/patrolAssessment'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -31,7 +35,6 @@ import {
   ticketSourceText,
   reconcileSystemName,
   selectableSystems,
-  severityTagType,
   statusTagType,
   systemFilterOptions,
   TICKET_ACTION_LABELS,
@@ -51,6 +54,7 @@ const canOperate = computed(() => auth.hasPermission('demand:ticket:operate'))
 
 const loading = ref(false)
 const tickets = ref<IterationTicket[]>([])
+const levels = ref(new Map<number, TicketSeverity>())
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
@@ -168,6 +172,13 @@ async function loadList() {
     if (id !== requestId) return
     tickets.value = res.items
     total.value = res.total
+    levels.value.clear()
+    const ids = res.items.filter(t => t.sla?.assessmentId).map(t => t.id)
+    if (ids.length) {
+      void fetchTicketSeverities(ids).then(rows => {
+        if (id === requestId) levels.value = new Map(rows.map(row => [row.id, row]))
+      }).catch(() => { /* 判级说明不可用时保留原始工单级别。 */ })
+    }
   } catch (err) {
     if (id !== requestId) return
     tickets.value = []
@@ -421,7 +432,7 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
       </el-table-column>
       <el-table-column label="级别" width="68">
         <template #default="{ row }">
-          <el-tag :type="severityTagType(row.severity)" size="small">{{ row.severity }}</el-tag>
+          <SeverityBadge :hint="workOrderHint(row, levels.get(row.id))" />
         </template>
       </el-table-column>
       <el-table-column label="工单标题" min-width="240">

@@ -27,8 +27,10 @@ import {
 } from '@/api/signal'
 import { businessLineLabel } from '@/constants/businessLine'
 import { useAuthStore } from '@/stores/auth'
-import { fetchPatrolAssessments } from '@/api/patrol'
-import type { PatrolItem } from '@/types/patrol-assessment'
+import SeverityBadge from './SeverityBadge.vue'
+import { signalHint } from './severityBasis'
+import { fetchPatrolAssessments, fetchTicketSeverities } from '@/api/patrol'
+import type { PatrolItem, TicketSeverity } from '@/types/patrol-assessment'
 import PatrolAssessmentDrawer from './PatrolAssessmentDrawer.vue'
 import PatrolPreviewDialog from './PatrolPreviewDialog.vue'
 import { STATUSES } from './patrolAssessment'
@@ -106,6 +108,29 @@ function lineText(code: string): string {
 const selectedAssessment = ref<number>()
 const previewIncident = ref(false)
 const assessmentByEvent = ref<Record<number, PatrolItem>>({})
+const ticketsById = ref(new Map<number, TicketSeverity>())
+
+async function loadLevels(rows: SignalIncident[]) {
+  const assessments: Record<number, PatrolItem> = {}
+  const tickets = new Map<number, TicketSeverity>()
+  if (!rows.length) return { assessments, tickets }
+  try {
+    const result = await fetchPatrolAssessments({ incidentIds: rows.map(row => row.id), pageSize: 100, includeClosed: true })
+    for (const item of result.items) {
+      if (item.incidentId && (assessments[item.incidentId]?.id ?? 0) < item.id) assessments[item.incidentId] = item
+    }
+  } catch { /* 仅有信号权限时仍可查看原事件。 */ }
+  // 旧流程没有判级快照。只取本页未定级事件直接关联的工单，并在展示前校验范围与指纹。
+  if (canViewTickets.value) {
+    const ids = rows.flatMap(row => row.relatedTicketId && !assessments[row.id]?.currentSeverity ? [row.relatedTicketId] : [])
+    if (ids.length) {
+      try {
+        for (const ticket of await fetchTicketSeverities(ids)) tickets.set(ticket.id, ticket)
+      } catch { /* 工单不可见时不影响事件和处置操作。 */ }
+    }
+  }
+  return { assessments, tickets }
+}
 let incidentRequest = 0
 const incidentLoading = ref(false)
 const incidents = ref<SignalIncident[]>([])
@@ -127,16 +152,11 @@ async function loadIncidents() {
     incidents.value = page.items
     incidentTotal.value = page.total
     assessmentByEvent.value = {}
-    if (page.items.length) {
-      // 只在当前页的信号范围内批量关联，避免逐行查询或把无权查看的工单带入页面。
-      try {
-        const result = await fetchPatrolAssessments({ incidentIds: page.items.map(item => item.id), pageSize: 100, includeClosed: true })
-        if (id !== incidentRequest) return
-        for (const row of result.items) {
-          if (row.incidentId && (assessmentByEvent.value[row.incidentId]?.id ?? 0) < row.id) assessmentByEvent.value[row.incidentId] = row
-        }
-      } catch { /* 旧环境或仅有信号权限时仍可查看原事件。 */ }
-    }
+    ticketsById.value.clear()
+    const levels = await loadLevels(page.items)
+    if (id !== incidentRequest) return
+    assessmentByEvent.value = levels.assessments
+    ticketsById.value = levels.tickets
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '加载信号事件失败')
   } finally {
@@ -152,6 +172,15 @@ function changeIncidentPageSize() {
 const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detail = ref<SignalIncidentDetail | null>(null)
+const historyLevels = ref<Awaited<ReturnType<typeof loadLevels>>>()
+const detailAssessment = computed(() => {
+  const id = detail.value?.incident.id
+  return id ? (historyLevels.value?.assessments ?? assessmentByEvent.value)[id] : undefined
+})
+const detailTicket = computed(() => {
+  const id = detail.value?.incident.relatedTicketId
+  return id ? (historyLevels.value?.tickets ?? ticketsById.value).get(id) : undefined
+})
 
 const historyPageSize = 20
 const historyPage = ref(1)
@@ -191,6 +220,13 @@ async function openDetail(row: { id: number }) {
     if (request === detailRequest) {
       detail.value = next
       historyTotal.value = signalHistoryTotal(next)
+      historyLevels.value = undefined
+      // 从历史轮次进入时可能没有本页数据，独立读取该轮，不套用最新一轮的级别。
+      if (!incidents.value.some(item => item.id === next.incident.id)) {
+        const levels = await loadLevels([next.incident])
+        if (request !== detailRequest) return
+        historyLevels.value = levels
+      }
     }
   } catch (err) {
     if (request === detailRequest) ElMessage.error(err instanceof Error ? err.message : '加载事件详情失败')
@@ -574,6 +610,11 @@ onMounted(async () => {
             <div class="incident-line" :title="lineText(row.businessLineCode)">{{ lineOptions.find(item => item.code === row.businessLineCode)?.name || row.businessLineCode }}</div>
           </template>
         </el-table-column>
+        <el-table-column label="级别" width="90">
+          <template #default="{ row }">
+            <SeverityBadge :hint="signalHint(row, assessmentByEvent[row.id], canViewTickets ? ticketsById.get(row.relatedTicketId) : undefined)" />
+          </template>
+        </el-table-column>
         <el-table-column label="状态" width="98">
           <template #default="{ row }">
             <el-tag :type="incidentStatusTone(row.phase || row.status)" size="small">{{ incidentStatusLabel(row.phase || row.status) }}</el-tag>
@@ -950,11 +991,12 @@ onMounted(async () => {
           </div>
           <el-descriptions :column="2" border size="small">
             <el-descriptions-item v-if="detail.incident.status !== 'MERGED'" label="巡检处置" :span="2">
-              <el-button v-if="assessmentByEvent[detail.incident.id]" link type="primary" @click="selectedAssessment = assessmentByEvent[detail.incident.id].id">
-                {{ STATUSES[assessmentByEvent[detail.incident.id].handlingStatus] }} · 查看证据与处置
+              <SeverityBadge :hint="signalHint(detail.incident, detailAssessment, canViewTickets ? detailTicket : undefined)" />
+              <el-button v-if="detailAssessment" link type="primary" @click="selectedAssessment = detailAssessment.id">
+                {{ STATUSES[detailAssessment.handlingStatus] }} · 查看证据与处置
               </el-button>
               <el-button link type="primary" @click="previewIncident = true">补充事实试算</el-button>
-              <div v-if="assessmentByEvent[detail.incident.id]?.reason">{{ assessmentByEvent[detail.incident.id].reason }}</div>
+              <div v-if="detailAssessment?.reason">{{ detailAssessment.reason }}</div>
             </el-descriptions-item>
             <el-descriptions-item label="事件" :span="2">{{ incidentTitle(detail.incident) }}</el-descriptions-item>
             <el-descriptions-item label="业务线">{{ lineName(detail.incident.businessLineCode) }}</el-descriptions-item>

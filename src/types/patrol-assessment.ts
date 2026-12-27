@@ -55,7 +55,32 @@ export interface PatrolPreview {
   route: PatrolRoute
 }
 
+/** 仅保留当前级别生效时的命中，不使用最近一次试算或预警建议。 */
+export interface SeverityBasis {
+  severity: PatrolLevel
+  hits: PatrolGrade['matchedRules']
+  assessedAt?: string
+  ruleVersion?: string
+  downgraded: boolean
+  approvalReason?: string
+  latestSeverity?: PatrolLevel
+}
+
+export interface TicketSeverity {
+  id: number
+  businessLineCode: string
+  environmentCode: string
+  signature: string | null
+  severity: PatrolLevel
+  sourceType: string
+  initialSeverity?: PatrolLevel | null
+  problemSummary?: string | null
+  assessmentId?: number | null
+  severityBasis?: SeverityBasis
+}
+
 export interface PatrolItem {
+  severityBasis?: SeverityBasis
   id: number
   version: number
   businessLineCode: string
@@ -203,6 +228,7 @@ export interface PatrolAttempt {
 }
 
 export interface PatrolDetail {
+  severityBasis?: SeverityBasis
   assessment: PatrolAssessment
   allowedActions: PatrolAction[]
   history: { version: number; actor: string; action: string; reason?: string; at: string; levelBefore?: string

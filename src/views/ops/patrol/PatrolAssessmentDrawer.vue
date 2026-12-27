@@ -6,7 +6,7 @@ import { fetchPatrolAssessment } from '@/api/patrol'
 import { useAuthStore } from '@/stores/auth'
 import { businessLineLabel } from '@/constants/businessLine'
 import { localTime } from '@/views/agent/agentPresentation'
-import { severityTone } from '@/views/intake/patrolDashboard'
+import SeverityBadge from './SeverityBadge.vue'
 import type { PatrolAction, PatrolActionResult, PatrolDetail } from '@/types/patrol-assessment'
 import {
   ACTIONS, ATTEMPTS, EVENTS, MODES, NATURES, NOTICE_KINDS, RECEIPTS, STATUSES, TRIGGERS, VERIFICATION,
@@ -89,7 +89,7 @@ function ticket(ticketId: number) {
       <el-alert v-if="error" :title="error" type="warning" :closable="false" />
       <template v-if="detail && a">
         <div class="detail-line">
-          <el-tag v-if="a.currentSeverity" :type="severityTone(a.currentSeverity)" effect="dark">{{ a.currentSeverity }}</el-tag>
+          <SeverityBadge v-if="a.currentSeverity" dark :hint="{ severity: a.currentSeverity, basis: detail.severityBasis }" />
           <el-tag v-if="a.alertSeverity" type="warning">预警 {{ a.alertSeverity }}</el-tag>
           <span>{{ NATURES[a.nature || ''] || '性质待核实' }}</span>
           <span>{{ STATUSES[a.handlingStatus] || a.handlingStatus }}</span>
