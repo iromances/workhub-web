@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SeverityBadge from '@/views/ops/patrol/SeverityBadge.vue'
+import ProductionSeverityGuide from '@/views/ops/patrol/ProductionSeverityGuide.vue'
 import { workOrderHint } from '@/views/ops/patrol/severityBasis'
 import { fetchTicketSeverities } from '@/api/patrol'
 import type { TicketSeverity } from '@/types/patrol-assessment'
@@ -407,6 +408,7 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
         <el-button type="primary" plain @click="loadList">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
         <el-button v-if="canCreate" type="primary" @click="openCreateDialog">新建工单</el-button>
+        <ProductionSeverityGuide />
       </div>
     </div>
 
@@ -432,7 +434,7 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
       </el-table-column>
       <el-table-column label="级别" width="68">
         <template #default="{ row }">
-          <SeverityBadge :hint="workOrderHint(row, levels.get(row.id))" />
+          <SeverityBadge :environment="row.environmentCode" :hint="workOrderHint(row, levels.get(row.id))" />
         </template>
       </el-table-column>
       <el-table-column label="工单标题" min-width="240">
@@ -532,8 +534,8 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
         <el-form-item label="级别 / 环境">
           <div style="display: flex; gap: 10px; width: 100%">
             <el-select v-model="createForm.severity" style="width: 120px">
-              <el-option value="P0" label="P0 紧急" /><el-option value="P1" label="P1 高" /><el-option value="P2" label="P2 常规" /><el-option
-                value="P3" label="P3 轻微" :disabled="!canWriteP3(options.businessLines, createForm.businessLineCode, createForm.environmentCode)" />
+              <el-option value="P0" label="P0 紧急" /><el-option value="P1" label="P1 严重" /><el-option value="P2" label="P2 一般" /><el-option
+                value="P3" label="P3 改进" :disabled="!canWriteP3(options.businessLines, createForm.businessLineCode, createForm.environmentCode)" />
             </el-select>
             <el-input v-model="createForm.environmentCode" placeholder="PROD / TEST / SIT" />
           </div>
@@ -597,7 +599,7 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
 .ticket-title { margin: 0; font-size: 20px; color: #0f172a; }
 .drill-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: #475569; }
 .filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.filter-actions { display: flex; flex-shrink: 0; align-items: center; gap: 10px; }
+.filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .filter-actions .el-button + .el-button { margin-left: 0; }
 .ticket-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; color: #0f766e; font-size: 12px; }
 .row-title { font-weight: 600; color: #0f172a; }

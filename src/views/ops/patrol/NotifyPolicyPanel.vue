@@ -17,6 +17,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { NotifyPolicy, NotifyPolicyPayload, PatrolConfigOptions } from '@/types/patrol'
 import PatrolPreviewDialog from './PatrolPreviewDialog.vue'
 import PolicySeverityHint from './PolicySeverityHint.vue'
+import ProductionSeverityGuide from './ProductionSeverityGuide.vue'
 import { TARGETS } from './patrolAssessment'
 import { severityTone } from '@/views/intake/patrolDashboard'
 import {
@@ -200,6 +201,7 @@ onMounted(async () => {
       </el-form-item>
       <el-form-item>
         <el-button type="primary" @click="load">查询</el-button>
+        <ProductionSeverityGuide />
         <el-button v-if="canPreview" @click="preview = true">分级试算</el-button>
         <el-button v-if="canCreate" type="primary" @click="openCreate">新增通报策略</el-button>
       </el-form-item>
@@ -224,7 +226,7 @@ onMounted(async () => {
       </el-table-column>
       <el-table-column label="级别" width="80">
         <template #default="{ row }">
-          <PolicySeverityHint :severity="row.severity">
+          <PolicySeverityHint :severity="row.severity" :environment="row.environmentCode">
             <el-tag :type="severityTone(row.severity)" size="small" effect="dark" tabindex="0" class="grade-tag">{{ row.severity }}</el-tag>
           </PolicySeverityHint>
         </template>
@@ -268,11 +270,11 @@ onMounted(async () => {
           </el-select>
         </el-form-item>
         <el-form-item label="级别">
-          <PolicySeverityHint :severity="form.severity" :disabled="severityDropdownOpen">
+          <PolicySeverityHint :severity="form.severity" :environment="form.environmentCode" :disabled="severityDropdownOpen">
             <div class="grade-field">
               <el-select v-model="form.severity" placeholder="请选择级别" @visible-change="severityDropdownOpen = $event">
                 <el-option v-for="severity in POLICY_SEVERITIES" :key="severity" :label="severity" :value="severity">
-                  <PolicySeverityHint :severity="severity">
+                  <PolicySeverityHint :severity="severity" :environment="form.environmentCode">
                     <span class="grade-option">{{ severity }}</span>
                   </PolicySeverityHint>
                 </el-option>

@@ -123,7 +123,9 @@ test('信号事件支持状态多选，列表省略环境和复现次数', () =>
   assert.match(column('核实安排'), /巡检数字员工[\s\S]*incidentReasonLabel[\s\S]*dispatchCount/)
   assert.doesNotMatch(column('核实安排'), /verificationResult/)
   assert.match(column('核实 / 工单'), /verificationResult[\s\S]*canViewTickets && row.relatedTicketId/)
-  assert.doesNotMatch(table, /row\.(environmentCode|recurrenceCount)/)
+  // 环境仅供级别提示选择适用标准，不能作为列表内容展示。
+  assert.match(column('级别'), /<SeverityBadge :environment="row\.environmentCode"/)
+  assert.doesNotMatch(table.replace('<SeverityBadge :environment="row.environmentCode"', '<SeverityBadge'), /row\.(environmentCode|recurrenceCount)/)
 })
 
 test('工单中心移除阶段统计和刷新，查询、重置和受权限控制的新建工单在同一组', () => {

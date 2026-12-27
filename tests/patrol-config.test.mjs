@@ -5,7 +5,7 @@ import { loadTsModule } from './load-ts-module.mjs'
 
 const config = await loadTsModule(new URL('../src/views/ops/patrol/patrolConfig.ts', import.meta.url))
 
-test('通报策略四级规则说明与巡检分级的实际影响和特殊事实一致', () => {
+test('非生产策略保留服务端试行版本的实际影响和特殊事实说明', () => {
   const rules = config.POLICY_GRADE_RULES
   assert.deepEqual(Object.keys(rules), config.POLICY_SEVERITIES)
   assert.deepEqual(['P0', 'P1', 'P2', 'P3'].map(level => rules[level].actual),

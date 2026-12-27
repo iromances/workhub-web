@@ -66,6 +66,7 @@ async function preview() {
 
 <template>
   <el-dialog v-model="show" title="分级与通报试算" width="min(800px, 96vw)" append-to-body destroy-on-close>
+    <p>试算使用服务端当前算法，可能与生产复核标准不同。请核对结果中的规则版本和命中依据。</p>
     <el-form label-width="108px" @submit.prevent="preview">
       <el-form-item v-if="!incidentId" label="试算来源">
         <el-radio-group v-model="replay">

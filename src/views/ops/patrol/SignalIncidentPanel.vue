@@ -28,6 +28,7 @@ import {
 import { businessLineLabel } from '@/constants/businessLine'
 import { useAuthStore } from '@/stores/auth'
 import SeverityBadge from './SeverityBadge.vue'
+import ProductionSeverityGuide from './ProductionSeverityGuide.vue'
 import { signalHint } from './severityBasis'
 import { fetchPatrolAssessments, fetchTicketSeverities } from '@/api/patrol'
 import type { PatrolItem, TicketSeverity } from '@/types/patrol-assessment'
@@ -588,6 +589,7 @@ onMounted(async () => {
         </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="loadIncidents">查询</el-button>
+          <ProductionSeverityGuide />
         </el-form-item>
       </el-form>
 
@@ -612,7 +614,7 @@ onMounted(async () => {
         </el-table-column>
         <el-table-column label="级别" width="90">
           <template #default="{ row }">
-            <SeverityBadge :hint="signalHint(row, assessmentByEvent[row.id], canViewTickets ? ticketsById.get(row.relatedTicketId) : undefined)" />
+            <SeverityBadge :environment="row.environmentCode" :hint="signalHint(row, assessmentByEvent[row.id], canViewTickets ? ticketsById.get(row.relatedTicketId) : undefined)" />
           </template>
         </el-table-column>
         <el-table-column label="状态" width="98">
@@ -991,7 +993,7 @@ onMounted(async () => {
           </div>
           <el-descriptions :column="2" border size="small">
             <el-descriptions-item v-if="detail.incident.status !== 'MERGED'" label="巡检处置" :span="2">
-              <SeverityBadge :hint="signalHint(detail.incident, detailAssessment, canViewTickets ? detailTicket : undefined)" />
+              <SeverityBadge :environment="detail.incident.environmentCode" :hint="signalHint(detail.incident, detailAssessment, canViewTickets ? detailTicket : undefined)" />
               <el-button v-if="detailAssessment" link type="primary" @click="selectedAssessment = detailAssessment.id">
                 {{ STATUSES[detailAssessment.handlingStatus] }} · 查看证据与处置
               </el-button>

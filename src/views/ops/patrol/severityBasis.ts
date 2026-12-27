@@ -1,6 +1,7 @@
 import type { IterationTicket } from '@/types/iteration-ticket'
 import type { PatrolItem, PatrolLevel, SeverityBasis, TicketSeverity } from '@/types/patrol-assessment'
 import type { SignalIncident } from '@/types/signal'
+import { productionRules } from './productionSeverity'
 
 export interface LevelHint {
   severity?: PatrolLevel
@@ -11,6 +12,7 @@ export interface LevelHint {
 }
 
 export const ruleNames: Record<string, string> = {
+  ...Object.fromEntries(productionRules.map(rule => [rule.id, rule.title])),
   A01: '实际业务影响', F01: '已核实的重大事故', F02: '已核实的强制事实',
   T01: '最晚处置时间与潜在影响', M01: '未来 30 天风险', I01: '纯改进', V2: '沿用已核实的旧版建议',
 }
