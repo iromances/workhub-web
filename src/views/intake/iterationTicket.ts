@@ -293,12 +293,26 @@ export const TICKET_SOURCE_LABELS: Record<IterationTicket['sourceType'], string>
   MANUAL: '手工新建',
 }
 
-type TicketAnalysis = Pick<IterationTicket, 'title' | 'problemSummary' | 'rootCause' | 'fixSuggestion' | 'evidenceSummary'>
+type TicketAnalysis = Pick<IterationTicket, 'sourceType' | 'title' | 'problemSummary' | 'impactSummary' | 'rootCause' | 'fixSuggestion' | 'evidenceSummary'>
+
+function patrolImpactText(value: TicketAnalysis['impactSummary']) {
+  // 旧报告有时混写预测和事实。按句去掉明确的预测，保留否定和「仍待核实」等限定。
+  const text = ticketAnalysisText(value).split(/(?<=[。！？；\n])/u)
+    .map(part => part.replace(/^\s*(?:实际(?:业务)?|业务)影响\s*[：:]\s*/, ''))
+    .filter(part => !/^\s*(?:潜在影响|可能|预计|若未|如不及时)/.test(part))
+    .join('').trim()
+  return !text || /^(?:未知|不详|暂无|无数据|未提供|未核实|未确认|待确认|N\/A|null|[-—]+)[。.]?$/i.test(text)
+    ? '待核实' : text
+}
 
 /** 只整理阅读态。先清理再回退、去重，编辑表单仍读取工单原值。 */
 export function ticketAnalysisItems(ticket: TicketAnalysis) {
+  const impact = ticket.sourceType === 'AGENT_PATROL' ? patrolImpactText(ticket.impactSummary) : ''
+  const problem = [ticketAnalysisText(ticket.problemSummary), ticketAnalysisText(ticket.title)]
+    .find(text => text && text !== impact)
   const fields = [
-    ['问题现象', ticketAnalysisText(ticket.problemSummary) || ticketAnalysisText(ticket.title)],
+    ['问题现象', problem],
+    ['实际影响', impact],
     ['根因分析', ticketAnalysisText(ticket.rootCause)],
     ['修复建议', ticketAnalysisText(ticket.fixSuggestion)],
     ['关键证据', ticketAnalysisText(ticket.evidenceSummary)],

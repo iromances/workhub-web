@@ -154,6 +154,7 @@ test('工单中心默认本人未关闭，分析置顶，详情分五个标签',
   assert.match(analysis, /class="analysis-body">{{ item\.body }}/)
   assert.match(analysis, /暂无可展示的分析内容/)
   assert.match(detail, /evidenceSummary: t\.evidenceSummary \|\| ''/, '编辑态读取原始证据')
+  assert.doesNotMatch(detail, /editForm\.impactSummary|impactSummary:\s*t\./, '巡检影响只读，不跟随编辑表单回写')
   assert.deepEqual([...detail.matchAll(/<el-tab-pane label="([^"]+)"/g)].map(m => m[1]),
     ['时限与升级', '复查', '巡检与负责人', '开发测试验收上线明细', '流转记录'])
 })

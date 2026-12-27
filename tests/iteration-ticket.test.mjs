@@ -6,6 +6,57 @@ import { loadTsModule } from './load-ts-module.mjs'
 // iterationTicket.ts 在运行时依赖 constants/businessLine（业务线的展示写法），要用能跟随相对导入的加载器
 const ticketMod = await loadTsModule(new URL('../src/views/intake/iterationTicket.ts', import.meta.url))
 
+test('巡检工单在现象后单列实际影响，保留业务范围和待核实项，隐藏来源', () => {
+  const impact = '未找到 12-20 账期的对账单。\n是否影响后续结算仍待核实。'
+  const ticket = Object.freeze({
+    sourceType: 'AGENT_PATROL', title: '任务漏跑', problemSummary: '13:00 调度失败 14 次。',
+    impactSummary: 'run_readonly_query / db-prod.example.bill：' + impact,
+    rootCause: '执行器拒绝连接。', fixSuggestion: '核查补跑记录。', evidenceSummary: '任务 94 未重试。',
+  })
+  const items = ticketMod.ticketAnalysisItems(ticket)
+  assert.deepEqual(items.map(i => i.label), ['问题现象', '实际影响', '根因分析', '修复建议', '关键证据'])
+  assert.equal(items[1].body, impact)
+  assert.match(ticket.impactSummary, /^run_readonly_query/)
+})
+
+test('巡检影响缺失、纯技术信息或旧接口无字段时显示待核实，确认无影响时保留原结论', () => {
+  const patrol = { sourceType: 'AGENT_PATROL', title: '调度失败 14 次', evidenceSummary: '已查到 1,592.46 元的账单。' }
+  for (const impactSummary of [undefined, null, '  ', 'db-prod.example.task_log', '未知', 'N/A']) {
+    const [, impact] = ticketMod.ticketAnalysisItems({ ...patrol, impactSummary })
+    assert.deepEqual(impact, { label: '实际影响', body: '待核实' })
+  }
+  const confirmed = '经核实，全部 12 笔已按时结算，未影响客户。'
+  assert.equal(ticketMod.ticketAnalysisItems({ ...patrol, impactSummary: confirmed })[1].body, confirmed)
+  for (const sourceType of ['MANUAL', 'AGENT_CHAT', 'TEST_BUG']) {
+    const items = ticketMod.ticketAnalysisItems({ ...patrol, sourceType, impactSummary: confirmed })
+    assert.deepEqual(items.map(i => i.label), ['问题现象', '关键证据'])
+  }
+})
+
+test('旧报告里影响和关键证据相同仍保留实际影响，不能把潜在后果写成既成事实', () => {
+  const patrol = { sourceType: 'AGENT_PATROL', title: '调度异常', problemSummary: '任务漏跑。' }
+  const impactSummary = '未生成 12 月 20 日的对账单。'
+  const items = ticketMod.ticketAnalysisItems({ ...patrol, impactSummary, evidenceSummary: impactSummary })
+  assert.deepEqual(items, [{ label: '问题现象', body: patrol.problemSummary }, { label: '实际影响', body: impactSummary }])
+  const duplicate = ticketMod.ticketAnalysisItems({ ...patrol, problemSummary: impactSummary, impactSummary })
+  assert.deepEqual(duplicate, [{ label: '问题现象', body: patrol.title }, { label: '实际影响', body: impactSummary }])
+  const potential = ticketMod.ticketAnalysisItems({ ...patrol, impactSummary: '可能造成下一批次延迟。' })
+  assert.deepEqual(potential[1], { label: '实际影响', body: '待核实' })
+})
+
+test('预测和已确认影响混排时保留事实和未知项，不把金额推断成损失', () => {
+  const fact = '确认 1 张对账单未生成，涉及 1,592.46 元。'
+  const pending = '是否延误结算仍待核实。'
+  for (const text of [
+    '预计下一批次会延迟。实际影响：' + fact + pending,
+    '潜在影响：下一批次延迟。\n' + fact + pending,
+    '实际业务影响：' + fact + '可能导致客户投诉。' + pending,
+  ]) {
+    const [, impact] = ticketMod.ticketAnalysisItems({ sourceType: 'AGENT_PATROL', title: '调度异常', impactSummary: text })
+    assert.equal(impact.body, fact + pending)
+  }
+})
+
 test('工单分析直接显示长文和多行正文，略过空字段和重复项', () => {
   const sentence = '应用等待上游响应超时，导致本次任务失败。'
   const cause = sentence + '需要进一步验证调用链。'.repeat(28)
