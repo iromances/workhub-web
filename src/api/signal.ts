@@ -40,6 +40,17 @@ export const fetchSignalIncidents = (query: SignalIncidentQuery) =>
 export const fetchSignalIncident = (id: number) =>
   unwrap(http.get<ApiResponse<SignalIncidentDetail>>(`/ops/signal-incidents/${id}`))
 
+export interface SignalTrend {
+  start: string
+  end: string
+  intervalSeconds: number
+  counts: number[]
+  expectedCount: number
+}
+
+export const fetchSignalTrend = (id: number) =>
+  unwrap(http.get<ApiResponse<SignalTrend>>(`/ops/signal-incidents/${id}/trend`))
+
 export const fetchSignalHistory = (id: number, page: number) =>
   unwrap(http.get<ApiResponse<PageResponse<SignalIncident>>>(`/ops/signal-incidents/${id}/history`, { params: { page } }))
 

@@ -5,19 +5,19 @@ import { loadTsModule } from './load-ts-module.mjs'
 
 const config = await loadTsModule(new URL('../src/views/ops/patrol/signalConfig.ts', import.meta.url))
 
-test('事件筛选只保留生命周期和噪声，标噪声范围限定到业务线与环境', () => {
+test('事件筛选只保留生命周期，标噪声范围限定到业务线与环境', () => {
   assert.deepEqual(config.INCIDENT_FILTERS.map(item => [item.code, item.label]), [
-    ['ACTIVE', '未停止'], ['DISCOVERED', '新增'], ['RECURRENT', '复现'], ['LIVE', '活跃'],
-    ['SPIKE', '激增'], ['FALLING', '回落'], ['STOPPED', '已停止'], ['DISMISSED', '已标噪声'],
+    ['DISCOVERED', '新增'], ['RECURRENT', '复现'], ['LIVE', '活跃'],
+    ['SPIKE', '激增'], ['FALLING', '回落'], ['STOPPED', '已处理'],
   ])
-  assert.equal(config.INCIDENT_STATUSES.some(item => item.code === 'UNVERIFIED'), false)
-  assert.equal(config.incidentStatusLabel('STOPPED'), '已停止')
+  assert.deepEqual(config.defaultIncidentStatuses(), ['DISCOVERED', 'RECURRENT', 'LIVE', 'SPIKE', 'FALLING'])
+  assert.equal(config.incidentStatusLabel('STOPPED'), '已处理')
   assert.match(config.categoryDescription('NOISE'), /同一业务线、同一环境/)
 })
 
 test('事件的状态、原因、核实结论与批次状态都有文案，未知值原样显示', () => {
   assert.equal(config.incidentStatusLabel('ACTIVE'), '活跃')
-  assert.equal(config.incidentStatusLabel('DISMISSED'), '已标噪声')
+  assert.equal(config.dispositionLabel('NOISE'), '已标噪声')
   assert.equal(config.incidentStatusTone('ACTIVE'), 'warning')
   assert.equal(config.incidentReasonLabel('HARD_SIGNAL'), '硬信号')
   assert.equal(config.incidentReasonLabel('STEADY'), '慢性')
@@ -111,8 +111,8 @@ test('来源引用与等待状态', () => {
   assert.equal(config.dutyGeneration('SIGNAL:BL000012:PROD'), '')
   assert.equal(config.dutyGeneration(null), '')
   const incident = { status: 'ACTIVE', pendingDispatch: true, nextDispatchAt: null }
-  assert.equal(config.waitingText(incident), '攒批中')
-  assert.match(config.waitingText({ ...incident, nextDispatchAt: '2026-12-19T03:00:00' }), /^等重派，.+ 后$/)
+  assert.equal(config.waitingText(incident), '等待安排核实')
+  assert.match(config.waitingText({ ...incident, nextDispatchAt: '2026-12-19T03:00:00' }), /^.+ 后可再次安排核实$/)
   assert.equal(config.waitingText(incident, { status: 'QUEUED' }), '排队等巡检员工')
   assert.equal(config.waitingText(incident, { status: 'RUNNING' }), '巡检员工核实中')
   assert.equal(config.waitingText({ ...incident, status: 'STOPPED' }), '')

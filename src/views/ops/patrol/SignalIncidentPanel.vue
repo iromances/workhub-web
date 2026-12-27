@@ -4,6 +4,7 @@
  * 运维下的独立菜单。信号事件可单独授权查看，处理动作仍校验原有操作权限。
  * 分流、攒批、去重与兜底都在后端，这里只做查询、看详情、标噪声与人工反馈。
  */
+import SignalActivityTrend from './SignalActivityTrend.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -48,6 +49,8 @@ import {
   BATCH_STATUSES,
   CATEGORIES,
   INCIDENT_FILTERS,
+  defaultIncidentStatuses,
+  dispositionLabel,
   batchStatusLabel,
   batchStatusTone,
   canResolveSignal,
@@ -90,6 +93,10 @@ const section = ref<Section>('incidents')
 
 const lineOptions = ref<{ code: string; name: string; environments: string[] }[]>([])
 
+function lineName(code: string): string {
+  return lineOptions.value.find(item => item.code === code)?.name || '—'
+}
+
 function lineText(code: string): string {
   return businessLineLabel(code, lineOptions.value.find(item => item.code === code)?.name)
 }
@@ -103,7 +110,7 @@ let incidentRequest = 0
 const incidentLoading = ref(false)
 const incidents = ref<SignalIncident[]>([])
 const incidentTotal = ref(0)
-const incidentQuery = ref({ businessLineCode: '', status: 'ACTIVE', keyword: '', page: 1, pageSize: 20 })
+const incidentQuery = ref({ businessLineCode: '', statuses: defaultIncidentStatuses(), keyword: '', page: 1, pageSize: 20 })
 
 async function loadIncidents() {
   const id = ++incidentRequest
@@ -111,7 +118,7 @@ async function loadIncidents() {
   try {
     const page = await fetchSignalIncidents({
       businessLineCode: incidentQuery.value.businessLineCode || undefined,
-      status: incidentQuery.value.status || undefined,
+      status: incidentQuery.value.statuses.join(',') || undefined,
       keyword: incidentQuery.value.keyword.trim() || undefined,
       page: incidentQuery.value.page,
       pageSize: incidentQuery.value.pageSize,
@@ -203,7 +210,7 @@ async function resolveIncident(row: SignalIncident) {
   let reason: string
   try {
     const result = await ElMessageBox.prompt(
-      `将停止事件 #${signalEventId(row)} 的当前轮次 #${row.id} 并撤销本轮待派。关联工单保留，后续同一异常将标记为复现。`,
+      `将事件 #${signalEventId(row)} 的当前轮次 #${row.id} 标为已处理，并撤销本轮待派。关联工单保留，后续同一异常将标记为复现。`,
       '确认已解决',
       {
         inputType: 'textarea',
@@ -220,7 +227,7 @@ async function resolveIncident(row: SignalIncident) {
   resolving.value = row.id
   try {
     await resolveSignalIncident(row.id, reason)
-    ElMessage.success('本轮事件已停止')
+    ElMessage.success('本轮事件已处理')
     await Promise.all([loadIncidents(), detailVisible.value && detail.value?.incident.id === row.id ? reloadDetail() : undefined])
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '确认解决失败')
@@ -540,7 +547,7 @@ onMounted(async () => {
           </el-select>
         </el-form-item>
         <el-form-item label="状态">
-          <el-select v-model="incidentQuery.status" placeholder="全部" clearable class="phase-select">
+          <el-select v-model="incidentQuery.statuses" placeholder="全部" multiple collapse-tags collapse-tags-tooltip :max-collapse-tags="2" clearable class="phase-select">
             <el-option v-for="item in INCIDENT_FILTERS" :key="item.code" :label="item.label" :value="item.code" />
           </el-select>
         </el-form-item>
@@ -554,7 +561,7 @@ onMounted(async () => {
       </el-form>
 
       <!-- 事件详情只从「详情」按钮进入：不再整行点击弹出，行内的处置按钮、工单链接可以直接点 -->
-      <el-table v-loading="incidentLoading" :data="incidents" row-key="id">
+      <el-table v-loading="incidentLoading" class="incident-table" :data="incidents" row-key="id">
         <el-table-column label="事件" min-width="220">
           <template #default="{ row }">
             <div class="incident-title">
@@ -567,20 +574,17 @@ onMounted(async () => {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="业务线" width="130">
+        <el-table-column label="业务线" width="120">
           <template #default="{ row }">
             <div class="incident-line" :title="lineText(row.businessLineCode)">{{ lineOptions.find(item => item.code === row.businessLineCode)?.name || row.businessLineCode }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="110">
+        <el-table-column label="状态" width="98">
           <template #default="{ row }">
             <el-tag :type="incidentStatusTone(row.phase || row.status)" size="small">{{ incidentStatusLabel(row.phase || row.status) }}</el-tag>
-            <div v-if="row.recurrenceCount" class="incident-sub">第 {{ row.recurrenceCount }} 次复现</div>
-            <div v-if="row.status === 'STOPPED' && row.stopReason" class="incident-sub" :title="row.stopReason">{{ row.stopReason }}</div>
-            <div v-if="waitingText(row)" class="incident-sub">{{ waitingText(row) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="次数 / 峰值" width="98">
+        <el-table-column label="次数 / 峰值" width="120">
           <template #default="{ row }">
             <div :title="'本轮 ' + row.signalCount + ' 次'">{{ row.summary ? '累计 ' + row.summary.totalSignalCount : row.signalCount }} 次</div>
             <div class="incident-sub" :title="`本轮峰值 ${row.peakPerMinute} 次/分`">峰值 {{ row.peakPerMinute }} 次/分</div>
@@ -592,27 +596,38 @@ onMounted(async () => {
             <div class="incident-sub">{{ formatUtc(row.lastSeenAt).slice(11) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="处置 / 工单" width="116">
+        <el-table-column label="处置" width="116">
           <template #default="{ row }">
-            <div v-if="assessmentByEvent[row.id]">
+            <span v-if="row.status === 'STOPPED'" :title="row.stopReason || ''">{{ dispositionLabel(row.disposition) }}</span>
+            <div v-else-if="assessmentByEvent[row.id]">
               <el-button link type="primary" size="small" @click="selectedAssessment = assessmentByEvent[row.id].id">
-                {{ assessmentByEvent[row.id].currentSeverity }} {{ STATUSES[assessmentByEvent[row.id].handlingStatus] }}
+                {{ STATUSES[assessmentByEvent[row.id].handlingStatus] }}
               </el-button>
-              <div v-if="assessmentByEvent[row.id]?.alertSeverity" class="incident-sub">预警 {{ assessmentByEvent[row.id].alertSeverity }}</div>
             </div>
-            <router-link v-if="canViewTickets && row.relatedTicketId" class="ticket-link" :to="{ path: '/demands/tickets', query: { ticketId: row.relatedTicketId } }">#{{ row.relatedTicketId }}</router-link>
-            <span v-else-if="!assessmentByEvent[row.id]" class="muted">—</span>
+            <span v-else class="muted">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="派发 / 核实" width="108">
+        <el-table-column label="派发" width="122">
+          <template #header>
+            <el-tooltip content="将事件交给巡检数字员工核实，次数为本轮已安排的核实次数。"><span>派发 ⓘ</span></el-tooltip>
+          </template>
           <template #default="{ row }">
             <el-tooltip :content="incidentReasonDescription(row.reason)" placement="top">
               <span>{{ incidentReasonLabel(row.reason) }}</span>
             </el-tooltip>
+            <div class="incident-sub">{{ row.dispatchCount ? '已派发 ' + row.dispatchCount + ' 次' : '未派发' }}</div>
+            <el-tooltip v-if="waitingText(row)" :content="waitingText(row)">
+              <span class="incident-sub">{{ row.nextDispatchAt ? '等待再次核实' : '等待安排核实' }}</span>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+        <el-table-column label="核实 / 工单" width="120">
+          <template #default="{ row }">
             <div v-if="row.verificationResult" :title="row.verificationSummary">
               <el-tag :type="verificationTone(row.verificationResult)" size="small">{{ verificationLabel(row.verificationResult) }}</el-tag>
             </div>
             <div v-else class="incident-sub">{{ row.dispatchCount ? '暂无结论' : '尚未核实' }}</div>
+            <router-link v-if="canViewTickets && row.relatedTicketId" class="ticket-link" :to="{ path: '/demands/tickets', query: { ticketId: row.relatedTicketId } }">#{{ row.relatedTicketId }}</router-link>
           </template>
         </el-table-column>
         <el-table-column label="操作" :width="canUpdate ? 192 : 76" fixed="right">
@@ -621,7 +636,7 @@ onMounted(async () => {
               <el-button link type="primary" size="small" @click="openDetail(row)">详情</el-button>
               <el-button v-if="canUpdate && canResolveSignal(row)" link type="success" size="small" :loading="resolving === row.id" @click="resolveIncident(row)">已解决</el-button>
               <el-button v-if="canUpdate && row.status === 'ACTIVE'" link type="danger" size="small" @click="dismiss(row)">标噪声</el-button>
-              <el-button v-if="canUpdate" link size="small" @click="openFeedback(row)">反馈</el-button>
+              <el-button v-if="canUpdate" link size="small" @click="openFeedback(row)">纠正归并</el-button>
             </div>
           </template>
         </el-table-column>
@@ -920,7 +935,7 @@ onMounted(async () => {
     <PatrolAssessmentDrawer v-model="selectedAssessment" @changed="loadIncidents" />
     <PatrolPreviewDialog v-model="previewIncident" :lines="lineOptions" :incident-id="detail?.incident.id" />
     <!-- 事件详情 -->
-    <el-drawer v-model="detailVisible" :title="detail ? '事件 #' + signalEventId(detail.incident) : '事件详情'" size="min(820px, 100vw)">
+    <el-drawer v-model="detailVisible" :title="detail ? '事件 #' + signalEventId(detail.incident) : '事件详情'" size="min(1160px, 96vw)">
       <div v-loading="detailLoading" class="drawer-body">
         <template v-if="detail">
           <div v-if="detail.incident.summary" class="event-overview">
@@ -944,13 +959,12 @@ onMounted(async () => {
               <div v-if="assessmentByEvent[detail.incident.id]?.reason">{{ assessmentByEvent[detail.incident.id].reason }}</div>
             </el-descriptions-item>
             <el-descriptions-item label="事件" :span="2">{{ incidentTitle(detail.incident) }}</el-descriptions-item>
-            <el-descriptions-item label="业务线 / 环境">{{ lineText(detail.incident.businessLineCode) }} / {{ detail.incident.environmentCode }}</el-descriptions-item>
+            <el-descriptions-item label="业务线">{{ lineName(detail.incident.businessLineCode) }}</el-descriptions-item>
             <el-descriptions-item label="服务">{{ detail.incident.serviceName }}</el-descriptions-item>
             <el-descriptions-item label="类型">{{ detail.incident.signalType === 'STATE' ? `状态类 · ${detail.incident.monitorType} · ${detail.incident.objectKey}` : '日志类' }}</el-descriptions-item>
             <el-descriptions-item label="来源">{{ detail.incident.sourceCode || '—' }}</el-descriptions-item>
             <el-descriptions-item label="状态">
               <el-tag :type="incidentStatusTone(detail.incident.phase || detail.incident.status)" size="small">{{ incidentStatusLabel(detail.incident.phase || detail.incident.status) }}</el-tag>
-              <span v-if="waitingText(detail.incident)" class="gap">{{ waitingText(detail.incident) }}</span>
             </el-descriptions-item>
             <el-descriptions-item label="派发原因">
               <el-tooltip :content="incidentReasonDescription(detail.incident.reason)" placement="top">
@@ -958,24 +972,27 @@ onMounted(async () => {
               </el-tooltip>
             </el-descriptions-item>
             <el-descriptions-item label="次数 / 峰值">{{ detail.incident.signalCount }} 次，每分钟峰值 {{ detail.incident.peakPerMinute }}</el-descriptions-item>
-            <el-descriptions-item label="已派发">{{ detail.incident.dispatchCount }} 次<span v-if="detail.incident.nextDispatchAt">，下次 {{ formatUtc(detail.incident.nextDispatchAt) }}</span></el-descriptions-item>
+            <el-descriptions-item label="派发核实">{{ detail.incident.dispatchCount }} 次<span v-if="waitingText(detail.incident, detail.currentBatch)"> · {{ waitingText(detail.incident, detail.currentBatch) }}</span></el-descriptions-item>
             <el-descriptions-item label="首次出现">{{ formatUtc(detail.incident.firstSeenAt) }}</el-descriptions-item>
             <el-descriptions-item label="最近出现">{{ formatUtc(detail.incident.lastSeenAt) }}</el-descriptions-item>
             <el-descriptions-item v-if="detail.incident.recurrenceCount" label="复现记录" :span="2">
               第 {{ detail.incident.recurrenceCount }} 次复现
               <el-button v-if="detail.incident.previousIncidentId" class="gap" link type="primary" @click="openDetail({ id: detail.incident.previousIncidentId })">上一轮 #{{ detail.incident.previousIncidentId }}</el-button>
             </el-descriptions-item>
-            <el-descriptions-item v-if="detail.incident.spikeCount" label="活跃变化" :span="2">
-              激增 {{ detail.incident.spikeCount }} 次，最近激增 {{ formatUtc(detail.incident.spikedAt) }}
+            <el-descriptions-item label="活跃变化" :span="2">
+              <SignalActivityTrend :key="detail.incident.id" :id="detail.incident.id" />
+              <span v-if="detail.incident.spikeCount" class="gap">
+              激增 {{ detail.incident.spikeCount }} 次，最近激增 {{ formatUtc(detail.incident.spikedAt) }}</span>
               <span v-if="detail.incident.fellAt">，最近回落 {{ formatUtc(detail.incident.fellAt) }}</span>
             </el-descriptions-item>
-            <el-descriptions-item v-if="detail.incident.status === 'ACTIVE'" label="停止条件" :span="2">
+            <el-descriptions-item v-if="detail.incident.status === 'ACTIVE'" label="处理条件" :span="2">
               {{ stopCondition(detail.incident) }}
             </el-descriptions-item>
             <template v-if="detail.incident.status === 'STOPPED'">
-              <el-descriptions-item label="停止时间">{{ formatUtc(detail.incident.stoppedAt) }}</el-descriptions-item>
+              <el-descriptions-item label="处置方式">{{ dispositionLabel(detail.incident.disposition) }}</el-descriptions-item>
+              <el-descriptions-item label="处理时间">{{ formatUtc(detail.incident.stoppedAt) }}</el-descriptions-item>
               <el-descriptions-item label="操作人">{{ detail.incident.stoppedBy || '—' }}</el-descriptions-item>
-              <el-descriptions-item label="停止依据" :span="2">{{ detail.incident.stopReason || '历史事件未记录' }}</el-descriptions-item>
+              <el-descriptions-item label="处置依据" :span="2">{{ detail.incident.stopReason || '历史事件未记录' }}</el-descriptions-item>
             </template>
             <el-descriptions-item label="异常类" :span="2"><span class="mono">{{ detail.incident.exceptionClass || '—' }}</span></el-descriptions-item>
             <el-descriptions-item label="应用帧" :span="2"><span class="mono">{{ detail.incident.appFrame || '—' }}</span></el-descriptions-item>
@@ -986,7 +1003,6 @@ onMounted(async () => {
               <router-link v-if="canViewTickets && detail.incident.relatedTicketId" class="ticket-link" :to="{ path: '/demands/tickets', query: { ticketId: detail.incident.relatedTicketId } }">#{{ detail.incident.relatedTicketId }}</router-link>
               <span v-else class="muted">{{ detail.incident.relatedTicketId ? '无工单查看权限' : '未建单' }}</span>
             </el-descriptions-item>
-            <el-descriptions-item label="硬信号直通">{{ assessmentByEvent[detail.incident.id] ? '请查看处置通知回执' : detail.incident.directNotifiedAt ? `已于 ${formatUtc(detail.incident.directNotifiedAt)} 通报` : '未通报' }}</el-descriptions-item>
             <el-descriptions-item label="核实结论" :span="2">
               <template v-if="detail.incident.verificationResult">
                 <el-tag :type="verificationTone(detail.incident.verificationResult)" size="small">{{ verificationLabel(detail.incident.verificationResult) }}</el-tag>
@@ -995,7 +1011,6 @@ onMounted(async () => {
               </template>
               <span v-else class="muted">{{ detail.incident.dispatchCount ? '派过，报告没有覆盖这个事件' : '尚未核实' }}</span>
             </el-descriptions-item>
-            <el-descriptions-item v-if="detail.incident.dismissReason" label="标噪声" :span="2">{{ detail.incident.dismissedBy }}：{{ detail.incident.dismissReason }}</el-descriptions-item>
             <el-descriptions-item v-if="detail.currentBatch" label="当前批次">
               <el-button link type="primary" @click="openBatch(detail.currentBatch!.id)">批次 #{{ detail.currentBatch.id }} · {{ batchStatusLabel(detail.currentBatch.status) }}</el-button>
             </el-descriptions-item>
@@ -1004,7 +1019,7 @@ onMounted(async () => {
           <div v-if="canUpdate && detail.incident.status !== 'MERGED'" class="actions">
             <el-button v-if="canResolveSignal(detail.incident)" type="primary" :loading="resolving === detail.incident.id" @click="resolveIncident(detail.incident)">已解决</el-button>
             <el-button v-if="detail.incident.status === 'ACTIVE'" type="danger" plain @click="dismiss(detail.incident)">标为噪声</el-button>
-            <el-button @click="openFeedback(detail.incident)">这两个是同一个问题 / 这里混了两个问题</el-button>
+            <el-button @click="openFeedback(detail.incident)">纠正归并规则</el-button>
           </div>
 
           <section v-if="historyTotal" class="signal-history">
@@ -1072,8 +1087,8 @@ onMounted(async () => {
           <template v-if="detail.otherLines.length">
             <div class="section-title">同指纹在其他业务线</div>
             <el-table :data="detail.otherLines" size="small">
-              <el-table-column label="业务线 / 环境" min-width="170">
-                <template #default="{ row }">{{ lineText(row.businessLineCode) }} / {{ row.environmentCode }}</template>
+              <el-table-column label="业务线" min-width="170">
+                <template #default="{ row }">{{ lineName(row.businessLineCode) }}</template>
               </el-table-column>
               <el-table-column label="服务" prop="serviceName" min-width="130" />
               <el-table-column label="状态" width="100">
@@ -1140,17 +1155,17 @@ onMounted(async () => {
     </el-drawer>
 
     <!-- 人工反馈 -->
-    <el-dialog v-model="feedbackVisible" title="人工反馈" width="560px" destroy-on-close>
+    <el-dialog v-model="feedbackVisible" title="纠正归并规则" width="560px" destroy-on-close>
       <p class="dialog-desc">
-        「同一个问题」会生成一条归并特例：把这个事件的消息改写成对照事件的模板，之后的新信号并到一起。
-        「混了两个问题」只生成一条停用的特例，等你调整替换规则后再启用。
+        合并会按对照事件的模板归并后续信号，已有记录不变。
+        拆分只创建停用的规则，需调整匹配条件后再启用。
       </p>
       <el-form label-width="120px">
         <el-form-item label="当前记录">{{ feedbackTarget ? `#${feedbackTarget.id} · ${incidentTitle(feedbackTarget)}` : '' }}</el-form-item>
         <el-form-item label="反馈类型">
           <el-radio-group v-model="feedback.action">
-            <el-radio value="MERGE">与另一个事件是同一个问题</el-radio>
-            <el-radio value="SPLIT">这里混了两个问题</el-radio>
+            <el-radio value="MERGE">合并同类问题</el-radio>
+            <el-radio value="SPLIT">拆分不同问题</el-radio>
           </el-radio-group>
         </el-form-item>
         <el-form-item v-if="feedback.action === 'MERGE'" label="对照轮次编号" required>
@@ -1229,7 +1244,8 @@ onMounted(async () => {
 .filter-form { margin-bottom: 0; }
 .line-select { width: 240px; }
 .small-select { width: 120px; }
-.phase-select { width: 130px; }
+.phase-select { width: 230px; }
+.incident-table :deep(.el-table__header th .cell) { white-space: nowrap; }
 .reason-select { width: 150px; }
 .keyword-input { width: 260px; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

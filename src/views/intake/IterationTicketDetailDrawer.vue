@@ -58,6 +58,23 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const analysisItems = computed(() => {
+  const t = props.ticket
+  if (!t) return []
+  const seen = new Set<string>()
+  const fields: [string, string | null | undefined][] = [
+    ['问题现象', t.problemSummary || t.title], ['根因分析', t.rootCause],
+    ['修复建议', t.fixSuggestion], ['关键证据', t.evidenceSummary],
+  ]
+  return fields.flatMap(([label, raw]) => {
+    const body = raw?.trim().replace(/\n{3,}/g, '\n\n')
+    if (!body || seen.has(body)) return []
+    seen.add(body)
+    return [{ label, body, long: body.length > 240 || body.split('\n').length > 5,
+      preview: body.replace(/\s+/g, ' ').slice(0, 112) }]
+  })
+})
+
 const editing = ref(false)
 const saving = ref(false)
 const aiTriggering = ref(false)
@@ -319,7 +336,7 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
 <template>
   <el-drawer
     :model-value="modelValue"
-    size="760px"
+    size="min(980px, 100vw)"
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
   >
@@ -332,7 +349,62 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
       </div>
     </template>
 
-    <div v-if="ticket" class="drawer-body">
+    <div v-if="ticket" class="drawer-body" :key="ticket.id">
+      <!-- 问题现象 / 证据 / 根因 / 修复建议（支持编辑） -->
+      <section class="card-section">
+        <h4>问题与分析</h4>
+        <el-form v-if="editing" label-width="90px" size="small">
+          <el-form-item label="工单标题"><el-input v-model="editForm.title" /></el-form-item>
+          <el-form-item label="级别/环境">
+            <div style="display: flex; gap: 8px; width: 100%">
+              <el-select v-model="editForm.severity" :disabled="managed" style="width: 100px">
+                <el-option v-for="level in editableSeverities(ticket, canWriteP3(options.businessLines, ticket.businessLineCode, editForm.environmentCode))" :key="level" :value="level" :label="level" />
+              </el-select>
+              <el-input v-model="editForm.environmentCode" :disabled="managed" placeholder="PROD / TEST" />
+            </div>
+          </el-form-item>
+          <el-form-item label="所属系统">
+            <el-select v-model="editForm.systemName" clearable filterable placeholder="选择所属系统（联动业务线）" style="width: 100%">
+              <el-option v-for="sys in editSystemChoices" :key="sys.value" :value="sys.value" :label="sys.label" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="负责人">
+            <div class="owner-edit-grid">
+              <el-select v-model="editForm.devOwner" filterable clearable placeholder="研发"><el-option v-for="u in options.users" :key="u.userName" :value="u.userName" :label="u.displayName" /></el-select>
+              <el-select v-model="editForm.testOwner" filterable clearable placeholder="测试"><el-option v-for="u in options.users" :key="u.userName" :value="u.userName" :label="u.displayName" /></el-select>
+              <el-select v-model="editForm.acceptanceOwner" filterable clearable placeholder="验收"><el-option v-for="u in options.users" :key="u.userName" :value="u.userName" :label="u.displayName" /></el-select>
+              <el-select v-model="editForm.releaseOwner" filterable clearable placeholder="上线"><el-option v-for="u in options.users" :key="u.userName" :value="u.userName" :label="u.displayName" /></el-select>
+            </div>
+          </el-form-item>
+          <el-form-item label="问题现象"><el-input v-model="editForm.problemSummary" type="textarea" :rows="3" /></el-form-item>
+          <el-form-item label="关键证据"><el-input v-model="editForm.evidenceSummary" :disabled="managed" type="textarea" :rows="3" /></el-form-item>
+          <el-form-item label="根因分析"><el-input v-model="editForm.rootCause" type="textarea" :rows="2" /></el-form-item>
+          <el-form-item label="修复建议"><el-input v-model="editForm.fixSuggestion" type="textarea" :rows="2" /></el-form-item>
+          <el-form-item label="仓库/分支">
+            <div style="display: flex; gap: 8px; width: 100%">
+              <el-input v-model="editForm.repoName" placeholder="仓库名" />
+              <el-input v-model="editForm.branchName" placeholder="研发分支" />
+            </div>
+          </el-form-item>
+          <el-form-item label="SHA / MR">
+            <div style="display: flex; gap: 8px; width: 100%">
+              <el-input v-model="editForm.commitSha" placeholder="40位 Commit SHA" />
+              <el-input v-model="editForm.mrUrl" placeholder="MR 链接" />
+            </div>
+          </el-form-item>
+        </el-form>
+        <div v-else class="analysis-list">
+          <div v-for="item in analysisItems" :key="item.label" class="analysis-row">
+            <strong>{{ item.label }}</strong>
+            <details v-if="item.long">
+              <summary>{{ item.preview }}… <span>展开全文</span></summary>
+              <p class="pre">{{ item.body }}</p>
+            </details>
+            <div v-else class="analysis-body">{{ item.body }}</div>
+          </div>
+        </div>
+      </section>
+
       <section v-if="managed" class="card-section">
         <div v-if="assessment" class="managed-head">
           <b>巡检处置 #{{ assessment.id }} · {{ STATUSES[assessment.handlingStatus] }}</b>
@@ -399,288 +471,245 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
         </div>
       </div>
 
-      <!-- 来源与基础元信息 -->
-      <section class="card-section">
-        <div class="section-head">
-          <h4>来源与归属</h4>
-          <el-button
-            v-if="ticket.sourceAgentId && ticket.sourceConversationId"
-            size="small"
-            type="primary"
-            link
-            @click="openConversation(ticket.sourceAgentId, ticket.sourceConversationId)"
-          >
-            查看来源巡检对话 →
-          </el-button>
-        </div>
-        <div class="meta-grid">
-          <div><span class="k">业务线/环境：</span>{{ businessLineLabel(ticket.businessLineCode, ticket.businessLineName) }} / {{ ticket.environmentCode }}</div>
-          <div><span class="k">所属系统：</span>{{ ticket.systemName || '—' }}</div>
-          <div><span class="k">来源：</span>{{ sourceText }}</div>
-          <div><span class="k">创建人：</span>{{ ticket.createdBy }} · {{ localTime(ticket.createdAt) }}</div>
-          <div><span class="k">四阶段负责人：</span>研 {{ ticket.devOwner || '—' }} / 测 {{ ticket.testOwner || '—' }} / 验 {{ ticket.acceptanceOwner || '—' }} / 线 {{ ticket.releaseOwner || '—' }}</div>
-        </div>
-      </section>
+      <el-tabs class="ticket-tabs">
+        <el-tab-pane label="时限与升级">
+          <!-- 时限与升级（REQ-8537152e）：响应与解决到期时间、确认记录、升级记录、关闭时间 -->
+          <section v-if="showSlaSection(ticket)" class="card-section">
+            <div class="meta-grid">
+              <div>
+                <span class="k">时限状态：</span>
+                <el-tag :type="slaView.tagType" size="small">{{ slaView.label }}</el-tag>
+                <span v-if="ticket.status !== 'CLOSED' && !ticket.sla.acknowledgedAt && !canOperate" class="muted">（由有办理权限的人确认）</span>
+              </div>
+              <div v-if="ticket.sla.firstSeenAt">
+                <span class="k">首次发现：</span>{{ localTime(ticket.sla.firstSeenAt) }}
+                <span class="muted">（{{ firstSeenSourceLabel(ticket.sla.firstSeenSource) }}）</span>
+              </div>
+              <div v-if="severityHistory(ticket.sla)"><span class="k">级别记录：</span>{{ severityHistory(ticket.sla) }}</div>
+              <div v-if="ticket.sla.respondDueAt">
+                <span class="k">响应时限：</span>{{ localTime(ticket.sla.respondDueAt) }}
+                <span v-if="ticket.status !== 'CLOSED'" class="muted">（{{ remainingText(ticket.sla.respondDueAt) }}）</span>
+              </div>
+              <div v-if="ticket.sla.resolveDueAt">
+                <span class="k">解决时限：</span>{{ localTime(ticket.sla.resolveDueAt) }}
+                <span v-if="ticket.status !== 'CLOSED'" class="muted">（{{ remainingText(ticket.sla.resolveDueAt) }}）</span>
+              </div>
+              <div v-if="ticket.sla.acknowledgedAt">
+                <span class="k">确认：</span>{{ ticket.sla.acknowledgedBy || '—' }} · {{ localTime(ticket.sla.acknowledgedAt) }}
+              </div>
+              <div v-if="escalation"><span class="k">升级：</span>{{ escalation }}</div>
+              <div v-if="ticket.sla.closedAt"><span class="k">关闭时间：</span>{{ localTime(ticket.sla.closedAt) }}</div>
+            </div>
+          </section>
+          <el-empty v-else description="暂无时限与升级记录" :image-size="56" />
+        </el-tab-pane>
+        <el-tab-pane label="复查">
+          <!-- 复查（REQ-8537152e）：进入待上线、已上线时自动各起一轮，结论写回；结案后可把签名沉淀为应检项 -->
+          <section v-if="showRecheck" class="card-section">
+            <div class="meta-grid">
+              <div>
+                <span class="k">复查情况：</span>{{ recheckSummary(rechecks) }}
+                <span class="muted">（测试环境复查只验证待上线版本，原环境复查通过后才记录恢复时间）</span>
+              </div>
+              <div v-if="rechecks?.recoveredAt"><span class="k">恢复时间：</span>{{ localTime(rechecks.recoveredAt) }}</div>
+            </div>
+            <el-table v-if="rechecks && rechecks.items.length > 0" :data="rechecks.items" size="small" class="recheck-table">
+              <el-table-column label="触发点" width="84">
+                <template #default="{ row }">{{ triggerLabel(row.triggerStatus) }}</template>
+              </el-table-column>
+              <el-table-column label="状态" width="104">
+                <template #default="{ row }"><el-tag :type="recheckStatusTone(row.status)" size="small">{{ recheckStatusLabel(row.status) }}</el-tag></template>
+              </el-table-column>
+              <el-table-column label="结论" min-width="260" show-overflow-tooltip>
+                <template #default="{ row }">{{ recheckResult(row) }}</template>
+              </el-table-column>
+              <el-table-column label="时间" width="168">
+                <template #default="{ row }">{{ localTime(row.finishedAt || row.startedAt) }}</template>
+              </el-table-column>
+              <el-table-column label="会话" width="64">
+                <template #default="{ row }">
+                  <el-button v-if="row.agentId && row.conversationId && auth.hasPermission('agent:view')" link type="primary" size="small"
+                    @click="openConversation(row.agentId, row.conversationId)">查看</el-button>
+                  <span v-else>—</span>
+                </template>
+              </el-table-column>
+            </el-table>
+            <div class="recheck-actions">
+              <el-button v-if="canTriggerRecheck(ticket, rechecks, canOperate)" size="small" :loading="recheckBusy" @click="triggerRecheck">发起复查</el-button>
+              <el-button v-if="canProposeCheck(ticket, rechecks, canCreateCheck)" size="small" :loading="recheckBusy" @click="proposeCheck">沉淀为应检项</el-button>
+              <span v-if="rechecks?.backflowProposed" class="muted">
+                已起草应检项提议（停用）：到「运维 → 信号事件 → 应检清单」里确认后生效
+              </span>
+            </div>
+          </section>
+          <el-empty v-else description="暂无复查记录" :image-size="56" />
+        </el-tab-pane>
+        <el-tab-pane label="巡检与负责人">
+          <!-- 来源与基础元信息 -->
+          <section class="card-section">
+            <div class="section-head">
+              <h4>来源与归属</h4>
+              <el-button
+                v-if="ticket.sourceAgentId && ticket.sourceConversationId"
+                size="small"
+                type="primary"
+                link
+                @click="openConversation(ticket.sourceAgentId, ticket.sourceConversationId)"
+              >
+                查看来源巡检对话 →
+              </el-button>
+            </div>
+            <div class="meta-grid">
+              <div><span class="k">业务线/环境：</span>{{ businessLineLabel(ticket.businessLineCode, ticket.businessLineName) }} / {{ ticket.environmentCode }}</div>
+              <div><span class="k">所属系统：</span>{{ ticket.systemName || '—' }}</div>
+              <div><span class="k">来源：</span>{{ sourceText }}</div>
+              <div><span class="k">创建人：</span>{{ ticket.createdBy }} · {{ localTime(ticket.createdAt) }}</div>
+              <div class="span-2"><span class="k">四阶段负责人：</span>研发 {{ ticket.devOwner || '—' }} / 测试 {{ ticket.testOwner || '—' }} / 验收 {{ ticket.acceptanceOwner || '—' }} / 上线 {{ ticket.releaseOwner || '—' }}</div>
+            </div>
+          </section>
 
-      <!-- 时限与升级（REQ-8537152e）：响应与解决到期时间、确认记录、升级记录、关闭时间 -->
-      <section v-if="showSlaSection(ticket)" class="card-section">
-        <h4>时限与升级</h4>
-        <div class="meta-grid">
-          <div>
-            <span class="k">时限状态：</span>
-            <el-tag :type="slaView.tagType" size="small">{{ slaView.label }}</el-tag>
-            <span v-if="ticket.status !== 'CLOSED' && !ticket.sla.acknowledgedAt && !canOperate" class="muted">（由有办理权限的人确认）</span>
-          </div>
-          <div v-if="ticket.sla.firstSeenAt">
-            <span class="k">首次发现：</span>{{ localTime(ticket.sla.firstSeenAt) }}
-            <span class="muted">（{{ firstSeenSourceLabel(ticket.sla.firstSeenSource) }}）</span>
-          </div>
-          <div v-if="severityHistory(ticket.sla)"><span class="k">级别记录：</span>{{ severityHistory(ticket.sla) }}</div>
-          <div v-if="ticket.sla.respondDueAt">
-            <span class="k">响应时限：</span>{{ localTime(ticket.sla.respondDueAt) }}
-            <span v-if="ticket.status !== 'CLOSED'" class="muted">（{{ remainingText(ticket.sla.respondDueAt) }}）</span>
-          </div>
-          <div v-if="ticket.sla.resolveDueAt">
-            <span class="k">解决时限：</span>{{ localTime(ticket.sla.resolveDueAt) }}
-            <span v-if="ticket.status !== 'CLOSED'" class="muted">（{{ remainingText(ticket.sla.resolveDueAt) }}）</span>
-          </div>
-          <div v-if="ticket.sla.acknowledgedAt">
-            <span class="k">确认：</span>{{ ticket.sla.acknowledgedBy || '—' }} · {{ localTime(ticket.sla.acknowledgedAt) }}
-          </div>
-          <div v-if="escalation"><span class="k">升级：</span>{{ escalation }}</div>
-          <div v-if="ticket.sla.closedAt"><span class="k">关闭时间：</span>{{ localTime(ticket.sla.closedAt) }}</div>
-        </div>
-      </section>
+          <!-- 巡检与负责人（v2.2）：发现次数、疑似引入人、提交时间、关联需求与核实状态 -->
+          <section v-if="showPatrolSection" class="card-section">
+            <h4>巡检与负责人</h4>
+            <div class="meta-grid">
+              <div><span class="k">巡检发现：</span>{{ ticket.occurrenceCount }} 次<template v-if="ticket.lastSeenAt"> · 最近 {{ localTime(ticket.lastSeenAt) }}</template></div>
+              <div>
+                <span class="k">研发负责人：</span>
+                <span :class="{ suspect: !ticket.devOwner && ticket.introducer }">{{ developerOwnerText(ticket) }}</span>
+                <span v-if="!ticket.devOwner && ticket.introducer" class="muted">（可在「编辑信息」里指派）</span>
+              </div>
+              <template v-if="ticket.introducer">
+                <div><span class="k">疑似引入人：</span>{{ ticket.introducer.authorName || '—' }}<template v-if="ticket.introducer.authorEmail">（{{ ticket.introducer.authorEmail }}）</template></div>
+                <div><span class="k">提交时间：</span>{{ localTime(ticket.introducer.committedAt) }}</div>
+                <div>
+                  <span class="k">提交 / 位置：</span>
+                  <span v-if="ticket.introducer.commit" class="mono" :title="ticket.introducer.commit">{{ ticket.introducer.commit.slice(0, 12) }}</span>
+                  <span v-else>—</span>
+                  <template v-if="introducerLocation"> · {{ introducerLocation }}</template>
+                </div>
+                <div><span class="k">关联需求：</span>{{ ticket.introducer.relatedRequirement || '—' }}</div>
+                <div>
+                  <span class="k">核实状态：</span>
+                  <el-tag v-if="attributionMeta" size="small" :type="attributionMeta.tagType" effect="plain">{{ attributionMeta.label }}</el-tag>
+                </div>
+                <div class="span-2"><span class="k">判定依据：</span>{{ ticket.introducer.basis || '—' }}</div>
+              </template>
+            </div>
+          </section>
+        </el-tab-pane>
+        <el-tab-pane label="开发测试验收上线明细">
+          <!-- 四阶段详情（手工记录 + 自动回执） -->
+          <section class="card-section">
+            <h4>开发 · 测试 · 验收 · 上线明细</h4>
+            <div class="stage-grid">
+              <div class="stage-card">
+                <div class="stage-card-head">
+                  <strong>① 开发</strong>
+                  <el-tag size="small" effect="plain">{{ ticket.autoDevEnabled ? '已启用 AI 开发' : '手工模式' }}</el-tag>
+                </div>
+                <div class="kv">仓库 / 分支：{{ ticket.repoName || '—' }} / {{ ticket.branchName || '—' }}</div>
+                <div class="kv">Commit：{{ ticket.commitSha ? ticket.commitSha.slice(0, 12) : '—' }}
+                  <a v-if="ticket.mrUrl" :href="ticket.mrUrl" target="_blank" class="ext-link">查看 MR</a>
+                </div>
+                <div class="kv">开发说明：{{ ticket.devSummary || '—' }}</div>
+                <div class="kv" v-if="ticket.devConversationId">
+                  AI 开发状态：{{ ticket.devAiStatus || '已发起' }}
+                  <el-button link type="primary" size="small" @click="openConversation(ticket.devAgentId, ticket.devConversationId)">查看开发对话</el-button>
+                </div>
+                <el-button
+                  v-if="canOperate && ['PENDING_DEV','DEVELOPING'].includes(ticket.status)"
+                  size="small"
+                  plain
+                  :loading="aiTriggering"
+                  style="margin-top: 6px"
+                  @click="triggerAi('DEV', 'AI 协助开发')"
+                >
+                  {{ ticket.devConversationId ? '继续让数字员工开发' : '启动 AI 协助开发' }}
+                </el-button>
+              </div>
 
-      <!-- 复查（REQ-8537152e）：进入待上线、已上线时自动各起一轮，结论写回；结案后可把签名沉淀为应检项 -->
-      <section v-if="showRecheck" class="card-section">
-        <h4>复查</h4>
-        <div class="meta-grid">
-          <div>
-            <span class="k">复查情况：</span>{{ recheckSummary(rechecks) }}
-            <span class="muted">（测试环境复查只验证待上线版本，原环境复查通过后才记录恢复时间）</span>
-          </div>
-          <div v-if="rechecks?.recoveredAt"><span class="k">恢复时间：</span>{{ localTime(rechecks.recoveredAt) }}</div>
-        </div>
-        <el-table v-if="rechecks && rechecks.items.length > 0" :data="rechecks.items" size="small" class="recheck-table">
-          <el-table-column label="触发点" width="84">
-            <template #default="{ row }">{{ triggerLabel(row.triggerStatus) }}</template>
-          </el-table-column>
-          <el-table-column label="状态" width="104">
-            <template #default="{ row }"><el-tag :type="recheckStatusTone(row.status)" size="small">{{ recheckStatusLabel(row.status) }}</el-tag></template>
-          </el-table-column>
-          <el-table-column label="结论" min-width="260" show-overflow-tooltip>
-            <template #default="{ row }">{{ recheckResult(row) }}</template>
-          </el-table-column>
-          <el-table-column label="时间" width="168">
-            <template #default="{ row }">{{ localTime(row.finishedAt || row.startedAt) }}</template>
-          </el-table-column>
-          <el-table-column label="会话" width="64">
-            <template #default="{ row }">
-              <el-button v-if="row.agentId && row.conversationId && auth.hasPermission('agent:view')" link type="primary" size="small"
-                @click="openConversation(row.agentId, row.conversationId)">查看</el-button>
-              <span v-else>—</span>
-            </template>
-          </el-table-column>
-        </el-table>
-        <div class="recheck-actions">
-          <el-button v-if="canTriggerRecheck(ticket, rechecks, canOperate)" size="small" :loading="recheckBusy" @click="triggerRecheck">发起复查</el-button>
-          <el-button v-if="canProposeCheck(ticket, rechecks, canCreateCheck)" size="small" :loading="recheckBusy" @click="proposeCheck">沉淀为应检项</el-button>
-          <span v-if="rechecks?.backflowProposed" class="muted">
-            已起草应检项提议（停用）：到「Agent团队 → 信号事件 → 应检清单」里确认后生效
-          </span>
-        </div>
-      </section>
+              <div class="stage-card">
+                <div class="stage-card-head">
+                  <strong>② 测试</strong>
+                  <el-tag size="small" effect="plain">{{ (ticket.autoTestReviewEnabled || ticket.autoZentaoEnabled || ticket.autoJenkinsEnabled) ? '含自动联动' : '手工模式' }}</el-tag>
+                </div>
+                <div class="kv">环境 / 负责人：{{ ticket.testEnvCode || '—' }} / {{ ticket.testOwner || '—' }}</div>
+                <div class="kv" v-if="ticket.aiReviewStatus">AI 提测审核：{{ ticket.aiReviewStatus }}（{{ ticket.aiReviewSummary || '' }}）</div>
+                <div class="kv" v-if="ticket.zentaoTestTaskNo">
+                  禅道测试单：<a v-if="ticket.zentaoTestTaskUrl" :href="ticket.zentaoTestTaskUrl" target="_blank" class="ext-link">{{ ticket.zentaoTestTaskNo }}</a><span v-else>{{ ticket.zentaoTestTaskNo }}</span>
+                </div>
+                <div class="kv" v-if="ticket.jenkinsJobName">
+                  Jenkins：{{ ticket.jenkinsJobName }}（{{ ticket.jenkinsBuildStatus || '—' }}）
+                  <a v-if="ticket.jenkinsBuildUrl" :href="ticket.jenkinsBuildUrl" target="_blank" class="ext-link">查看队列</a>
+                </div>
+                <div class="kv">测试结论：{{ ticket.testResult || '—' }} · {{ ticket.testSummary || '—' }}</div>
+              </div>
 
-      <!-- 巡检与责任人（v2.2）：发现次数、疑似引入人、提交时间、关联需求与核实状态 -->
-      <section v-if="showPatrolSection" class="card-section">
-        <h4>巡检与责任人</h4>
-        <div class="meta-grid">
-          <div><span class="k">巡检发现：</span>{{ ticket.occurrenceCount }} 次<template v-if="ticket.lastSeenAt"> · 最近 {{ localTime(ticket.lastSeenAt) }}</template></div>
-          <div>
-            <span class="k">研发负责人：</span>
-            <span :class="{ suspect: !ticket.devOwner && ticket.introducer }">{{ developerOwnerText(ticket) }}</span>
-            <span v-if="!ticket.devOwner && ticket.introducer" class="muted">（可在「编辑信息」里指派）</span>
-          </div>
-          <template v-if="ticket.introducer">
-            <div><span class="k">疑似引入人：</span>{{ ticket.introducer.authorName || '—' }}<template v-if="ticket.introducer.authorEmail">（{{ ticket.introducer.authorEmail }}）</template></div>
-            <div><span class="k">提交时间：</span>{{ localTime(ticket.introducer.committedAt) }}</div>
-            <div>
-              <span class="k">提交 / 位置：</span>
-              <span v-if="ticket.introducer.commit" class="mono" :title="ticket.introducer.commit">{{ ticket.introducer.commit.slice(0, 12) }}</span>
-              <span v-else>—</span>
-              <template v-if="introducerLocation"> · {{ introducerLocation }}</template>
-            </div>
-            <div><span class="k">关联需求：</span>{{ ticket.introducer.relatedRequirement || '—' }}</div>
-            <div>
-              <span class="k">核实状态：</span>
-              <el-tag v-if="attributionMeta" size="small" :type="attributionMeta.tagType" effect="plain">{{ attributionMeta.label }}</el-tag>
-            </div>
-            <div class="span-2"><span class="k">判定依据：</span>{{ ticket.introducer.basis || '—' }}</div>
-          </template>
-        </div>
-      </section>
+              <div class="stage-card">
+                <div class="stage-card-head">
+                  <strong>③ 验收</strong>
+                  <el-tag size="small" effect="plain">{{ ticket.autoAcceptanceEnabled ? '已启用 AI 核查' : '手工模式' }}</el-tag>
+                </div>
+                <div class="kv">负责人 / 结论：{{ ticket.acceptanceOwner || '—' }} / {{ ticket.acceptanceResult || '—' }}</div>
+                <div class="kv">验收说明：{{ ticket.acceptanceSummary || '—' }}</div>
+                <div class="kv" v-if="ticket.acceptanceConversationId">
+                  <el-button link type="primary" size="small" @click="openConversation(ticket.acceptanceAgentId, ticket.acceptanceConversationId)">查看 AI 验收核查对话</el-button>
+                </div>
+                <el-button
+                  v-if="canOperate && ticket.status === 'PENDING_ACCEPTANCE'"
+                  size="small"
+                  plain
+                  :loading="aiTriggering"
+                  style="margin-top: 6px"
+                  @click="triggerAi('ACCEPTANCE', 'AI 验收核查')"
+                >
+                  启动 AI 验收核查
+                </el-button>
+              </div>
 
-      <!-- 问题现象 / 证据 / 根因 / 修复建议（支持编辑） -->
-      <section class="card-section">
-        <h4>问题与分析</h4>
-        <el-form v-if="editing" label-width="90px" size="small">
-          <el-form-item label="工单标题"><el-input v-model="editForm.title" /></el-form-item>
-          <el-form-item label="级别/环境">
-            <div style="display: flex; gap: 8px; width: 100%">
-              <el-select v-model="editForm.severity" :disabled="managed" style="width: 100px">
-                <el-option v-for="level in editableSeverities(ticket, canWriteP3(options.businessLines, ticket.businessLineCode, editForm.environmentCode))" :key="level" :value="level" :label="level" />
-              </el-select>
-              <el-input v-model="editForm.environmentCode" :disabled="managed" placeholder="PROD / TEST" />
+              <div class="stage-card">
+                <div class="stage-card-head">
+                  <strong>④ 上线</strong>
+                  <el-tag size="small" effect="plain">{{ ticket.autoReleaseCheckEnabled ? '已启用 AI 复查' : '手工模式' }}</el-tag>
+                </div>
+                <div class="kv">负责人 / 版本：{{ ticket.releaseOwner || '—' }} / {{ ticket.releaseVersion || '—' }}</div>
+                <div class="kv">上线时间：{{ localTime(ticket.releasedAt) }}</div>
+                <div class="kv">上线说明：{{ ticket.releaseSummary || '—' }}</div>
+                <div class="kv" v-if="ticket.releaseCheckConversationId">
+                  <el-button link type="primary" size="small" @click="openConversation(ticket.releaseCheckAgentId, ticket.releaseCheckConversationId)">查看上线后 AI 复查对话</el-button>
+                </div>
+                <el-button
+                  v-if="canOperate && ticket.status === 'RELEASED'"
+                  size="small"
+                  plain
+                  :loading="aiTriggering"
+                  style="margin-top: 6px"
+                  @click="triggerAi('POST_RELEASE_CHECK', '上线后 AI 生产复查')"
+                >
+                  发起上线后 AI 复查
+                </el-button>
+              </div>
             </div>
-          </el-form-item>
-          <el-form-item label="所属系统">
-            <el-select v-model="editForm.systemName" clearable filterable placeholder="选择所属系统（联动业务线）" style="width: 100%">
-              <el-option v-for="sys in editSystemChoices" :key="sys.value" :value="sys.value" :label="sys.label" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="负责人">
-            <div class="owner-edit-grid">
-              <el-select v-model="editForm.devOwner" filterable clearable placeholder="研发"><el-option v-for="u in options.users" :key="u.userName" :value="u.userName" :label="u.displayName" /></el-select>
-              <el-select v-model="editForm.testOwner" filterable clearable placeholder="测试"><el-option v-for="u in options.users" :key="u.userName" :value="u.userName" :label="u.displayName" /></el-select>
-              <el-select v-model="editForm.acceptanceOwner" filterable clearable placeholder="验收"><el-option v-for="u in options.users" :key="u.userName" :value="u.userName" :label="u.displayName" /></el-select>
-              <el-select v-model="editForm.releaseOwner" filterable clearable placeholder="上线"><el-option v-for="u in options.users" :key="u.userName" :value="u.userName" :label="u.displayName" /></el-select>
-            </div>
-          </el-form-item>
-          <el-form-item label="问题现象"><el-input v-model="editForm.problemSummary" type="textarea" :rows="3" /></el-form-item>
-          <el-form-item label="关键证据"><el-input v-model="editForm.evidenceSummary" :disabled="managed" type="textarea" :rows="3" /></el-form-item>
-          <el-form-item label="根因分析"><el-input v-model="editForm.rootCause" type="textarea" :rows="2" /></el-form-item>
-          <el-form-item label="修复建议"><el-input v-model="editForm.fixSuggestion" type="textarea" :rows="2" /></el-form-item>
-          <el-form-item label="仓库/分支">
-            <div style="display: flex; gap: 8px; width: 100%">
-              <el-input v-model="editForm.repoName" placeholder="仓库名" />
-              <el-input v-model="editForm.branchName" placeholder="研发分支" />
-            </div>
-          </el-form-item>
-          <el-form-item label="SHA / MR">
-            <div style="display: flex; gap: 8px; width: 100%">
-              <el-input v-model="editForm.commitSha" placeholder="40位 Commit SHA" />
-              <el-input v-model="editForm.mrUrl" placeholder="MR 链接" />
-            </div>
-          </el-form-item>
-        </el-form>
-        <div v-else class="text-blocks">
-          <div><span class="k">问题现象：</span><p class="pre">{{ ticket.problemSummary || '—' }}</p></div>
-          <div v-if="ticket.evidenceSummary"><span class="k">关键证据：</span><p class="pre mono">{{ ticket.evidenceSummary }}</p></div>
-          <div v-if="ticket.rootCause"><span class="k">根因分析：</span><p class="pre">{{ ticket.rootCause }}</p></div>
-          <div v-if="ticket.fixSuggestion"><span class="k">修复建议：</span><p class="pre">{{ ticket.fixSuggestion }}</p></div>
-        </div>
-      </section>
-
-      <!-- 四阶段详情（手工记录 + 自动回执） -->
-      <section class="card-section">
-        <h4>开发 · 测试 · 验收 · 上线明细</h4>
-        <div class="stage-grid">
-          <div class="stage-card">
-            <div class="stage-card-head">
-              <strong>① 开发</strong>
-              <el-tag size="small" effect="plain">{{ ticket.autoDevEnabled ? '已启用 AI 开发' : '手工模式' }}</el-tag>
-            </div>
-            <div class="kv">仓库 / 分支：{{ ticket.repoName || '—' }} / {{ ticket.branchName || '—' }}</div>
-            <div class="kv">Commit：{{ ticket.commitSha ? ticket.commitSha.slice(0, 12) : '—' }}
-              <a v-if="ticket.mrUrl" :href="ticket.mrUrl" target="_blank" class="ext-link">查看 MR</a>
-            </div>
-            <div class="kv">开发说明：{{ ticket.devSummary || '—' }}</div>
-            <div class="kv" v-if="ticket.devConversationId">
-              AI 开发状态：{{ ticket.devAiStatus || '已发起' }}
-              <el-button link type="primary" size="small" @click="openConversation(ticket.devAgentId, ticket.devConversationId)">查看开发对话</el-button>
-            </div>
-            <el-button
-              v-if="canOperate && ['PENDING_DEV','DEVELOPING'].includes(ticket.status)"
-              size="small"
-              plain
-              :loading="aiTriggering"
-              style="margin-top: 6px"
-              @click="triggerAi('DEV', 'AI 协助开发')"
-            >
-              {{ ticket.devConversationId ? '继续让数字员工开发' : '启动 AI 协助开发' }}
-            </el-button>
-          </div>
-
-          <div class="stage-card">
-            <div class="stage-card-head">
-              <strong>② 测试</strong>
-              <el-tag size="small" effect="plain">{{ (ticket.autoTestReviewEnabled || ticket.autoZentaoEnabled || ticket.autoJenkinsEnabled) ? '含自动联动' : '手工模式' }}</el-tag>
-            </div>
-            <div class="kv">环境 / 负责人：{{ ticket.testEnvCode || '—' }} / {{ ticket.testOwner || '—' }}</div>
-            <div class="kv" v-if="ticket.aiReviewStatus">AI 提测审核：{{ ticket.aiReviewStatus }}（{{ ticket.aiReviewSummary || '' }}）</div>
-            <div class="kv" v-if="ticket.zentaoTestTaskNo">
-              禅道测试单：<a v-if="ticket.zentaoTestTaskUrl" :href="ticket.zentaoTestTaskUrl" target="_blank" class="ext-link">{{ ticket.zentaoTestTaskNo }}</a><span v-else>{{ ticket.zentaoTestTaskNo }}</span>
-            </div>
-            <div class="kv" v-if="ticket.jenkinsJobName">
-              Jenkins：{{ ticket.jenkinsJobName }}（{{ ticket.jenkinsBuildStatus || '—' }}）
-              <a v-if="ticket.jenkinsBuildUrl" :href="ticket.jenkinsBuildUrl" target="_blank" class="ext-link">查看队列</a>
-            </div>
-            <div class="kv">测试结论：{{ ticket.testResult || '—' }} · {{ ticket.testSummary || '—' }}</div>
-          </div>
-
-          <div class="stage-card">
-            <div class="stage-card-head">
-              <strong>③ 验收</strong>
-              <el-tag size="small" effect="plain">{{ ticket.autoAcceptanceEnabled ? '已启用 AI 核查' : '手工模式' }}</el-tag>
-            </div>
-            <div class="kv">负责人 / 结论：{{ ticket.acceptanceOwner || '—' }} / {{ ticket.acceptanceResult || '—' }}</div>
-            <div class="kv">验收说明：{{ ticket.acceptanceSummary || '—' }}</div>
-            <div class="kv" v-if="ticket.acceptanceConversationId">
-              <el-button link type="primary" size="small" @click="openConversation(ticket.acceptanceAgentId, ticket.acceptanceConversationId)">查看 AI 验收核查对话</el-button>
-            </div>
-            <el-button
-              v-if="canOperate && ticket.status === 'PENDING_ACCEPTANCE'"
-              size="small"
-              plain
-              :loading="aiTriggering"
-              style="margin-top: 6px"
-              @click="triggerAi('ACCEPTANCE', 'AI 验收核查')"
-            >
-              启动 AI 验收核查
-            </el-button>
-          </div>
-
-          <div class="stage-card">
-            <div class="stage-card-head">
-              <strong>④ 上线</strong>
-              <el-tag size="small" effect="plain">{{ ticket.autoReleaseCheckEnabled ? '已启用 AI 复查' : '手工模式' }}</el-tag>
-            </div>
-            <div class="kv">负责人 / 版本：{{ ticket.releaseOwner || '—' }} / {{ ticket.releaseVersion || '—' }}</div>
-            <div class="kv">上线时间：{{ localTime(ticket.releasedAt) }}</div>
-            <div class="kv">上线说明：{{ ticket.releaseSummary || '—' }}</div>
-            <div class="kv" v-if="ticket.releaseCheckConversationId">
-              <el-button link type="primary" size="small" @click="openConversation(ticket.releaseCheckAgentId, ticket.releaseCheckConversationId)">查看上线后 AI 复查对话</el-button>
-            </div>
-            <el-button
-              v-if="canOperate && ticket.status === 'RELEASED'"
-              size="small"
-              plain
-              :loading="aiTriggering"
-              style="margin-top: 6px"
-              @click="triggerAi('POST_RELEASE_CHECK', '上线后 AI 生产复查')"
-            >
-              发起上线后 AI 复查
-            </el-button>
-          </div>
-        </div>
-      </section>
-
-      <!-- 流转时间线 -->
-      <section class="card-section">
-        <h4>流转记录（{{ ticket.logs.length }}）</h4>
-        <el-timeline v-if="ticket.logs.length">
-          <el-timeline-item v-for="log in ticket.logs" :key="log.id" :timestamp="localTime(log.createdAt)" placement="top">
-            <div class="log-line">
-              <strong>{{ TICKET_LOG_LABELS[log.actionType] || log.actionType }}</strong>
-              <span class="muted">· {{ log.operatorUserName }}</span>
-              <span v-if="log.fromStatus || log.toStatus" class="muted">（{{ log.fromStatus || '无' }} → {{ log.toStatus || '无' }}）</span>
-            </div>
-            <div v-if="log.note" class="log-note">{{ log.note }}</div>
-          </el-timeline-item>
-        </el-timeline>
-        <el-empty v-else description="暂无流转记录" :image-size="48" />
-      </section>
+          </section>
+        </el-tab-pane>
+        <el-tab-pane label="流转记录">
+          <!-- 流转时间线 -->
+          <section class="card-section">
+            <h4>流转记录（{{ ticket.logs.length }}）</h4>
+            <el-timeline v-if="ticket.logs.length">
+              <el-timeline-item v-for="log in ticket.logs" :key="log.id" :timestamp="localTime(log.createdAt)" placement="top">
+                <div class="log-line">
+                  <strong>{{ TICKET_LOG_LABELS[log.actionType] || log.actionType }}</strong>
+                  <span class="muted">· {{ log.operatorUserName }}</span>
+                  <span v-if="log.fromStatus || log.toStatus" class="muted">（{{ log.fromStatus || '无' }} → {{ log.toStatus || '无' }}）</span>
+                </div>
+                <div v-if="log.note" class="log-note">{{ log.note }}</div>
+              </el-timeline-item>
+            </el-timeline>
+            <el-empty v-else description="暂无流转记录" :image-size="48" />
+          </section>
+        </el-tab-pane>
+      </el-tabs>
     </div>
   </el-drawer>
 </template>
@@ -690,7 +719,7 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
 .drawer-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ticket-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; color: #0f766e; }
 .title-text { font-weight: 600; color: #0f172a; }
-.drawer-body { display: grid; gap: 14px; }
+.drawer-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .action-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; background: #f8fafc; border-radius: 8px; }
 .action-group { display: flex; gap: 6px; flex-wrap: wrap; }
 .action-group .el-button + .el-button { margin-left: 0; }
@@ -705,7 +734,13 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
 .suspect { color: #b45309; }
 .owner-edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
 .k { color: #64748b; font-weight: 500; }
-.text-blocks { display: grid; gap: 10px; font-size: 13px; }
+.analysis-row { display: grid; grid-template-columns: 76px minmax(0, 1fr); padding: 10px 0; gap: 8px; line-height: 1.65; font-size: 14px; overflow-wrap: anywhere; }
+.analysis-row + .analysis-row { border-top: 1px solid var(--el-border-color-lighter); }
+.analysis-row strong { color: var(--el-text-color-secondary); font-size: 13px; }
+.analysis-body { white-space: pre-wrap; }
+.analysis-row summary { cursor: pointer; }
+.analysis-row summary span { color: var(--el-color-primary); }
+.ticket-tabs .card-section + .card-section { margin-top: 12px; }
 .pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; color: #1e293b; background: #f8fafc; padding: 8px 10px; border-radius: 6px; line-height: 1.55; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .stage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

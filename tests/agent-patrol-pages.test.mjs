@@ -105,12 +105,42 @@ test('信号事件：xxl-job 任务失败的副行只留系统名，详情里 lo
   assert.match(panel, /'任务' : 'logger'" :span="2"><span class="mono">\{\{ detail\.incident\.loggerName \|\| '—' \}\}/, '任务一项显示后端给的 job#ID 与中文名，不截掉编号')
 })
 
-test('信号事件默认查未停止，列表只显示业务线并移除原因筛选', () => {
+test('信号事件支持状态多选，列表省略环境和复现次数', () => {
   const panel = read('../src/views/ops/patrol/SignalIncidentPanel.vue')
-  assert.match(panel, /const incidentQuery = ref\(\{[^}]*status: 'ACTIVE'/)
+  assert.match(panel, /statuses: defaultIncidentStatuses\(\)/)
+  assert.match(panel, /v-model="incidentQuery.statuses"[^>]*multiple/)
+  assert.ok(panel.includes("status: incidentQuery.value.statuses.join(',') || undefined"))
+  assert.match(panel, /detail\.incident\.recurrenceCount/)
   assert.doesNotMatch(panel, /incidentQuery(?:\.value)?\.reason/)
   const start = panel.indexOf('v-loading="incidentLoading"')
   const table = panel.slice(start, panel.indexOf('</el-table>', start))
   assert.match(table, /label="业务线"/)
-  assert.doesNotMatch(table, /row\.environmentCode/)
+  const columns = table.split('<el-table-column ')
+  const column = label => columns.find(item => item.startsWith(`label="${label}"`))
+  assert.match(column('处置'), /dispositionLabel\(row.disposition\)[\s\S]*handlingStatus/)
+  assert.doesNotMatch(column('处置'), /relatedTicketId/)
+  assert.match(column('派发'), /incidentReasonLabel[\s\S]*dispatchCount/)
+  assert.doesNotMatch(column('派发'), /verificationResult/)
+  assert.match(column('核实 / 工单'), /verificationResult[\s\S]*canViewTickets && row.relatedTicketId/)
+  assert.doesNotMatch(table, /row\.(environmentCode|recurrenceCount)/)
+})
+
+test('工单中心默认本人未关闭，分析置顶，详情分五个标签', () => {
+  const list = read('../src/views/intake/IterationTicketListView.vue')
+  assert.match(list, /openOnly: true, includeReleased: true, .*developer: auth.userName/)
+  assert.doesNotMatch(list, /v-model="filter\.(environmentCode|sourceType|overdue)"/)
+  const source = list.split('label="来源"')[1].split('</el-table-column>')[0]
+  assert.match(source, /ticketSourceText/)
+  assert.doesNotMatch(source, /environmentCode/)
+  const detail = read('../src/views/intake/IterationTicketDetailDrawer.vue')
+  assert.ok(detail.indexOf('<h4>问题与分析') < detail.indexOf('<el-tabs'))
+  assert.deepEqual([...detail.matchAll(/<el-tab-pane label="([^"]+)"/g)].map(m => m[1]),
+    ['时限与升级', '复查', '巡检与负责人', '开发测试验收上线明细', '流转记录'])
+})
+
+test('活跃趋势按需加载，派发等待不挤占状态列', () => {
+  const panel = read('../src/views/ops/patrol/SignalIncidentPanel.vue')
+  assert.match(panel, /<SignalActivityTrend .*:id="detail.incident.id"/)
+  assert.doesNotMatch(panel, /硬信号直通|等重派/)
+  assert.doesNotMatch(panel.split('label="状态"')[1].split('</el-table-column>')[0], /waitingText/)
 })

@@ -40,8 +40,7 @@ import {
 } from './iterationTicket'
 
 /**
- * 需求管理 · 工单中心（REQ-2c66af44）：
- * 统一承接数字员工巡检报告自动建单、会话中按需建单与页面手工建单的迭代工单，管理开发、测试、验收、上线全流程（每环节默认手工，按需开启自动）。
+ * 运维 · 工单中心（REQ-2c66af44）：
  * 列表默认分页查询，支持按状态、业务线、系统（联动业务线「涉及系统」清单）、级别、来源、开发人员（含「未指派」）与关键词筛选。
  */
 const route = useRoute()
@@ -61,7 +60,7 @@ const pageSize = ref(20)
 const sourceLabels: Record<string, string> = TICKET_SOURCE_LABELS
 
 function defaultFilters() {
-  return { ...readDrillFilters({}), status: '', systemName: '', developer: '', keyword: '' }
+  return { ...readDrillFilters({}), openOnly: true, includeReleased: true, status: '', systemName: '', developer: auth.userName, keyword: '' }
 }
 
 const filter = ref(defaultFilters())
@@ -222,6 +221,8 @@ function changeScope() {
   if (!statusInScope(filter.value.status, filter.value)) filter.value.status = ''
   page.value = 1
   const query = replaceDrillQuery(route.query, filter.value)
+  query.developer = filter.value.developer || ''
+  if (!filter.value.openOnly) query.openOnly = 'false'
   // 地址改变后由 watch 统一加载，避免一次修改触发两次请求。
   if (router.resolve({ query }).fullPath === route.fullPath) void loadList()
   else void router.replace({ query })
@@ -233,6 +234,9 @@ function resetFilters() {
   // 重置同时去掉地址栏 ticketId：筛选条件用默认值重写，watch 统一加载。
   const query = { ...replaceDrillQuery(route.query, filter.value) }
   delete query.ticketId
+  delete query.developer
+  delete query.openOnly
+  delete query.includeReleased
   if (router.resolve({ query }).fullPath === route.fullPath) void loadList()
   else void router.replace({ query })
 }
@@ -317,7 +321,14 @@ function openSourceConversation(ticket: IterationTicket) {
 
 /** 同一工单页通过浏览器前进、后退或新的巡检卡片进入时，以地址栏为准。 */
 function applyDrillFilters() {
-  const next = readDrillFilters(route.query)
+  const scope = readDrillFilters(route.query)
+  const explicit = routeTicketId.value || route.query.openOnly != null || Object.values(scope).some(Boolean)
+  const next = {
+    ...scope,
+    openOnly: explicit ? scope.openOnly : true,
+    includeReleased: explicit ? scope.includeReleased : true,
+    developer: typeof route.query.developer === 'string' ? route.query.developer : explicit ? '' : auth.userName,
+  }
   const current = filter.value
   const keys = Object.keys(next) as (keyof typeof next)[]
   if (keys.some(key => next[key] !== current[key])) {
@@ -358,7 +369,6 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
     <div class="page-header">
       <div>
         <h2>工单中心</h2>
-        <p class="subtitle">承接数字员工巡检报告自动建单、会话中按需创建与手工新建的工单，管理开发、测试、验收、上线全流程（默认手工，各环节可独立开启自动）。</p>
       </div>
       <div class="header-actions">
         <el-button @click="loadList">刷新</el-button>
@@ -381,13 +391,10 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
       </button>
     </div>
 
-    <!-- 筛选栏：业务线 → 环境 → 系统（随业务线联动）→ 级别 → 来源 → 开发人员 → 关键词 -->
+    <!-- 筛选栏：业务线 → 系统（随业务线联动）→ 级别 → 开发人员 → 关键词 -->
     <div class="filter-bar">
       <el-select v-model="filter.businessLineCode" clearable filterable placeholder="业务线" style="width: 150px" @change="onFilterBusinessLineChange">
         <el-option v-for="bl in options.businessLines" :key="bl.code" :value="bl.code" :label="businessLineLabel(bl.code, bl.name)" />
-      </el-select>
-      <el-select v-model="filter.environmentCode" clearable filterable placeholder="环境" style="width: 115px" @change="changeScope">
-        <el-option v-for="env in environmentChoices" :key="env" :value="env" :label="env" />
       </el-select>
       <el-select
         v-model="filter.systemName"
@@ -409,10 +416,6 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
       <el-select v-model="filter.handlingStatus" clearable placeholder="处置状态" style="width: 145px" @change="changeScope">
         <el-option v-for="(label, key) in STATUSES" :key="key" :label="label" :value="key" />
       </el-select>
-      <el-checkbox v-model="filter.overdue" @change="changeScope">处置曾超时</el-checkbox>
-      <el-select v-model="filter.sourceType" clearable placeholder="来源" style="width: 130px" @change="changeScope">
-        <el-option value="AGENT_PATROL" :label="sourceLabels.AGENT_PATROL" /><el-option value="AGENT_CHAT" label="数字员工会话" /><el-option value="MANUAL" label="手工新建" />
-      </el-select>
       <el-select
         v-model="filter.developer"
         clearable
@@ -420,7 +423,7 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
         placeholder="开发人员"
         style="width: 200px"
         no-data-text="暂无可选账号"
-        @change="() => { page = 1; loadList() }"
+        @change="changeScope"
       >
         <el-option v-for="dev in developerFilterChoices" :key="dev.value" :value="dev.value" :label="dev.label" />
       </el-select>
@@ -438,7 +441,7 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
       <el-button @click="resetFilters">重置</el-button>
     </div>
 
-    <div v-if="filter.openOnly || routeTicketId" class="drill-tags" aria-label="巡检筛选">
+    <div v-if="routeTicketId || filter.environmentCode || filter.sourceType || filter.overdue || filter.asOf" class="drill-tags" aria-label="巡检筛选">
       <span>当前范围</span>
       <el-tag v-if="routeTicketId" closable @close="clearTicketFilter">工单 #{{ routeTicketId }}</el-tag>
       <el-tag v-if="filter.businessLineCode" closable @close="removeScope('businessLineCode')">{{ filter.businessLineCode }}</el-tag>
@@ -448,7 +451,7 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
       <el-tag v-if="filter.handlingStatus" closable @close="removeScope('handlingStatus')">{{ STATUSES[filter.handlingStatus] }}</el-tag>
       <el-tag v-if="filter.overdue" closable @close="filter.overdue = false; changeScope()">处置曾超时</el-tag>
       <el-tag v-if="filter.severity" closable @close="removeScope('severity')">{{ filter.severity }}</el-tag>
-      <el-tag closable @close="filter.openOnly = false; changeScope()">未关闭（{{ filter.includeReleased ? '含已上线' : '不含已上线' }}）</el-tag>
+      <el-tag v-if="filter.openOnly" closable @close="filter.openOnly = false; changeScope()">未关闭（{{ filter.includeReleased ? '含已上线' : '不含已上线' }}）</el-tag>
     </div>
 
     <!-- 工单列表 -->
@@ -463,24 +466,20 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
           <el-tag :type="severityTagType(row.severity)" size="small">{{ row.severity }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="工单标题 / 来源" min-width="260">
+      <el-table-column label="工单标题" min-width="240">
         <template #default="{ row }">
           <div class="row-title">{{ row.title }}</div>
           <div class="row-meta">
-            <span>{{ businessLineLabel(row.businessLineCode, row.businessLineName) }}<template v-if="row.systemName"> / {{ row.systemName }}</template> / {{ row.environmentCode }}</span>
-            <span v-if="row.sourceType === 'AGENT_CHAT' || row.sourceType === 'AGENT_PATROL'">
-              · {{ ticketSourceText(row) }}
-              <el-button
-                v-if="row.sourceConversationId"
-                link
-                type="primary"
-                size="small"
-                @click.stop="openSourceConversation(row)"
-              >查看对话</el-button>
-            </span>
-            <span v-else>· 手工新建</span>
+            <span>{{ businessLineLabel(row.businessLineCode, row.businessLineName) }}<template v-if="row.systemName"> / {{ row.systemName }}</template></span>
             <span v-if="occurrenceText(row)" class="occurrence">{{ occurrenceText(row) }}</span>
           </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="来源" min-width="148">
+        <template #default="{ row }">
+          <div>{{ ticketSourceText(row) }}</div>
+          <el-button v-if="row.sourceConversationId && row.sourceAgentId" link type="primary" size="small"
+            @click.stop="openSourceConversation(row)">查看对话</el-button>
         </template>
       </el-table-column>
       <el-table-column label="当前阶段" width="108">
@@ -488,15 +487,15 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
           <el-tag :type="statusTagType(row.status)" size="small" effect="plain">{{ row.statusLabel }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="负责人（研/测/验/线）" width="210">
+      <el-table-column label="负责人" width="246">
         <template #default="{ row }">
           <div class="owners-cell">
-            <span :class="{ suspect: !row.devOwner && row.introducer }">研: {{ developerOwnerText(row) }}</span>
-            <span>测: {{ row.testOwner || '—' }}</span>
+            <span :class="{ suspect: !row.devOwner && row.introducer }">研发 · {{ developerOwnerText(row) }}</span>
+            <span>测试 · {{ row.testOwner || '—' }}</span>
           </div>
           <div class="owners-cell muted">
-            <span>验: {{ row.acceptanceOwner || '—' }}</span>
-            <span>线: {{ row.releaseOwner || '—' }}</span>
+            <span>验收 · {{ row.acceptanceOwner || '—' }}</span>
+            <span>上线 · {{ row.releaseOwner || '—' }}</span>
           </div>
         </template>
       </el-table-column>

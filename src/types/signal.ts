@@ -8,7 +8,7 @@ import type { AgentScope } from './agent'
 /** 日志类（错误日志）或状态类（监测状态翻转）。 */
 export type SignalType = 'LOG' | 'STATE'
 
-export type SignalIncidentStatus = 'ACTIVE' | 'STOPPED' | 'DISMISSED'
+export type SignalIncidentStatus = 'ACTIVE' | 'STOPPED'
 export type SignalIncidentPhase = SignalIncidentStatus | 'DISCOVERED' | 'RECURRENT' | 'SPIKE' | 'FALLING'
 
 /** 分流判定的原因：为什么派人或为什么不派。 */
@@ -56,6 +56,7 @@ export interface SignalIncident extends SignalRecordState {
   stoppedAt: string | null
   stoppedBy: string | null
   stopReason: string | null
+  disposition: string | null
   firstSeenAt: string
   lastSeenAt: string
   signalCount: number

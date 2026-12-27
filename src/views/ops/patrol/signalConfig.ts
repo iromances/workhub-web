@@ -29,14 +29,26 @@ export const INCIDENT_STATUSES: { code: SignalIncidentPhase; label: string; tone
   { code: 'ACTIVE', label: '活跃', tone: 'warning' },
   { code: 'SPIKE', label: '激增', tone: 'danger' },
   { code: 'FALLING', label: '回落', tone: 'primary' },
-  { code: 'STOPPED', label: '已停止', tone: 'info' },
-  { code: 'DISMISSED', label: '已标噪声', tone: 'success' },
+  { code: 'STOPPED', label: '已处理', tone: 'info' },
 ]
 
-export const INCIDENT_FILTERS = [
-  { code: 'ACTIVE', label: '未停止' },
-  ...INCIDENT_STATUSES.map(({ code, label }) => ({ code: code === 'ACTIVE' ? 'LIVE' : code, label })),
-]
+const DISPOSITIONS: Record<string, string> = {
+  NOISE: '已标噪声', MANUAL: '手动解决', TICKET: '工单解决',
+  AUTO: '自动恢复', VERIFIED: '核实通过', SILENCE: '静默结束',
+}
+
+export function dispositionLabel(value: string | null): string {
+  return value && DISPOSITIONS[value] || '未记录'
+}
+
+export const INCIDENT_FILTERS = INCIDENT_STATUSES.map(({ code, label }) => ({
+  code: code === 'ACTIVE' ? 'LIVE' : code,
+  label,
+}))
+
+export function defaultIncidentStatuses(): string[] {
+  return INCIDENT_FILTERS.filter(item => item.code !== 'STOPPED').map(item => item.code)
+}
 
 export function canResolveSignal(incident: Pick<SignalIncident, 'status' | 'sourceCode'>): boolean {
   return incident.status === 'ACTIVE' && (incident.sourceCode === 'ELK' || incident.sourceCode === 'ELK_SLOW_SQL')
@@ -233,8 +245,8 @@ export function waitingText(incident: SignalIncident, batch?: SignalBatch | null
   if (batch && (batch.status === 'QUEUED' || batch.status === 'RUNNING')) {
     return batch.status === 'RUNNING' ? '巡检员工核实中' : '排队等巡检员工'
   }
-  if (incident.pendingDispatch && incident.nextDispatchAt) return `等重派，${formatUtc(incident.nextDispatchAt)} 后`
-  if (incident.pendingDispatch) return '攒批中'
+  if (incident.pendingDispatch && incident.nextDispatchAt) return `${formatUtc(incident.nextDispatchAt)} 后可再次安排核实`
+  if (incident.pendingDispatch) return '等待安排核实'
   return ''
 }
 
