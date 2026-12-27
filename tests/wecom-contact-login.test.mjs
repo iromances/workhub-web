@@ -8,7 +8,7 @@ import {
   safeRedirect,
   takeRememberedRedirect,
 } from '../src/views/auth/wecomLogin.ts'
-import { candidateText, syncActionLabel, syncPreviewTruncated, syncSummary, wecomActiveLabel } from '../src/views/system/userManagement.ts'
+import { candidateText, enrichLinkedUsers, needsWecomProfile, syncActionLabel, syncPreviewTruncated, syncSummary, wecomActiveLabel } from '../src/views/system/userManagement.ts'
 
 function fakeStorage() {
   const values = new Map()
@@ -58,10 +58,28 @@ test('企微在职状态与同步动作的展示文案', () => {
   assert.equal(wecomActiveLabel('ACTIVE'), '在职')
   assert.equal(wecomActiveLabel('LEFT'), '已离开')
   assert.equal(wecomActiveLabel('NONE'), '-')
+  assert.equal(wecomActiveLabel('NONE', 'user-a'), '已关联')
   assert.equal(wecomActiveLabel(undefined), '-')
   assert.equal(syncActionLabel('CREATE'), '自动建号')
   assert.equal(syncActionLabel('WOULD_DISABLE'), '触发保护线，未停用')
   assert.equal(syncActionLabel('SOMETHING_NEW'), 'SOMETHING_NEW', '服务端新增的动作原样展示')
+})
+
+test('只补当前页已绑定且没有镜像的启用账号，既有资料、账号名和离职状态不被覆盖', () => {
+  const current = { id: 1, status: 'ACTIVE', displayName: '本地姓名', wecomUserid: 'a', wecomActive: 'NONE' }
+  const others = [
+    { ...current, id: 2, wecomUserid: 'b', wecomActive: 'LEFT' },
+    { ...current, id: 3, wecomUserid: 'c', wecomActive: 'ACTIVE', position: '镜像职位' },
+    { ...current, id: 4, wecomUserid: 'd', status: 'DISABLED' },
+    { ...current, id: 5, wecomUserid: undefined },
+  ]
+  assert.deepEqual([current, ...others].filter(needsWecomProfile), [current])
+  const profiles = ['a', 'b', 'c', 'd'].map((userid) =>
+    ({ userid, name: '企微姓名', position: '研发', departmentNames: ['开发组', '产品组'] }))
+  const result = enrichLinkedUsers([current, ...others], profiles)
+  assert.deepEqual(result[0], { ...current, position: '研发', departmentNames: ['开发组', '产品组'], wecomActive: 'ACTIVE' })
+  assert.deepEqual(result.slice(1), others)
+  assert.equal(enrichLinkedUsers([current], [profiles[1]])[0], current, '没有返回的账号不能标为离职')
 })
 
 test('同步摘要区分预览和完成，警示由页面单独展示', () => {

@@ -367,6 +367,7 @@ async function copyTextToClipboard(text: string) {
 
 watch(activeMenu, rememberActiveMenu, { immediate: true })
 onMounted(() => {
+  if (authStore.mustChangePassword) openPasswordDialog()
   void loadNotifications()
   const mcp = authStore.mcp
   if (!mcp.canViewResources && !mcp.context && !mcp.failed) void mcp.refresh()
@@ -609,7 +610,7 @@ onMounted(() => {
     <el-dialog
       v-model="passwordDialogVisible"
       class="ui-shell-dialog"
-      title="修改密码"
+      :title="authStore.mustChangePassword ? '请修改初始密码' : '修改密码'"
       width="420px"
     >
       <el-form ref="passwordFormRef" label-position="top">

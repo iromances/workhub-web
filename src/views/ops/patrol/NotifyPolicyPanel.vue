@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 通报策略（REQ-8537152e）：按业务线（或全部业务线）、环境（或全部环境）、级别配置通报渠道、响应与解决时限、静默期。
- * v1.4 起是「Agent团队」下的独立菜单（AgentNotifyPolicyView）；读接口另接受菜单的权限码，增改删仍用系统预警的权限码。
+ * 「运维」下的独立菜单（AgentNotifyPolicyView）；读接口另接受菜单的权限码，增改删仍用系统预警的权限码。
  * 静默期去重、时限判定与升级都在后端：同一级别下，具体业务线、具体环境的策略优先，没有的退到全部业务线的。
  */
 import { computed, onMounted, ref } from 'vue'

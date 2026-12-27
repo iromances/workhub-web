@@ -2,7 +2,7 @@
 /**
  * 巡检中心（REQ-8537152e）：四个级别的当前问题数、超时提示与历史趋势。
  * 统计口径是迭代工单，聚合在后端实时完成；页面只做筛选、展示与下钻。
- * 「Agent团队」下的独立菜单（/agents/patrol-center，agent:patrol-center:view），点级别卡片下钻到工单中心。项目没有图表库，趋势用页面内 SVG 画。
+ * 「运维」下的独立菜单（/agents/patrol-center，agent:patrol-center:view），点级别卡片下钻到工单中心。项目没有图表库，趋势用页面内 SVG 画。
  * 原「待处理」视图已移除（2026-12-25）：信号类问题在「信号事件」页按事件核实与处置，不再在这里另立一份待办。
  */
 import { computed, onMounted, ref, watch } from 'vue'

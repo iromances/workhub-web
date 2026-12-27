@@ -15,7 +15,7 @@ export interface SysUser {
   roleCodes: string[]
   createdAt?: string
   updatedAt?: string
-  /** 来自企微通讯录镜像；没有关联或还没同步到时为空 */
+  /** 优先使用企微通讯录镜像，已关联但暂无镜像时可由只读查询补充 */
   position?: string | null
   departmentNames?: string[]
   /** ACTIVE 在职，LEFT 最近一轮同步没有返回，NONE 还没同步到 */
@@ -79,7 +79,7 @@ export interface WecomLinkResult {
   message?: string | null
 }
 
-/** 可以关联到某个账号的企微成员候选 */
+/** 企微在职成员的展示资料，供账号关联和已绑定账号的只读查询使用 */
 export interface WecomCandidate {
   userid: string
   name: string

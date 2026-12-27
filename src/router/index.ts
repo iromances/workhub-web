@@ -1,5 +1,6 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, RouterView } from 'vue-router'
 
+import { directoryLandingPath } from '@/layouts/menuTree'
 import { useAuthStore } from '@/stores/auth'
 
 const router = createRouter({
@@ -63,8 +64,8 @@ const router = createRouter({
           component: () => import('@/views/agent/AgentOrganizationView.vue'),
           meta: { title: '组织关系', activeMenu: '/agents/organization', permission: 'agent:org:view' },
         },
-        // REQ-8537152e v1.4：数字员工巡检团队的四项配置从「系统预警」的页签移到「Agent团队」下的独立菜单。
-        // 四条都写在 agents/:agentId 之前，否则会被它当成员工 ID。
+        // 运维下五个巡检页面保留 /agents/ 地址，兼容历史通知和收藏。
+        // 写在 agents/:agentId 之前，否则会被它当成员工 ID。
         {
           path: 'agents/oncall',
           name: 'agent-oncall',
@@ -89,7 +90,7 @@ const router = createRouter({
           component: () => import('@/views/agent/AgentSignalConfigView.vue'),
           meta: { title: '信号配置', activeMenu: '/agents/signal-config', permission: 'agent:signal-config:view' },
         },
-        // REQ-8537152e v1.16：巡检中心是「Agent团队」下的独立菜单，三个级别的当前问题数与历史趋势，点卡片下钻到工单中心。
+        // REQ-8537152e v1.16：巡检中心是「运维」下的独立菜单，三个级别的当前问题数与历史趋势，点卡片下钻到工单中心。
         {
           path: 'agents/patrol-center',
           name: 'agent-patrol-center',
@@ -250,7 +251,8 @@ const router = createRouter({
         },
         {
           path: 'ops',
-          redirect: '/ops/monitors',
+          component: RouterView,
+          meta: { directory: 'ops:view' },
         },
         {
           path: 'ops/monitors',
@@ -288,7 +290,8 @@ const router = createRouter({
         },
         {
           path: 'demands',
-          redirect: '/demands/list',
+          component: RouterView,
+          meta: { directory: 'intake:view' },
         },
         {
           path: 'demands/list',
@@ -372,6 +375,14 @@ router.beforeEach(async (to) => {
   }
   if (!authStore.profileLoaded) {
     await authStore.loadProfile()
+  }
+  if (typeof to.meta.directory === 'string') {
+    const routes = router.getRoutes()
+    const path = directoryLandingPath(authStore.menus, to.meta.directory, (candidate) =>
+      routes.some((route) => route.path === candidate && !route.meta.directory && !route.redirect
+        && authStore.hasPermission(route.meta.permission as string | undefined)),
+    )
+    return path === '/403' ? path : { path, query: to.query, hash: to.hash, replace: true }
   }
   if (to.name === 'system-mcp-resources') {
     const mcp = authStore.mcp

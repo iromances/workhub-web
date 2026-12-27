@@ -1,4 +1,4 @@
-import type { WecomCandidate, WecomLinkResult, WecomSyncResult } from '../../types/system'
+import type { SysUser, WecomCandidate, WecomLinkResult, WecomSyncResult } from '../../types/system'
 
 /** 后端 LocalDateTime 序列化成带 T 的 ISO 串，页面按 yyyy-MM-dd HH:mm:ss 展示；空值显示 -。 */
 export function formatDateTime(value?: string | null): string {
@@ -89,11 +89,30 @@ export function wecomLinkFailure(reason: string): LinkNotice {
   return { type: 'warning', text: `企业微信自动关联未完成：${reason}` }
 }
 
+/** 保留镜像已有的资料和离职状态。异步结果只补到仍然绑定同一企微 ID 的账号。 */
+export function needsWecomProfile(user: SysUser): boolean {
+  return user.status === 'ACTIVE' && !!user.wecomUserid && (!user.wecomActive || user.wecomActive === 'NONE')
+}
+
+export function enrichLinkedUsers(users: SysUser[], profiles: WecomCandidate[]): SysUser[] {
+  const byUserid = new Map(profiles.map((profile) => [profile.userid, profile]))
+  return users.map((user) => {
+    const profile = needsWecomProfile(user) && user.wecomUserid && byUserid.get(user.wecomUserid)
+    if (!profile) return user
+    return {
+      ...user,
+      departmentNames: profile.departmentNames ?? [],
+      position: profile.position,
+      wecomActive: 'ACTIVE' as const,
+    }
+  })
+}
+
 /** 账号关联的企微成员在职状态文案。 */
-export function wecomActiveLabel(active?: string | null): string {
+export function wecomActiveLabel(active?: string | null, userid?: string): string {
   if (active === 'ACTIVE') return '在职'
   if (active === 'LEFT') return '已离开'
-  return '-'
+  return userid ? '已关联' : '-'
 }
 
 const SYNC_ACTION_LABELS: Record<string, string> = {

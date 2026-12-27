@@ -21,6 +21,12 @@ export function flattenMenuLeaves(items: MenuItem[]): MenuLeaf[] {
   return leaves
 }
 
+/** 目录地址按当前账号实际可见的子菜单落地，不能假设账号有监测或需求清单权限。 */
+export function directoryLandingPath(menus: unknown, directory: string, canOpen: (path: string) => boolean): string {
+  const root = buildSidebarMenus(menus, canOpen).find((menu) => menu.key === directory)
+  return flattenMenuLeaves(root?.children ?? [])[0]?.path ?? '/403'
+}
+
 function pruneMenus(value: unknown, hasRoute: (path: string) => boolean): MenuItem[] {
   if (!Array.isArray(value)) {
     return []

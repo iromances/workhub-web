@@ -4,6 +4,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 
 import {
   createSystemUser,
+  fetchLinkedWecomProfiles,
   fetchSystemRoles,
   fetchSystemUserHistory,
   fetchSystemUserRoleIds,
@@ -28,6 +29,8 @@ import type {
 } from '@/types/system'
 import {
   candidateText,
+  enrichLinkedUsers,
+  needsWecomProfile,
   copyTextToClipboard,
   formatDateTime,
   passwordChangeError,
@@ -120,6 +123,18 @@ const canResetPassword = computed(() => authStore.hasAnyPermission(['system:user
 const canAssignRole = computed(() => authStore.hasAnyPermission(['system:user:assign-role', 'system:user:manage']))
 const canManage = computed(() => authStore.hasPermission('system:user:manage'))
 
+/** 慢请求不阻塞账号列表。切页或刷新后不再把上一次请求的资料写到当前页。 */
+async function loadLinkedProfiles(current: SysUser[]) {
+  const ids = current.filter(needsWecomProfile).map((user) => user.id)
+  if (!ids.length) return
+  try {
+    const profiles = await fetchLinkedWecomProfiles(ids)
+    if (users.value === current && profiles.length) users.value = enrichLinkedUsers(current, profiles)
+  } catch {
+    // 企微暂不可用或后端尚未升级时保留已关联标识，在职与否保持未知。
+  }
+}
+
 async function loadUsers() {
   loading.value = true
   try {
@@ -132,6 +147,7 @@ async function loadUsers() {
     })
     users.value = page.items
     total.value = page.total
+    void loadLinkedProfiles(users.value)
   } catch (error) {
     ElMessage.error('加载账号失败')
     console.error(error)
@@ -514,7 +530,7 @@ onMounted(async () => {
         <template #default="{ row }">
           <el-tag v-if="row.wecomActive === 'ACTIVE'" size="small" type="success">{{ wecomActiveLabel(row.wecomActive) }}</el-tag>
           <el-tag v-else-if="row.wecomActive === 'LEFT'" size="small" type="danger">{{ wecomActiveLabel(row.wecomActive) }}</el-tag>
-          <span v-else>-</span>
+          <span v-else>{{ wecomActiveLabel(row.wecomActive, row.wecomUserid) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="最后登录" width="160">
