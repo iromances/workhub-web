@@ -219,7 +219,7 @@ async function loadBastions() {
       enabledOnly: bastionFilters.enabledOnly,
     })
   } catch (error) {
-    ElMessage.error('加载堡垒机失败')
+    ElMessage.error('加载 SSH 隧道失败')
     console.error(error)
   } finally {
     loading.value = false
@@ -230,7 +230,7 @@ async function loadBastionOptions() {
   try {
     bastionOptions.value = await fetchMcpBastions({ enabledOnly: true })
   } catch (error) {
-    ElMessage.error('加载可选堡垒机失败')
+    ElMessage.error('加载可选 SSH 隧道失败')
     console.error(error)
   }
 }
@@ -468,20 +468,20 @@ function validateForm() {
     }
   }
   if (form.resourceType === 'DATABASE' && form.sshBastionEnabled && !form.bastionId) {
-    ElMessage.warning('选择走堡垒机时需选择已配置的堡垒机')
+    ElMessage.warning('选择走 SSH 隧道时需选择已配置的 SSH 隧道')
     return false
   }
   if (form.resourceType === 'SERVER' && form.sshBastionEnabled) {
     if (!form.sshBastionUser?.trim()) {
-      ElMessage.warning('选择走堡垒机时需填写堡垒机用户')
+      ElMessage.warning('选择走 SSH 隧道时需填写 SSH 隧道用户')
       return false
     }
     if (!form.sshBastionHost?.trim()) {
-      ElMessage.warning('选择走堡垒机时需填写堡垒机主机')
+      ElMessage.warning('选择走 SSH 隧道时需填写 SSH 隧道主机')
       return false
     }
     if (!form.sshBastionPassword?.trim() && !editingSshBastionPasswordConfigured.value && !form.sshIdentityFile?.trim()) {
-      ElMessage.warning('选择走堡垒机时需填写堡垒机密码或私钥文件')
+      ElMessage.warning('选择走 SSH 隧道时需填写 SSH 隧道密码或私钥文件')
       return false
     }
   }
@@ -539,7 +539,7 @@ function validateDatabaseConnectionForm() {
     return false
   }
   if (form.sshBastionEnabled && !form.bastionId) {
-    databaseTestResult.value = { status: 'error', message: '请选择已配置的堡垒机' }
+    databaseTestResult.value = { status: 'error', message: '请选择已配置的 SSH 隧道' }
     return false
   }
   return true
@@ -553,7 +553,7 @@ async function testDatabaseConnection() {
   databaseTesting.value = true
   databaseTestResult.value = {
     status: 'testing',
-    message: form.sshBastionEnabled ? '正在通过堡垒机测试数据库连接…' : '正在测试数据库直连…',
+    message: form.sshBastionEnabled ? '正在通过 SSH 隧道测试数据库连接…' : '正在测试数据库直连…',
   }
   try {
     const result: McpDatabaseConnectionTestResult = await testMcpDatabaseConnection({
@@ -601,17 +601,17 @@ function validateServerConnectionForm() {
   }
   if (form.sshBastionEnabled) {
     if (!form.sshBastionHost?.trim() || !form.sshBastionUser?.trim()) {
-      serverTestResult.value = { status: 'error', message: '请填写堡垒机主机和用户' }
+      serverTestResult.value = { status: 'error', message: '请填写 SSH 隧道主机和用户' }
       return false
     }
     if (!form.sshBastionPort || form.sshBastionPort <= 0 || form.sshBastionPort > 65535) {
-      serverTestResult.value = { status: 'error', message: '堡垒机端口必须在 1-65535 之间' }
+      serverTestResult.value = { status: 'error', message: 'SSH 隧道端口必须在 1-65535 之间' }
       return false
     }
     if (!form.sshBastionPassword?.trim()
       && !editingSshBastionPasswordConfigured.value
       && !form.sshIdentityFile?.trim()) {
-      serverTestResult.value = { status: 'error', message: '请填写堡垒机密码或私钥文件' }
+      serverTestResult.value = { status: 'error', message: '请填写 SSH 隧道密码或私钥文件' }
       return false
     }
   }
@@ -626,7 +626,7 @@ async function testServerConnection() {
   serverTesting.value = true
   serverTestResult.value = {
     status: 'testing',
-    message: form.sshBastionEnabled ? '正在通过堡垒机测试服务器连接…' : '正在测试服务器 SSH 直连…',
+    message: form.sshBastionEnabled ? '正在通过 SSH 隧道测试服务器连接…' : '正在测试服务器 SSH 直连…',
   }
   try {
     const result: McpServerConnectionTestResult = await testMcpServerConnection({
@@ -664,18 +664,18 @@ async function testServerConnection() {
 
 function validateBastionForm() {
   if (!bastionForm.name.trim() || !bastionForm.host.trim() || !bastionForm.username.trim()) {
-    ElMessage.warning('请填写堡垒机名称、主机和用户')
+    ElMessage.warning('请填写 SSH 隧道名称、主机和用户')
     return false
   }
   if (!bastionForm.port || bastionForm.port <= 0 || bastionForm.port > 65535) {
-    ElMessage.warning('堡垒机端口必须在 1-65535 之间')
+    ElMessage.warning('SSH 隧道端口必须在 1-65535 之间')
     return false
   }
   const existing = editingBastionId.value
     ? bastions.value.find((item) => item.id === editingBastionId.value)
     : undefined
   if (!bastionForm.password?.trim() && !bastionForm.identityFile?.trim() && !existing?.passwordConfigured) {
-    ElMessage.warning('请填写堡垒机密码或私钥文件')
+    ElMessage.warning('请填写 SSH 隧道密码或私钥文件')
     return false
   }
   return true
@@ -683,7 +683,7 @@ function validateBastionForm() {
 
 function validateBastionConnectionForm() {
   if (!bastionForm.host.trim() || !bastionForm.username.trim()) {
-    bastionTestResult.value = { status: 'error', message: '请填写堡垒机主机和用户' }
+    bastionTestResult.value = { status: 'error', message: '请填写 SSH 隧道主机和用户' }
     return false
   }
   if (!bastionForm.port || bastionForm.port <= 0 || bastionForm.port > 65535) {
@@ -721,11 +721,11 @@ async function submitBastion() {
     } else {
       await createMcpBastion(request)
     }
-    ElMessage.success('堡垒机已保存')
+    ElMessage.success('SSH 隧道已保存')
     bastionDrawerVisible.value = false
     await Promise.all([loadBastions(), loadBastionOptions()])
   } catch (error) {
-    ElMessage.error('保存堡垒机失败')
+    ElMessage.error('保存 SSH 隧道失败')
     console.error(error)
   } finally {
     bastionSubmitting.value = false
@@ -1028,7 +1028,7 @@ watch(
           type="primary"
           @click="activeTab === 'BASTION' ? openBastionCreate() : openCreate(activeTab === 'SERVER' ? 'SERVER' : 'DATABASE')"
         >
-          {{ activeTab === 'BASTION' ? '新增堡垒机' : '新增目标' }}
+          {{ activeTab === 'BASTION' ? '新增 SSH 隧道' : '新增目标' }}
         </el-button>
       </div>
     </div>
@@ -1077,7 +1077,7 @@ watch(
           <el-table-column prop="databaseSchema" label="Schema" width="140" />
           <el-table-column label="连接方式" min-width="150" show-overflow-tooltip>
             <template #default="{ row }">
-              {{ row.sshBastionEnabled ? row.bastionName || '堡垒机未配置' : '直连目标' }}
+              {{ row.sshBastionEnabled ? row.bastionName || 'SSH 隧道未配置' : '直连目标' }}
             </template>
           </el-table-column>
           <el-table-column label="Profile" min-width="160">
@@ -1101,7 +1101,7 @@ watch(
         </el-table>
       </el-tab-pane>
 
-      <el-tab-pane label="堡垒机" name="BASTION">
+      <el-tab-pane label="SSH 隧道" name="BASTION">
         <el-table v-loading="loading" :data="bastions">
           <el-table-column prop="name" label="名称" min-width="180" show-overflow-tooltip />
           <el-table-column prop="host" label="主机" min-width="180" show-overflow-tooltip />
@@ -1437,14 +1437,14 @@ watch(
 
       <el-divider content-position="left">连接方式</el-divider>
       <el-form-item label="连接方式">
-        <el-switch v-model="form.sshBastionEnabled" active-text="走堡垒机" inactive-text="直连目标" />
+        <el-switch v-model="form.sshBastionEnabled" active-text="走 SSH 隧道" inactive-text="直连目标" />
       </el-form-item>
       <template v-if="form.resourceType === 'DATABASE'">
-        <el-form-item v-if="form.sshBastionEnabled" label="堡垒机" required>
+        <el-form-item v-if="form.sshBastionEnabled" label="SSH 隧道" required>
           <el-select
             v-model="form.bastionId"
             filterable
-            placeholder="请选择已启用的堡垒机"
+            placeholder="请选择已启用的 SSH 隧道"
             style="width: 100%"
           >
             <el-option
@@ -1459,29 +1459,29 @@ watch(
       <template v-else-if="form.sshBastionEnabled">
         <el-row :gutter="12">
           <el-col :span="16">
-            <el-form-item label="堡垒机主机" required>
-              <el-input v-model="form.sshBastionHost" placeholder="堡垒机地址" />
+            <el-form-item label="SSH 隧道主机" required>
+              <el-input v-model="form.sshBastionHost" placeholder="SSH 隧道地址" />
             </el-form-item>
           </el-col>
           <el-col :span="8">
-            <el-form-item label="堡垒机端口">
+            <el-form-item label="SSH 隧道端口">
               <el-input-number v-model="form.sshBastionPort" :min="1" :max="65535" style="width: 100%" />
             </el-form-item>
           </el-col>
         </el-row>
         <el-row :gutter="12">
           <el-col :span="12">
-            <el-form-item label="堡垒机用户" required>
+            <el-form-item label="SSH 隧道用户" required>
               <el-input v-model="form.sshBastionUser" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="堡垒机密码" required>
+            <el-form-item label="SSH 隧道密码" required>
               <el-input
                 v-model="form.sshBastionPassword"
                 type="password"
                 show-password
-                :placeholder="editingSshBastionPasswordConfigured ? '已配置，留空则不修改' : '需要堡垒机时填写'"
+                :placeholder="editingSshBastionPasswordConfigured ? '已配置，留空则不修改' : '需要 SSH 隧道时填写'"
               />
             </el-form-item>
           </el-col>
@@ -1556,14 +1556,14 @@ watch(
 
   <el-drawer
     v-model="bastionDrawerVisible"
-    :title="editingBastionId ? '编辑堡垒机' : '新增堡垒机'"
+    :title="editingBastionId ? '编辑 SSH 隧道' : '新增 SSH 隧道'"
     size="560px"
   >
     <el-form label-position="top" class="drawer-form" :hide-required-asterisk="false">
       <el-row :gutter="12">
         <el-col :span="16">
           <el-form-item label="名称" required>
-            <el-input v-model="bastionForm.name" placeholder="例如：生产堡垒机" />
+            <el-input v-model="bastionForm.name" placeholder="例如：生产 SSH 隧道" />
           </el-form-item>
         </el-col>
         <el-col :span="8">
@@ -1575,7 +1575,7 @@ watch(
       <el-row :gutter="12">
         <el-col :span="16">
           <el-form-item label="主机" required>
-            <el-input v-model="bastionForm.host" placeholder="堡垒机地址" />
+            <el-input v-model="bastionForm.host" placeholder="SSH 隧道地址" />
           </el-form-item>
         </el-col>
         <el-col :span="8">
