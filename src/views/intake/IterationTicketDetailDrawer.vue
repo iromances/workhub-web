@@ -329,7 +329,7 @@ async function triggerAi(stage: 'DEV' | 'ACCEPTANCE' | 'POST_RELEASE_CHECK', lab
   >
     <template #header>
       <div v-if="ticket" class="drawer-title">
-        <SeverityBadge :environment="ticket.environmentCode" :hint="workOrderHint(ticket, assessment)" />
+        <SeverityBadge :hint="workOrderHint(ticket, assessment)" />
         <span class="ticket-no">{{ ticket.ticketNo }}</span>
         <el-tag :type="statusTagType(ticket.status)" size="small" effect="plain">{{ ticket.statusLabel }}</el-tag>
         <span class="title-text">{{ ticket.title }}</span>

@@ -614,7 +614,7 @@ onMounted(async () => {
         </el-table-column>
         <el-table-column label="级别" width="90">
           <template #default="{ row }">
-            <SeverityBadge :environment="row.environmentCode" :hint="signalHint(row, assessmentByEvent[row.id], canViewTickets ? ticketsById.get(row.relatedTicketId) : undefined)" />
+            <SeverityBadge :hint="signalHint(row, assessmentByEvent[row.id], canViewTickets ? ticketsById.get(row.relatedTicketId) : undefined)" />
           </template>
         </el-table-column>
         <el-table-column label="状态" width="98">
@@ -993,7 +993,7 @@ onMounted(async () => {
           </div>
           <el-descriptions :column="2" border size="small">
             <el-descriptions-item v-if="detail.incident.status !== 'MERGED'" label="巡检处置" :span="2">
-              <SeverityBadge :environment="detail.incident.environmentCode" :hint="signalHint(detail.incident, detailAssessment, canViewTickets ? detailTicket : undefined)" />
+              <SeverityBadge :hint="signalHint(detail.incident, detailAssessment, canViewTickets ? detailTicket : undefined)" />
               <el-button v-if="detailAssessment" link type="primary" @click="selectedAssessment = detailAssessment.id">
                 {{ STATUSES[detailAssessment.handlingStatus] }} · 查看证据与处置
               </el-button>

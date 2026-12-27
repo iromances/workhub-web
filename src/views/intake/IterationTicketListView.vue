@@ -434,7 +434,7 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
       </el-table-column>
       <el-table-column label="级别" width="68">
         <template #default="{ row }">
-          <SeverityBadge :environment="row.environmentCode" :hint="workOrderHint(row, levels.get(row.id))" />
+          <SeverityBadge :hint="workOrderHint(row, levels.get(row.id))" />
         </template>
       </el-table-column>
       <el-table-column label="工单标题" min-width="240">

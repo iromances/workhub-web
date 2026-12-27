@@ -6,7 +6,7 @@ import { loadTsModule } from './load-ts-module.mjs'
 const rules = await loadTsModule(new URL('../src/views/ops/patrol/productionSeverity.ts', import.meta.url))
 const basis = await loadTsModule(new URL('../src/views/ops/patrol/severityBasis.ts', import.meta.url))
 const productionById = new Map(rules.productionRules.map(rule => [rule.id, rule]))
-const standard = new URL('../../workhub-server/docs/生产巡检分级判定规则.md', import.meta.url)
+const standard = new URL('../../workhub-server/docs/研发规范/生产巡检分级判定规则.md', import.meta.url)
 
 test('生产标准的编号唯一且连续，级别顺序和条数固定', () => {
   assert.equal(rules.productionRules.length, 39)
@@ -27,14 +27,27 @@ test('前后端同级检出时，页面逐条比对文档编号、名称和事�
   })
   assert.deepEqual(rules.productionRules, rows)
   for (const exclusion of Object.values(rules.productionExclusions)) assert.ok(markdown.includes(exclusion))
+  assert.ok(markdown.includes(rules.productionNotes['P0-04']))
+  assert.match(markdown, /专项监控作业自身失败.*P2-06/)
+  assert.doesNotMatch(markdown, /专项对账监控作业本身执行失败，按关键任务异常处理/)
 })
 
-test('关键 XXL-JOB 九类职责首次异常即 P0，普通作业和采集故障不混用', () => {
+test('关键 XXL-JOB 看实际职责、应执行义务和资金事实，首次确认即 P0', () => {
   const job = productionById.get('P0-04')
   for (const name of ['缴费单', '客户账单', '资方账单', '对账单', '交易', '代偿', '回购', '清分结算', '资金']) {
     assert.deepEqual(rules.findProductionRules('', 'xxljob ' + name), [job])
   }
-  assert.match(job.basis, /执行失败、调度失败、卡死、静默.*业务结果错误.*首次识别立即报 P0.*无需等待重试/)
+  assert.match(job.basis, /直接负责.*账单出账.*对账单出账或结算.*该执行未执行或执行异常.*已证实的资金异常.*首次确认即报 P0.*无需等待重试/)
+  assert.match(rules.productionNotes['P0-04'], /当批计划.*实际产出.*漏跑、调度失败、执行失败、卡死、静默.*关键结果缺失/)
+  for (const term of ['账单出账', '对账单出账', '出账 结算', '交易 执行异常', '漏跑', '资金异常']) {
+    assert.deepEqual(rules.findProductionRules('P0', term), [job])
+  }
+  assert.match(rules.productionExclusions['P0-04'], /对账比对.*专项监控.*文件下载解析.*统计.*通知.*不触发 P0-04/)
+  for (const term of ['专项对账监控', '对账文件下载', '余额统计', '采集账号']) {
+    assert.deepEqual(rules.findProductionRules('P0', term), [])
+    assert.ok(rules.findProductionRules('P2', term).length)
+  }
+  assert.match(rules.productionNotes['P0-04'], /应跑却触发失败，空批次也算异常。正常执行后确认无待办数据则不算/)
   assert.doesNotMatch(job.basis, /分钟|小时|连续|等待时间/)
   assert.match(productionById.get('P2-01').basis, /可安全补跑.*关键任务不走/)
   assert.match(productionById.get('P2-06').basis, /替代监测/)
@@ -60,9 +73,26 @@ test('单台非计划宕机至少 P1，资金错扣或确认外泄不设规模�
   assert.match(productionById.get('P1-03').basis, /正常处理中的异步状态不命中/)
 })
 
-test('按适用环境展示，支持编号和多词检索，清空后恢复全量', () => {
-  assert.ok(rules.includesProduction(' prod ') && rules.includesProduction(''))
-  assert.ok(!rules.includesProduction('DEV') && !rules.includesProduction('PREPROD'))
+test('级别悬浮不附通用策略，信号和工单仍可查看命中事实，完整标准由用户主动打开', () => {
+  const view = name => readFileSync(new URL('../src/views/ops/patrol/' + name + '.vue', import.meta.url), 'utf8')
+  const policy = view('NotifyPolicyPanel')
+  assert.doesNotMatch(policy, /PolicySeverityHint|severityDropdownOpen|grade-hint|grade-tag|grade-option|<el-tooltip/)
+  assert.match(policy, /<el-tag [^>]*>\{\{ row\.severity \}\}<\/el-tag>/)
+  assert.match(policy, /<el-select v-model="form.severity"[^>]*>\s*<el-option v-for="severity in POLICY_SEVERITIES"/)
+  const badge = view('SeverityBadge')
+  assert.doesNotMatch(badge, /productionSeverity|productionLevels|PRODUCTION_EDITION|生产复核参考|分级标准|environment/)
+  assert.match(badge, /explainHit\(hit.rule, hit.basis\)/)
+  assert.match(badge, /basis.ruleVersion/)
+  assert.match(policy, /<ProductionSeverityGuide/)
+  assert.match(view('ProductionSeverityGuide'), /@click="show">分级标准/)
+})
+
+test('支持编号和多词检索，清空后恢复全量', () => {
+  for (const rule of rules.productionRules) {
+    assert.deepEqual(rules.findProductionRules('', rule.id.toLowerCase()), [rule])
+  }
+  assert.deepEqual(rules.findProductionRules('P0', 'P0-04 结算'), [productionById.get('P0-04')])
+  assert.deepEqual(rules.findProductionRules('', 'P004'), [productionById.get('P0-04')])
   assert.equal(rules.findProductionRules('P1', 'p1-01')[0].id, 'P1-01')
   assert.equal(rules.findProductionRules('', '实例宕机')[0].id, 'P1-01')
   assert.equal(rules.findProductionRules('', '代扣')[0].id, 'P0-04')

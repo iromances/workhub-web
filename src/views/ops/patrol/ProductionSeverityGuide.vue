@@ -43,8 +43,8 @@ function show() {
             <div>
               <strong>{{ rule.title }}</strong>
               <p>{{ rule.basis }}</p>
-              <p v-if="productionExclusions[rule.id]" class="note">{{ productionExclusions[rule.id] }}</p>
               <p v-if="productionNotes[rule.id]" class="note">{{ productionNotes[rule.id] }}</p>
+              <p v-if="productionExclusions[rule.id]" class="note">{{ productionExclusions[rule.id] }}</p>
             </div>
           </div>
           <el-empty v-if="!rules.length" description="当前范围没有匹配规则" :image-size="58">

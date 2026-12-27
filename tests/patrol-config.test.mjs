@@ -5,17 +5,13 @@ import { loadTsModule } from './load-ts-module.mjs'
 
 const config = await loadTsModule(new URL('../src/views/ops/patrol/patrolConfig.ts', import.meta.url))
 
-test('非生产策略保留服务端试行版本的实际影响和特殊事实说明', () => {
+test('非任务风险仅使用时间和概率矩阵，不再附带试行策略的悬浮说明', () => {
   const rules = config.POLICY_GRADE_RULES
   assert.deepEqual(Object.keys(rules), config.POLICY_SEVERITIES)
-  assert.deepEqual(['P0', 'P1', 'P2', 'P3'].map(level => rules[level].actual),
-    ['已造成灾难性影响。', '已造成严重影响。', '已造成中等影响。', '已造成轻微影响。'])
-  assert.match(rules.P0.forced, /核心链路中断.*重复扣款.*不可逆.*泄露/)
-  assert.match(rules.P1.forced, /资金损失.*账务错误.*敏感数据泄露.*冗余失效.*恢复点目标/)
-  assert.match(rules.P3.improvement, /没有业务损失.*失效/)
+  for (const rule of Object.values(rules)) assert.deepEqual(Object.keys(rule).sort(), ['likelihood', 'time'])
 })
 
-test('级别提示区分最晚开始时间、24 小时边界和有迫近证据的极高概率', () => {
+test('非任务风险区分最晚开始时间、24 小时边界和有迫近证据的极高概率', () => {
   const { P0, P1, P2, P3 } = config.POLICY_GRADE_RULES
   assert.match(P0.time[0], /灾难性.*已到或超过/)
   assert.match(P1.time[0], /灾难性.*大于 0.*不超过 24 小时/)

@@ -1,7 +1,7 @@
 import type { PatrolLevel } from '@/types/patrol-assessment'
 
-// 与 workhub-server/docs/生产巡检分级判定规则.md 逐条校对。仅供查阅，不从工单正文推断命中。
-export const PRODUCTION_EDITION = 'R1.1'
+// 与 workhub-server/docs/研发规范/生产巡检分级判定规则.md 逐条校对。仅供查阅，不从工单正文推断命中。
+export const PRODUCTION_EDITION = 'R1.2'
 export const productionLevels: Record<PatrolLevel, { label: string; summary: string }> = {
   P0: { label: '紧急', summary: '已触发生产红线，立即通报并止损。关键 XXL-JOB 首次确认异常即报 P0，不等重试。' },
   P1: { label: '严重', summary: '必须立即干预。生产服务实例非计划宕机至少 P1，即使备用实例已接管流量。' },
@@ -19,7 +19,7 @@ export const productionRules: readonly ProductionRule[] = [
   { id: 'P0-01', title: '已造成其他灾难性影响', basis: '具体影响范围、重大损失或不可逆后果。只在更具体的条目无法覆盖时使用' },
   { id: 'P0-02', title: '核心业务链路中断且没有可用替代', basis: '端到端支付、还款、放款等关键操作无法完成，备用路径不可用' },
   { id: 'P0-03', title: '真实重复扣款、错误交易金额、重复支付', basis: '对照应付金额、业务单号、渠道成功流水及实际资金变动。确认一笔即可' },
-  { id: 'P0-04', title: '关键 XXL-JOB 任务异常', basis: '直接承担缴费单、客户账单、资方账单、对账单、交易、代偿、回购、清分结算、资金业务的关键作业，出现执行失败、调度失败、卡死、静默或已确认的业务结果错误，首次识别立即报 P0。无需等待重试或损失出现' },
+  { id: 'P0-04', title: '关键 XXL-JOB 任务异常', basis: '直接负责缴费单生成、客户账单或资方账单出账、对账单出账或结算、交易、代偿、回购、清分结算等关键业务的作业，该执行未执行或执行异常即命中。其他作业在处理资金时出现已证实的资金异常也适用。首次确认即报 P0，无需等待重试或损失出现' },
   { id: 'P0-05', title: '核心数据不可逆丢失', basis: '交易记录、合同或资产等关键数据被破坏，无法可靠恢复' },
   { id: 'P0-06', title: '已确认敏感数据泄露', basis: '未授权主体已获取客户身份、银行卡、合同或交易等敏感信息' },
   { id: 'P0-07', title: '资金去向错误', basis: '实际收款方、结算户或商户归属错误，确认一笔即可' },
@@ -59,16 +59,16 @@ export const productionRules: readonly ProductionRule[] = [
 
 // 排除项只用于解释边界，不用于检索正向命中，以免搜索 EAS 时把 P0 当成适用级别。
 export const productionExclusions: Partial<Record<ProductionRule['id'], string>> = {
-  'P0-04': 'EAS 仅为财务生成或推送凭证，相关作业不属于关键 XXL-JOB，不触发 P0-04。',
+  'P0-04': '仅对账比对、专项监控、文件下载解析、统计、通知等辅助步骤失败，不足以判定关键业务异常。EAS 仅为财务生成或推送凭证，相关作业不属于关键 XXL-JOB，不触发 P0-04。',
 }
 
 export const productionNotes: Partial<Record<ProductionRule['id'], string>> = {
   'P0-02': '例如支付仅剩的实例退出且备用路径不可用，所有支付均失败。',
-  'P0-04': '例如客户账单自动代扣、应收付对账单生成和专项对账监控。采集连接失败或正常作业查出差异需另行判定。',
+  'P0-04': '核对当批计划、调度记录和实际产出。客户账单自动代扣、应收付对账单生成等作业，漏跑、调度失败、执行失败、卡死、静默或关键结果缺失、错误均适用。应跑却触发失败，空批次也算异常。正常执行后确认无待办数据则不算。',
   'P1-01': '单实例宕机已触发明确规则。计划重启、心跳超时或采集连接失败不能单独证明宕机。',
   'P1-04': '对账任务正常完成并发现差异时，按实际账务影响判断。',
-  'P2-01': 'EAS（thctay-eas）读取业务数据用于制证。仅在重要流程已阻断且需立即介入时按 P1-05 处理。其他事故按实际证据另行判定。',
-  'P2-06': '例如采集账号失效，但仍有独立渠道核对任务结果。',
+  'P2-01': '例如对账文件下载解析、余额统计等辅助作业可安全补跑，或 EAS（thctay-eas）读取业务数据用于制证。仅在重要流程已阻断且需立即介入时按 P1-05 处理。其他事故按实际证据另行判定。',
+  'P2-06': '例如专项对账监控失败或采集账号失效，但仍有独立渠道核对任务结果。',
   'P3-01': '预期业务校验拒绝被反复记作 ERROR 时，仅记录日志改进事项。',
 }
 
@@ -82,11 +82,7 @@ export function findProductionRules(level: PatrolLevel | '', keyword = ''): Prod
   return productionRules.filter(rule => {
     if (level && !rule.id.startsWith(level + '-')) return false
     const text = normalizeSearch([rule.id, rule.title, rule.basis, productionNotes[rule.id]].join(' '))
-    return terms.every(term => text.includes(term))
+    // 完整编号仅定位该条款，避免将正文中的交叉引用当成规则命中。
+    return terms.every(term => /^p[0-3]\d{2}$/.test(term) ? normalizeSearch(rule.id) === term : text.includes(term))
   })
-}
-
-export function includesProduction(environment?: string | null): boolean {
-  const env = environment?.trim().toUpperCase()
-  return !env || env === 'PROD'
 }

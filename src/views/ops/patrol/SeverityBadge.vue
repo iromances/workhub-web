@@ -3,9 +3,8 @@ import { computed } from 'vue'
 import { localTime } from '@/views/agent/agentPresentation'
 import { severityTone } from '@/views/intake/patrolDashboard'
 import { explainHit, ruleNames, type LevelHint } from './severityBasis'
-import { productionLevels, PRODUCTION_EDITION } from './productionSeverity'
 
-const props = defineProps<{ hint: LevelHint; dark?: boolean; environment?: string }>()
+const props = defineProps<{ hint: LevelHint; dark?: boolean }>()
 const basis = computed(() => props.hint.basis?.severity === props.hint.severity ? props.hint.basis : undefined)
 const hits = computed(() => basis.value?.hits.filter(hit => hit.severity === props.hint.severity) ?? [])
 </script>
@@ -28,11 +27,6 @@ const hits = computed(() => basis.value?.hits.filter(hit => hit.severity === pro
           最近评估为 {{ basis.latestSeverity }}，当前仍保留 {{ hint.severity }}。
         </p>
         <footer v-if="basis?.assessedAt">评估于 {{ localTime(basis.assessedAt) }} · 规则 {{ basis.ruleVersion }}</footer>
-        <footer v-if="environment?.toUpperCase() === 'PROD' && hint.severity">
-          <b>生产复核参考 · {{ PRODUCTION_EDITION }} · {{ hint.severity }} {{ productionLevels[hint.severity].label }}</b>
-          <div>{{ productionLevels[hint.severity].summary }}</div>
-          <div>具体条款见「分级标准」。以上参考不代表本条实际命中。</div>
-        </footer>
       </section>
     </template>
     <span tabindex="0" class="level-label">
