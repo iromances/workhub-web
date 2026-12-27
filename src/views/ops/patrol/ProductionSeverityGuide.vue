@@ -1,34 +1,77 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
+import type { PatrolSeverityStandard, SeverityRule } from '@/types/patrol'
 import type { PatrolLevel } from '@/types/patrol-assessment'
+import { usePatrolStandardStore } from '@/stores/patrolStandard'
 import { severityTone } from '@/views/intake/patrolDashboard'
-import { POLICY_GRADE_RULES, POLICY_SEVERITIES } from './patrolConfig'
-import { findProductionRules, productionExclusions, productionLevels, productionNotes, PRODUCTION_EDITION } from './productionSeverity'
+import { findProductionRules, referenceText } from './productionSeverity'
+import ProductionSeverityEditor from './ProductionSeverityEditor.vue'
 
+const props = defineProps<{ editable?: boolean }>()
+const standards = usePatrolStandardStore()
 const open = ref(false)
 const section = ref<PatrolLevel | '' | 'risk'>('')
 const keyword = ref('')
-const rules = computed(() => section.value === 'risk' ? [] : findProductionRules(section.value, keyword.value))
+const editor = ref<InstanceType<typeof ProductionSeverityEditor>>()
+const editing = shallowRef<{ base: PatrolSeverityStandard; section: typeof section.value; ruleId?: string }>()
+const standard = computed(() => standards.current)
+const describe = computed(() => referenceText(standard.value))
+const level = computed(() => standard.value?.content.levels.find(item => item.code === section.value))
+const rules = computed(() => !standard.value || section.value === 'risk' ? [] : findProductionRules(standard.value, section.value, keyword.value))
+const title = computed(() => {
+  if (editing.value) return '编辑分级标准 · V' + editing.value.base.revision
+  return '生产巡检分级标准' + (standard.value ? ' · V' + standard.value.revision : '')
+})
 
 function show() {
   keyword.value = ''
   section.value = ''
   open.value = true
+  void standards.load(true)
+}
+
+function edit(rule?: SeverityRule) {
+  if (!props.editable || !standard.value || standards.loading) return
+  const target = rule ? rule.id.slice(0, 2) as PatrolLevel : section.value
+  editing.value = { base: standard.value, section: target, ruleId: rule?.id }
+}
+
+function leaveEditor(reload = false) {
+  editing.value = undefined
+  if (reload) void standards.load(true)
+}
+
+async function beforeClose(done: () => void) {
+  if (editor.value && !await editor.value.canLeave()) return
+  leaveEditor()
+  done()
 }
 </script>
 
 <template>
   <el-button @click="show">分级标准</el-button>
   <el-dialog
-    v-model="open" :title="'生产巡检分级标准 · ' + PRODUCTION_EDITION"
-    width="min(820px, 96vw)" top="5vh" align-center append-to-body destroy-on-close
+    v-model="open" :title="title" width="min(880px, 96vw)" align-center append-to-body
+    destroy-on-close :before-close="beforeClose"
   >
-    <div class="guide">
-      <p class="intro">多条命中取最高级，证据不足先核实。此标准供生产复核，试算和历史判级以服务端实际记录为准。</p>
+    <ProductionSeverityEditor
+      v-if="editing && editable" ref="editor" :standard="editing.base" :section="editing.section" :rule-id="editing.ruleId"
+      @cancel="leaveEditor()" @saved="leaveEditor()" @reload="leaveEditor(true)"
+    />
+    <div v-else-if="standards.loading" class="state" role="status">正在读取分级标准…</div>
+    <div v-else-if="!standard" class="state" role="alert">
+      暂时无法读取分级标准
+      <el-button @click="standards.load(true)">重试</el-button>
+    </div>
+    <div v-else class="guide">
+      <div class="intro">
+        <p>{{ describe(standard.content.guidance) }}</p>
+        <el-button v-if="editable" type="primary" @click="edit()">编辑标准</el-button>
+      </div>
       <el-radio-group v-model="section" class="tabs" aria-label="查看分级规则">
         <el-radio-button value="">全部</el-radio-button>
-        <el-radio-button v-for="level in POLICY_SEVERITIES" :key="level" :value="level">
-          {{ level }} {{ productionLevels[level].label }}
+        <el-radio-button v-for="item in standard.content.levels" :key="item.code" :value="item.code">
+          {{ item.code }} {{ item.label }}
         </el-radio-button>
         <el-radio-button value="risk">非任务风险</el-radio-button>
       </el-radio-group>
@@ -36,33 +79,35 @@ function show() {
         <el-input v-model="keyword" clearable aria-label="搜索分级规则" placeholder="搜规则编号或关键词，如 P0-04、代偿、宕机">
           <template #suffix><span aria-live="polite">{{ rules.length }} 条</span></template>
         </el-input>
-        <p v-if="section" class="summary">{{ productionLevels[section].summary }}</p>
+        <p v-if="level" class="summary">{{ describe(level.summary) }}</p>
         <div :key="section + keyword" class="scroll" role="region" aria-label="判定条件与证据" tabindex="0">
           <div v-for="rule in rules" :key="rule.id" class="item">
             <el-tag :type="severityTone(rule.id.slice(0, 2))" effect="plain">{{ rule.id }}</el-tag>
             <div>
-              <strong>{{ rule.title }}</strong>
-              <p>{{ rule.basis }}</p>
-              <p v-if="productionNotes[rule.id]" class="note">{{ productionNotes[rule.id] }}</p>
-              <p v-if="productionExclusions[rule.id]" class="note">{{ productionExclusions[rule.id] }}</p>
+              <div class="heading">
+                <strong>{{ describe(rule.title) }}</strong>
+                <el-button v-if="editable" type="primary" link :aria-label="'编辑 ' + rule.id" @click="edit(rule)">编辑</el-button>
+              </div>
+              <p>{{ describe(rule.basis) }}</p>
+              <p v-if="rule.note" class="note">{{ describe(rule.note) }}</p>
+              <p v-if="rule.exclusion" class="note">排除情形　{{ describe(rule.exclusion) }}</p>
             </div>
           </div>
           <el-empty v-if="!rules.length" description="当前范围没有匹配规则" :image-size="58">
-            <el-button @click="show">查看全部规则</el-button>
+            <el-button @click="keyword = ''; section = ''">查看全部规则</el-button>
           </el-empty>
         </div>
       </template>
       <template v-else>
-        <p class="summary">仅限尚未发生故障且没有命中明确条款的非任务风险。所有 XXL-JOB 均不增加时间门槛。</p>
+        <p class="summary">{{ describe(standard.content.riskGuidance) }}</p>
         <div class="scroll" role="region" aria-label="非任务风险规则" tabindex="0">
-          <p>可等待时间 = 距失效时间 − 处置、验证和安全缓冲耗时。无法预测失效时间时看未来 30 天的概率，低概率须有已验证的保护，缺少数据先核实。</p>
-          <div v-for="level in POLICY_SEVERITIES" :key="level" class="item">
-            <el-tag :type="severityTone(level)" effect="plain">{{ level }}</el-tag>
+          <div v-for="item in standard.content.levels" :key="item.code" class="item">
+            <el-tag :type="severityTone(item.code)" effect="plain">{{ item.code }}</el-tag>
             <div>
               <strong>能预测失效时间</strong>
-              <p v-for="line in POLICY_GRADE_RULES[level].time" :key="line">{{ line }}</p>
+              <p>{{ describe(item.time) }}</p>
               <strong>无法预测失效时间</strong>
-              <p v-for="line in POLICY_GRADE_RULES[level].likelihood" :key="line">{{ line }}</p>
+              <p>{{ describe(item.likelihood) }}</p>
             </div>
           </div>
         </div>
@@ -72,19 +117,23 @@ function show() {
 </template>
 
 <style scoped>
-.guide { display: flex; flex-direction: column; gap: 12px; max-height: 73vh; line-height: 1.6; color: var(--el-text-color-regular); }
-.guide p { margin: 0; }
-.intro { font-size: 13px; }
+.guide { display: flex; flex-direction: column; gap: 12px; max-height: 73vh; overflow-y: auto; line-height: 1.6; color: var(--el-text-color-regular); overflow-wrap: anywhere; }
+.guide p { margin: 0; white-space: pre-line; }
+.state { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 160px; }
+.intro, .heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.intro { font-size: 13px; max-height: 13vh; flex-shrink: 0; overflow-y: auto; }
 .tabs { row-gap: 6px; }
-.summary { background: var(--el-fill-color-light); color: var(--el-text-color-primary); padding: 8px 12px; border-radius: 6px; }
-.scroll { overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; }
-.item { display: grid; grid-template-columns: 66px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--el-border-color-lighter); }
-.item strong { color: var(--el-text-color-primary); }
+.tabs :deep(.el-radio-button__inner) { overflow-wrap: anywhere; white-space: normal; }
+.summary { background: var(--el-fill-color-light); color: var(--el-text-color-primary); padding: 8px 12px; border-radius: 6px; max-height: 16vh; flex-shrink: 0; overflow-y: auto; }
+.scroll { overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; min-height: 110px; }
+.item { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--el-border-color-lighter); }
+.item strong { color: var(--el-text-color-primary); white-space: pre-line; }
 .item p { margin-top: 3px; }
 .item .note { font-size: 13px; padding-left: 8px; border-left: 2px solid var(--el-border-color); }
 .item p + strong { display: block; margin-top: 8px; }
 @media (max-width: 600px) {
   .guide { max-height: 76vh; gap: 8px; }
+  .intro { max-height: 16vh; }
   .tabs :deep(.el-radio-button__inner) { padding: 8px; font-size: 12px; }
   .item { gap: 6px; }
 }

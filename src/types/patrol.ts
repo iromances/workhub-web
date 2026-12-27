@@ -1,4 +1,5 @@
 import type { IterationTicketOptions, IterationTicketSeverity } from './iteration-ticket'
+import type { PatrolLevel } from './patrol-assessment'
 
 /** 数字员工巡检团队问题发现与通报闭环（REQ-8537152e）阶段 1 的类型。 */
 
@@ -31,6 +32,34 @@ export interface OncallRosterPayload {
   userName: string
   enabled: boolean
   remark: string
+}
+
+export interface SeverityRule {
+  id: string
+  title: string
+  basis: string
+  note: string
+  exclusion: string
+  enabled: boolean
+}
+
+export interface SeverityLevel {
+  code: PatrolLevel
+  label: string
+  summary: string
+  time: string
+  likelihood: string
+  rules: SeverityRule[]
+}
+
+/** 生产复核标准按版本整体保存，独立于各业务线通报渠道与处置时限。 */
+export interface PatrolSeverityStandard {
+  revision: number
+  content: {
+    guidance: string
+    riskGuidance: string
+    levels: SeverityLevel[]
+  }
 }
 
 export type NotifyChannel = 'INBOX' | 'WECOM'

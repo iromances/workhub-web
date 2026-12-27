@@ -89,7 +89,7 @@ function ticket(ticketId: number) {
       <el-alert v-if="error" :title="error" type="warning" :closable="false" />
       <template v-if="detail && a">
         <div class="detail-line">
-          <SeverityBadge v-if="a.currentSeverity" dark :hint="{ severity: a.currentSeverity, basis: detail.severityBasis }" />
+          <SeverityBadge v-if="a.currentSeverity" dark :environment="a.environmentCode" :hint="{ severity: a.currentSeverity, basis: detail.severityBasis }" />
           <el-tag v-if="a.alertSeverity" type="warning">预警 {{ a.alertSeverity }}</el-tag>
           <span>{{ NATURES[a.nature || ''] || '性质待核实' }}</span>
           <span>{{ STATUSES[a.handlingStatus] || a.handlingStatus }}</span>

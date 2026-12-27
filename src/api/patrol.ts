@@ -8,6 +8,7 @@ import type {
   OncallRosterEntry,
   OncallRosterPayload,
   PatrolConfigOptions,
+  PatrolSeverityStandard,
   TicketDashboardOptions,
   TicketDashboardOverview,
   TicketDashboardQuery,
@@ -38,6 +39,14 @@ export const updateOncallRoster = (id: number, payload: OncallRosterPayload) =>
 
 export const deleteOncallRoster = (id: number) =>
   unwrap(http.delete<ApiResponse<void>>(`/ops/oncall-roster/${id}`))
+
+const standardPath = '/ops/notify-policy/severity-standard'
+
+export const fetchSeverityStandard = () =>
+  unwrap(http.get<ApiResponse<PatrolSeverityStandard>>(standardPath))
+
+export const updateSeverityStandard = (payload: PatrolSeverityStandard) =>
+  unwrap(http.put<ApiResponse<PatrolSeverityStandard>>(standardPath, payload))
 
 export const fetchNotifyPolicies = (businessLineCode?: string) =>
   unwrap(http.get<ApiResponse<NotifyPolicy[]>>('/ops/notify-policy', { params: { businessLineCode } }))

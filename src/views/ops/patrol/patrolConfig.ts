@@ -29,29 +29,6 @@ export const NOTIFY_CHANNELS: { code: NotifyChannel; label: string }[] = [
 
 export const POLICY_SEVERITIES = ['P0', 'P1', 'P2', 'P3'] as const
 
-/** 供「分级标准」展示尚未发生故障的非任务风险矩阵。 */
-export const POLICY_GRADE_RULES: Record<NotifyPolicy['severity'], {
-  time: string[]
-  likelihood: string[]
-}> = {
-  P0: {
-    time: ['灾难性影响，已到或超过最晚开始处置时间。'],
-    likelihood: ['灾难性影响，概率极高，且有证据表明失效迫近。'],
-  },
-  P1: {
-    time: ['灾难性影响，剩余大于 0 且不超过 24 小时。', '严重影响，剩余不超过 24 小时（含已到期）。'],
-    likelihood: ['灾难性影响，概率为中或以上（符合 P0 时优先判 P0）。', '严重影响，概率为高或极高。'],
-  },
-  P2: {
-    time: ['灾难性或严重影响，剩余超过 24 小时。', '中等影响，不限剩余时间。', '轻微影响，剩余不超过 24 小时（含已到期）。'],
-    likelihood: ['灾难性影响，概率低。', '严重影响，概率为中或低。', '中等影响，概率为中或以上。', '轻微影响，概率极高。'],
-  },
-  P3: {
-    time: ['轻微影响，剩余超过 24 小时。'],
-    likelihood: ['中等影响，概率低。', '轻微影响，概率为高、中或低。'],
-  },
-}
-
 /** 环境编码统一大写；空串表示「全部环境」，具体环境的配置优先于它。 */
 export function normalizeEnvironment(value: string | null | undefined): string {
   return (value || '').trim().toUpperCase()

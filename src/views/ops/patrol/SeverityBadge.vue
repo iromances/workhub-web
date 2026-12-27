@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { usePatrolStandardStore } from '@/stores/patrolStandard'
+import SeverityReference from './SeverityReference.vue'
 import { localTime } from '@/views/agent/agentPresentation'
 import { severityTone } from '@/views/intake/patrolDashboard'
 import { explainHit, ruleNames, type LevelHint } from './severityBasis'
 
-const props = defineProps<{ hint: LevelHint; dark?: boolean }>()
+const props = defineProps<{ hint: LevelHint; dark?: boolean; environment?: string }>()
+const standards = usePatrolStandardStore()
+const showReference = computed(() => props.environment?.trim().toUpperCase() === 'PROD' && props.hint.severity)
 const basis = computed(() => props.hint.basis?.severity === props.hint.severity ? props.hint.basis : undefined)
 const hits = computed(() => basis.value?.hits.filter(hit => hit.severity === props.hint.severity) ?? [])
 </script>
 
 <template>
-  <el-tooltip placement="right" effect="light" :trigger="['hover', 'focus']" :trigger-keys="[]" :show-after="180" :hide-after="80">
+  <el-tooltip placement="right" effect="light" :trigger="['hover', 'focus']" :trigger-keys="[]" :show-after="180" :hide-after="80"
+    @before-show="showReference && standards.load()">
     <template #content>
       <section class="basis">
         <strong>{{ hint.severity ? hint.severity + ' 判级依据' : '未定级' }}</strong>
@@ -27,6 +32,7 @@ const hits = computed(() => basis.value?.hits.filter(hit => hit.severity === pro
           最近评估为 {{ basis.latestSeverity }}，当前仍保留 {{ hint.severity }}。
         </p>
         <footer v-if="basis?.assessedAt">评估于 {{ localTime(basis.assessedAt) }} · 规则 {{ basis.ruleVersion }}</footer>
+        <SeverityReference v-if="showReference" :severity="showReference" compact />
       </section>
     </template>
     <span tabindex="0" class="level-label">
