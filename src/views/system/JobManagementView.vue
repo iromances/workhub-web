@@ -104,7 +104,7 @@
     </el-dialog>
 
     <el-drawer v-model="historyVisible" :title="`执行历史 - ${historyTarget?.jobName || ''}`" size="760px">
-      <el-form inline class="history-filter">
+      <el-form inline class="history-filter" @submit.prevent="loadHistory">
         <el-form-item label="状态">
           <el-select v-model="historyStatus" clearable placeholder="全部" style="width: 140px" @change="loadHistory">
             <el-option label="成功" value="SUCCESS" />
@@ -113,7 +113,7 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button @click="loadHistory">刷新</el-button>
+          <el-button type="primary" @click="loadHistory">查询</el-button>
         </el-form-item>
       </el-form>
       <el-table v-loading="historyLoading" :data="historyPage?.items || []">

@@ -297,8 +297,8 @@ const codeHint = computed(() => (form.value.skillCode && !SKILL_CODE_PATTERN.tes
     </el-tabs>
 
     <div class="toolbar">
-      <el-input v-model="keyword" size="small" clearable placeholder="搜名称、目录名或什么时候用" style="width: 280px" @keyup.enter="reload" @clear="reload" />
-      <el-button size="small" @click="reload">查询</el-button>
+      <el-input v-model="keyword" size="small" clearable placeholder="搜名称、目录名或什么时候用" style="width: 280px" @keyup.enter="load" @clear="load" />
+      <el-button size="small" @click="load">查询</el-button>
     </div>
 
     <el-table v-loading="loading" :data="rows" border>

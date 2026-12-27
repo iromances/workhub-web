@@ -621,7 +621,6 @@ function clearFilters() {
 }
 
 function handleSearch() {
-  pagination.page = 1
   loadIntakeRecords()
 }
 
@@ -3997,7 +3996,7 @@ onMounted(loadBaseData)
             placeholder="需求编号、提出人、研发负责人或需求名称"
             clearable
             style="width: 300px"
-            @keyup.enter="handleSearch"
+            @keydown.enter.prevent="handleSearch"
           />
         </el-form-item>
         <el-form-item label="上线日期">

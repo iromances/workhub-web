@@ -144,7 +144,7 @@ async function loadIncidents() {
   }
 }
 
-function searchIncidents() {
+function changeIncidentPageSize() {
   incidentQuery.value.page = 1
   void loadIncidents()
 }
@@ -513,10 +513,6 @@ async function handleSectionChange(name: string | number) {
   await loaders[target]()
 }
 
-function refresh() {
-  void loaders[section.value]()
-}
-
 onMounted(async () => {
   try {
     lineOptions.value = (await fetchSignalConfigOptions()).businessLines
@@ -540,7 +536,7 @@ onMounted(async () => {
 
     <!-- 事件 -->
     <template v-if="section === 'incidents'">
-      <el-form inline class="filter-form" @submit.prevent="searchIncidents">
+      <el-form inline class="filter-form" @submit.prevent="loadIncidents">
         <el-form-item label="业务线">
           <el-select v-model="incidentQuery.businessLineCode" placeholder="全部业务线" clearable filterable class="line-select">
             <el-option v-for="line in lineOptions" :key="line.code" :label="lineText(line.code)" :value="line.code" />
@@ -552,11 +548,10 @@ onMounted(async () => {
           </el-select>
         </el-form-item>
         <el-form-item label="关键字">
-          <el-input v-model="incidentQuery.keyword" placeholder="指纹前缀、异常类或代表性日志" clearable class="keyword-input" @keyup.enter="searchIncidents" />
+          <el-input v-model="incidentQuery.keyword" placeholder="指纹前缀、异常类或代表性日志" clearable class="keyword-input" @keydown.enter.prevent="loadIncidents" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="searchIncidents">查询</el-button>
-          <el-button @click="refresh">刷新</el-button>
+          <el-button type="primary" @click="loadIncidents">查询</el-button>
         </el-form-item>
       </el-form>
 
@@ -654,7 +649,7 @@ onMounted(async () => {
         layout="total, sizes, prev, pager, next"
         class="pager"
         @current-change="loadIncidents"
-        @size-change="searchIncidents"
+        @size-change="changeIncidentPageSize"
       />
     </template>
 
@@ -662,17 +657,17 @@ onMounted(async () => {
     <template v-else-if="section === 'batches'">
       <el-form inline class="filter-form" @submit.prevent="loadBatches">
         <el-form-item label="业务线">
-          <el-select v-model="batchQuery.businessLineCode" placeholder="全部业务线" clearable filterable class="line-select" @change="batchQuery.page = 1; loadBatches()">
+          <el-select v-model="batchQuery.businessLineCode" placeholder="全部业务线" clearable filterable class="line-select" @change="loadBatches">
             <el-option v-for="line in lineOptions" :key="line.code" :label="lineText(line.code)" :value="line.code" />
           </el-select>
         </el-form-item>
         <el-form-item label="状态">
-          <el-select v-model="batchQuery.status" placeholder="全部" clearable class="small-select" @change="batchQuery.page = 1; loadBatches()">
+          <el-select v-model="batchQuery.status" placeholder="全部" clearable class="small-select" @change="loadBatches">
             <el-option v-for="item in BATCH_STATUSES" :key="item.code" :label="item.label" :value="item.code" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button @click="refresh">刷新</el-button>
+          <el-button type="primary" @click="loadBatches">查询</el-button>
         </el-form-item>
       </el-form>
 
@@ -734,17 +729,17 @@ onMounted(async () => {
     <template v-else-if="section === 'tasks'">
       <el-form inline class="filter-form" @submit.prevent="loadTasks">
         <el-form-item label="触发方式">
-          <el-select v-model="taskQuery.triggerType" placeholder="全部" clearable class="reason-select" @change="taskQuery.page = 1; loadTasks()">
+          <el-select v-model="taskQuery.triggerType" placeholder="全部" clearable class="reason-select" @change="loadTasks">
             <el-option v-for="code in ['SIGNAL', 'SCHEDULE', 'MANUAL']" :key="code" :label="triggerTypeLabel(code)" :value="code" />
           </el-select>
         </el-form-item>
         <el-form-item label="状态">
-          <el-select v-model="taskQuery.status" placeholder="全部" clearable class="reason-select" @change="taskQuery.page = 1; loadTasks()">
+          <el-select v-model="taskQuery.status" placeholder="全部" clearable class="reason-select" @change="loadTasks">
             <el-option v-for="item in TASK_STATUSES" :key="item.code" :label="item.label" :value="item.code" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button @click="refresh">刷新</el-button>
+          <el-button type="primary" @click="loadTasks">查询</el-button>
         </el-form-item>
       </el-form>
 
@@ -826,23 +821,22 @@ onMounted(async () => {
 
     <!-- 指纹字典 -->
     <template v-else-if="section === 'fingerprints'">
-      <el-form inline class="filter-form" @submit.prevent="fingerprintQuery.page = 1; loadFingerprints()">
+      <el-form inline class="filter-form" @submit.prevent="loadFingerprints">
         <el-form-item label="业务线">
-          <el-select v-model="fingerprintQuery.businessLineCode" placeholder="全部业务线" clearable filterable class="line-select" @change="fingerprintQuery.page = 1; loadFingerprints()">
+          <el-select v-model="fingerprintQuery.businessLineCode" placeholder="全部业务线" clearable filterable class="line-select" @change="loadFingerprints">
             <el-option v-for="line in lineOptions" :key="line.code" :label="lineText(line.code)" :value="line.code" />
           </el-select>
         </el-form-item>
         <el-form-item label="归类">
-          <el-select v-model="fingerprintQuery.category" placeholder="全部" clearable class="reason-select" @change="fingerprintQuery.page = 1; loadFingerprints()">
+          <el-select v-model="fingerprintQuery.category" placeholder="全部" clearable class="reason-select" @change="loadFingerprints">
             <el-option v-for="item in CATEGORIES" :key="item.code" :label="item.label" :value="item.code" />
           </el-select>
         </el-form-item>
         <el-form-item label="关键字">
-          <el-input v-model="fingerprintQuery.keyword" placeholder="服务名、异常类或消息模板" clearable class="keyword-input" @keyup.enter="fingerprintQuery.page = 1; loadFingerprints()" />
+          <el-input v-model="fingerprintQuery.keyword" placeholder="服务名、异常类或消息模板" clearable class="keyword-input" @keydown.enter.prevent="loadFingerprints" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="fingerprintQuery.page = 1; loadFingerprints()">查询</el-button>
-          <el-button @click="refresh">刷新</el-button>
+          <el-button type="primary" @click="loadFingerprints">查询</el-button>
         </el-form-item>
       </el-form>
 

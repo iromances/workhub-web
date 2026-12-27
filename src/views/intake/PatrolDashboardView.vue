@@ -182,10 +182,7 @@ watch(() => route.name === 'agent-patrol-center' ? [query.value, days.value] : n
         <h2>巡检中心</h2>
         <p class="subtitle">{{ '按工单统计未关闭、超时和历史变化' + (overview ? ' · ' + asOfText : '') }}</p>
       </div>
-      <div class="header-actions">
-        <el-button v-if="canQueue" @click="trial = true">分级试算</el-button>
-        <el-button @click="load()">刷新</el-button>
-      </div>
+      <el-button v-if="canQueue" @click="trial = true">分级试算</el-button>
     </div>
 
     <PatrolPreviewDialog v-if="canQueue" v-model="trial" :lines="options.businessLines" :line="filters.businessLineCode" :env="filters.environmentCode" />
@@ -378,7 +375,6 @@ watch(() => route.name === 'agent-patrol-center' ? [query.value, days.value] : n
 .page-header { margin-bottom: 0; flex-wrap: wrap; gap: 12px; }
 .page-header h2 { margin: 0; line-height: 1.4; font-size: 20px; }
 .subtitle { margin: 4px 0 0; font-size: 13px; color: var(--el-text-color-secondary); line-height: 1.6; }
-.header-actions { display: flex; gap: 8px; }
 .filter-form { margin-bottom: 0; }
 .filter-select { width: 240px; }
 .filter-select-narrow { width: 140px; }

@@ -144,10 +144,6 @@ function reload() {
   void loadCases()
 }
 
-function search() {
-  reload()
-}
-
 /** 改了用例或模块后，树上的数字要跟着变。 */
 async function refreshAll() {
   await loadTree()
@@ -425,18 +421,18 @@ async function importModules() {
       <div class="list-panel">
         <div class="list-toolbar">
           <span class="node-label">{{ nodeLabel }}</span>
-          <el-switch v-model="includeChildren" active-text="含下级" @change="reload" />
-          <el-input v-model="filters.keyword" size="small" clearable placeholder="搜标题" style="width: 180px" @keyup.enter="search" @clear="search" />
-          <el-select v-model="filters.status" size="small" clearable placeholder="状态" style="width: 110px" @change="search">
+          <el-switch v-model="includeChildren" active-text="含下级" @change="loadCases" />
+          <el-input v-model="filters.keyword" size="small" clearable placeholder="搜标题" style="width: 180px" @keyup.enter="loadCases" @clear="loadCases" />
+          <el-select v-model="filters.status" size="small" clearable placeholder="状态" style="width: 110px" @change="loadCases">
             <el-option v-for="(label, value) in CASE_STATUS_LABELS" :key="value" :label="label" :value="value" />
           </el-select>
-          <el-select v-model="filters.priority" size="small" clearable placeholder="优先级" style="width: 120px" @change="search">
+          <el-select v-model="filters.priority" size="small" clearable placeholder="优先级" style="width: 120px" @change="loadCases">
             <el-option v-for="item in PRIORITY_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
-          <el-select v-model="filters.caseType" size="small" clearable placeholder="类型" style="width: 100px" @change="search">
+          <el-select v-model="filters.caseType" size="small" clearable placeholder="类型" style="width: 100px" @change="loadCases">
             <el-option v-for="item in CASE_TYPE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
-          <el-button size="small" @click="search">查询</el-button>
+          <el-button size="small" @click="loadCases">查询</el-button>
         </div>
 
         <el-table v-loading="loading" :data="rows" border>

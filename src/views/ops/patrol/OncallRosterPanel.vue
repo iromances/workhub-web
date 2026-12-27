@@ -191,7 +191,7 @@ onMounted(async () => {
         </el-select>
       </el-form-item>
       <el-form-item>
-        <el-button @click="load">刷新</el-button>
+        <el-button type="primary" @click="load">查询</el-button>
         <el-button v-if="canCreate" type="primary" @click="openCreate">新增值班人</el-button>
       </el-form-item>
     </el-form>

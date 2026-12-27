@@ -64,7 +64,7 @@ function reload() {
 }
 
 onMounted(loadReviews)
-watch(status, reload)
+watch(status, loadReviews)
 
 function openCreate() {
   createForm.value = { title: '', caseIds: [], reviewers: [] }
@@ -190,11 +190,11 @@ defineExpose({ reload: loadReviews })
 <template>
   <div class="review-panel">
     <div class="toolbar">
-      <el-input v-model="keyword" size="small" clearable placeholder="搜评审标题" style="width: 200px" @keyup.enter="reload" @clear="reload" />
+      <el-input v-model="keyword" size="small" clearable placeholder="搜评审标题" style="width: 200px" @keyup.enter="loadReviews" @clear="loadReviews" />
       <el-select v-model="status" size="small" clearable placeholder="状态" style="width: 110px">
         <el-option v-for="(label, value) in REVIEW_STATUS_LABELS" :key="value" :label="label" :value="value" />
       </el-select>
-      <el-button size="small" @click="reload">查询</el-button>
+      <el-button size="small" @click="loadReviews">查询</el-button>
       <span class="spacer" />
       <el-button type="primary" size="small" :disabled="!canReview" @click="openCreate">发起评审</el-button>
     </div>

@@ -97,7 +97,7 @@ onMounted(loadList)
         <el-radio-button label="REJECTED">已拒绝</el-radio-button>
         <el-radio-button label="EXPIRED">已过期</el-radio-button>
       </el-radio-group>
-      <el-button @click="loadList">刷新</el-button>
+      <el-button type="primary" @click="loadList">查询</el-button>
     </div>
 
     <el-table v-loading="loading" :data="items">

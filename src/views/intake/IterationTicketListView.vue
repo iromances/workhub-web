@@ -130,7 +130,7 @@ function systemChoiceLabel(system: IterationTicketOptions['systems'][number]) {
   return system.systemScope === 'MIDDLE_PLATFORM' ? `${system.systemName}（中台）` : system.systemName
 }
 
-/** 筛选栏切换业务线：已选系统不在新业务线可选范围内时清空，再回到第 1 页查询。 */
+/** 切换业务线时清空不再可选的系统，并按当前页查询。 */
 function onFilterBusinessLineChange() {
   filter.value.systemName = reconcileSystemName(options.value.systems, filter.value.businessLineCode, filter.value.systemName)
   if (!environmentChoices.value.includes(filter.value.environmentCode)) filter.value.environmentCode = ''
@@ -198,7 +198,6 @@ function removeScope(key: 'businessLineCode' | 'environmentCode' | 'sourceType' 
 function changeScope() {
   filter.value.asOf = ''
   if (!filter.value.openOnly) filter.value.includeReleased = false
-  page.value = 1
   const query = replaceDrillQuery(route.query, filter.value)
   query.developer = filter.value.developer || ''
   if (!filter.value.openOnly) query.openOnly = 'false'
@@ -359,7 +358,7 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
         placeholder="系统"
         style="width: 210px"
         :no-data-text="filter.businessLineCode ? '当前业务线暂无可选系统' : '暂无可选系统'"
-        @change="() => { page = 1; loadList() }"
+        @change="loadList"
       >
         <el-option v-for="sys in systemFilterChoices" :key="sys.value" :value="sys.value" :label="sys.label" />
       </el-select>
@@ -388,13 +387,13 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
         clearable
         placeholder="搜索工单号 / 标题 / 系统 / 分支"
         style="width: 240px"
-        @keyup.enter="() => { page = 1; loadList() }"
-        @clear="() => { page = 1; loadList() }"
+        @keyup.enter="loadList"
+        @clear="loadList"
       />
       <el-checkbox v-model="filter.openOnly" @change="changeScope">仅未关闭</el-checkbox>
       <el-checkbox v-if="filter.openOnly" v-model="filter.includeReleased" @change="changeScope">包含已上线</el-checkbox>
       <div class="filter-actions">
-        <el-button type="primary" plain @click="() => { page = 1; loadList() }">查询</el-button>
+        <el-button type="primary" plain @click="loadList">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
         <el-button v-if="canCreate" type="primary" @click="openCreateDialog">新建工单</el-button>
       </div>
