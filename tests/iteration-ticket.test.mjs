@@ -57,6 +57,18 @@ test('预测和已确认影响混排时保留事实和未知项，不把金额�
   }
 })
 
+test('旧报告按序号或项目符号列出预测时，只保留已发生的影响和明确的待核实项', () => {
+  const impact = impactSummary => ticketMod.ticketAnalysisItems({ sourceType: 'AGENT_PATROL', title: '调度异常', impactSummary })[1].body
+  for (const text of ['1. 可能延误结算。', '（1）预计延迟 5 笔。', '一、实际影响：可能延误对账。', '- 尚未核实。', '• 潜在风险：批次积压。']) {
+    assert.equal(impact(text), '待核实', text)
+  }
+  assert.equal(impact('1. 预计延误 5 笔。\n2. 实际影响：未找到 12 月 20 日的对账单。\n3. 是否影响结算仍待核实。'),
+    '未找到 12 月 20 日的对账单。\n是否影响结算仍待核实。')
+  assert.equal(impact('1.5 小时内未生成对账单。'), '1.5 小时内未生成对账单。')
+  assert.equal(impact('-5.20 元为已核实差额。'), '-5.20 元为已核实差额。')
+  assert.equal(impact('1. 未生成对账单。\n2. 预计会影响结算。'), '未生成对账单。')
+})
+
 test('工单分析直接显示长文和多行正文，略过空字段和重复项', () => {
   const sentence = '应用等待上游响应超时，导致本次任务失败。'
   const cause = sentence + '需要进一步验证调用链。'.repeat(28)

@@ -295,13 +295,16 @@ export const TICKET_SOURCE_LABELS: Record<IterationTicket['sourceType'], string>
 
 type TicketAnalysis = Pick<IterationTicket, 'sourceType' | 'title' | 'problemSummary' | 'impactSummary' | 'rootCause' | 'fixSuggestion' | 'evidenceSummary'>
 
+// 旧影响说明有时带编号。过滤预测后不保留断号，保留金额、小数和负号。
+const impactBullet = /^[ \t]*(?:[（(]\d+[）)]|(?:\d+|[一二三四五六七八九十]+)[.．、)）](?!\d)|[-*•](?!\d))[ \t]*/u
+
 function patrolImpactText(value: TicketAnalysis['impactSummary']) {
   // 旧报告有时混写预测和事实。按句去掉明确的预测，保留否定和「仍待核实」等限定。
   const text = ticketAnalysisText(value).split(/(?<=[。！？；\n])/u)
-    .map(part => part.replace(/^\s*(?:实际(?:业务)?|业务)影响\s*[：:]\s*/, ''))
-    .filter(part => !/^\s*(?:潜在影响|可能|预计|若未|如不及时)/.test(part))
+    .map(part => part.replace(impactBullet, '').replace(/^\s*(?:实际(?:业务)?|业务)影响\s*[：:]\s*/, ''))
+    .filter(part => !/^\s*(?:潜在影响|潜在风险|可能|预计|若未|如不及时)/.test(part))
     .join('').trim()
-  return !text || /^(?:未知|不详|暂无|无数据|未提供|未核实|未确认|待确认|N\/A|null|[-—]+)[。.]?$/i.test(text)
+  return !text || /^(?:未知|不详|暂无|无数据|未提供|[尚暂]?未(?:核实|确认)|待确认|N\/A|null|[-—]+)[。.]?$/i.test(text)
     ? '待核实' : text
 }
 
