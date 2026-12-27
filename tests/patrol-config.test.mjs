@@ -5,6 +5,31 @@ import { loadTsModule } from './load-ts-module.mjs'
 
 const config = await loadTsModule(new URL('../src/views/ops/patrol/patrolConfig.ts', import.meta.url))
 
+test('通报策略四级规则说明与巡检分级的实际影响和特殊事实一致', () => {
+  const rules = config.POLICY_GRADE_RULES
+  assert.deepEqual(Object.keys(rules), config.POLICY_SEVERITIES)
+  assert.deepEqual(['P0', 'P1', 'P2', 'P3'].map(level => rules[level].actual),
+    ['已造成灾难性影响。', '已造成严重影响。', '已造成中等影响。', '已造成轻微影响。'])
+  assert.match(rules.P0.forced, /核心链路中断.*重复扣款.*不可逆.*泄露/)
+  assert.match(rules.P1.forced, /资金损失.*账务错误.*敏感数据泄露.*冗余失效.*恢复点目标/)
+  assert.match(rules.P3.improvement, /没有业务损失.*失效/)
+})
+
+test('级别提示区分最晚开始时间、24 小时边界和有迫近证据的极高概率', () => {
+  const { P0, P1, P2, P3 } = config.POLICY_GRADE_RULES
+  assert.match(P0.time[0], /灾难性.*已到或超过/)
+  assert.match(P1.time[0], /灾难性.*大于 0.*不超过 24 小时/)
+  assert.match(P1.time[1], /严重.*不超过 24 小时.*含已到期/)
+  assert.match(P2.time[0], /灾难性或严重.*超过 24 小时/)
+  assert.match(P2.time[1], /中等.*不限/)
+  assert.match(P2.time[2], /轻微.*不超过 24 小时/)
+  assert.match(P3.time[0], /轻微.*超过 24 小时/)
+  assert.match(P0.likelihood[0], /灾难性.*极高.*证据.*迫近/)
+  assert.match(P1.likelihood.join(), /灾难性.*中或以上.*严重.*高或极高/)
+  assert.match(P2.likelihood.join(), /灾难性.*低.*严重.*中或低.*中等.*中或以上.*轻微.*极高/)
+  assert.match(P3.likelihood.join(), /中等.*低.*轻微.*高、中或低/)
+})
+
 const policy = (overrides = {}) => ({
   id: 1,
   businessLineCode: 'BL000012',

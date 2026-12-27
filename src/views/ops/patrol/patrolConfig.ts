@@ -29,6 +29,39 @@ export const NOTIFY_CHANNELS: { code: NotifyChannel; label: string }[] = [
 
 export const POLICY_SEVERITIES = ['P0', 'P1', 'P2', 'P3'] as const
 
+/** 仅解释 PatrolGradingService 1.17-trial.1 的判级依据，实际命中以服务端分级试算为准。 */
+export const POLICY_GRADE_RULES: Record<NotifyPolicy['severity'], {
+  actual: string
+  forced?: string
+  time: string[]
+  likelihood: string[]
+  improvement?: string
+}> = {
+  P0: {
+    actual: '已造成灾难性影响。',
+    forced: '核心链路中断且无替代方案、大规模重复扣款持续发生、数据不可逆丢失，或大规模泄露仍在持续。',
+    time: ['灾难性影响，已到或超过最晚开始处置时间。'],
+    likelihood: ['灾难性影响，概率极高，且有证据表明失效迫近。'],
+  },
+  P1: {
+    actual: '已造成严重影响。',
+    forced: '出现资金损失、账务错误、敏感数据泄露、冗余失效，或超过恢复点目标。',
+    time: ['灾难性影响，剩余大于 0 且不超过 24 小时。', '严重影响，剩余不超过 24 小时（含已到期）。'],
+    likelihood: ['灾难性影响，概率为中或以上（符合 P0 时优先判 P0）。', '严重影响，概率为高或极高。'],
+  },
+  P2: {
+    actual: '已造成中等影响。',
+    time: ['灾难性或严重影响，剩余超过 24 小时。', '中等影响，不限剩余时间。', '轻微影响，剩余不超过 24 小时（含已到期）。'],
+    likelihood: ['灾难性影响，概率低。', '严重影响，概率为中或低。', '中等影响，概率为中或以上。', '轻微影响，概率极高。'],
+  },
+  P3: {
+    actual: '已造成轻微影响。',
+    improvement: '没有业务损失，也未发现会导致失效的路径。',
+    time: ['轻微影响，剩余超过 24 小时。'],
+    likelihood: ['中等影响，概率低。', '轻微影响，概率为高、中或低。'],
+  },
+}
+
 /** 环境编码统一大写；空串表示「全部环境」，具体环境的配置优先于它。 */
 export function normalizeEnvironment(value: string | null | undefined): string {
   return (value || '').trim().toUpperCase()

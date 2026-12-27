@@ -16,6 +16,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import type { NotifyPolicy, NotifyPolicyPayload, PatrolConfigOptions } from '@/types/patrol'
 import PatrolPreviewDialog from './PatrolPreviewDialog.vue'
+import PolicySeverityHint from './PolicySeverityHint.vue'
 import { TARGETS } from './patrolAssessment'
 import { severityTone } from '@/views/intake/patrolDashboard'
 import {
@@ -54,6 +55,7 @@ const rows = ref<NotifyPolicy[]>([])
 const filterLine = ref('')
 const options = ref<PatrolConfigOptions>({ businessLines: [], users: [], defaultSuppressHours: 24 })
 const dialogVisible = ref(false)
+const severityDropdownOpen = ref(false)
 const editingId = ref<number | null>(null)
 const form = ref<NotifyPolicyPayload>(emptyPolicyForm())
 
@@ -222,7 +224,9 @@ onMounted(async () => {
       </el-table-column>
       <el-table-column label="级别" width="80">
         <template #default="{ row }">
-          <el-tag :type="severityTone(row.severity)" size="small" effect="dark">{{ row.severity }}</el-tag>
+          <PolicySeverityHint :severity="row.severity">
+            <el-tag :type="severityTone(row.severity)" size="small" effect="dark" tabindex="0" class="grade-tag">{{ row.severity }}</el-tag>
+          </PolicySeverityHint>
         </template>
       </el-table-column>
       <el-table-column label="通报渠道" min-width="150">
@@ -264,9 +268,17 @@ onMounted(async () => {
           </el-select>
         </el-form-item>
         <el-form-item label="级别">
-          <el-select v-model="form.severity" placeholder="请选择级别">
-            <el-option v-for="severity in POLICY_SEVERITIES" :key="severity" :label="severity" :value="severity" />
-          </el-select>
+          <PolicySeverityHint :severity="form.severity" :disabled="severityDropdownOpen">
+            <div class="grade-field">
+              <el-select v-model="form.severity" placeholder="请选择级别" @visible-change="severityDropdownOpen = $event">
+                <el-option v-for="severity in POLICY_SEVERITIES" :key="severity" :label="severity" :value="severity">
+                  <PolicySeverityHint :severity="severity">
+                    <span class="grade-option">{{ severity }}</span>
+                  </PolicySeverityHint>
+                </el-option>
+              </el-select>
+            </div>
+          </PolicySeverityHint>
         </el-form-item>
         <el-form-item label="目标类型">
           <el-select v-model="form.targetType" clearable placeholder="未指定时沿用原解决时限">
@@ -313,5 +325,9 @@ onMounted(async () => {
 .policy-panel { display: flex; flex-direction: column; gap: 12px; }
 .filter-form { margin-bottom: 0; }
 .line-select { width: 260px; }
+.grade-tag { cursor: help; }
+.grade-tag:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+.grade-field { width: 100%; }
+.grade-option { display: block; }
 .field-hint { margin-left: 10px; color: var(--el-text-color-secondary); font-size: 12px; }
 </style>
