@@ -20,7 +20,7 @@ import type {
   IterationTicketStatus,
 } from '@/types/iteration-ticket'
 import { localTime } from '@/views/agent/agentPresentation'
-import { readDrillFilters, replaceDrillQuery, statusInScope, ticketScopeParams } from './patrolDashboard'
+import { readDrillFilters, replaceDrillQuery, ticketScopeParams } from './patrolDashboard'
 import IterationTicketDetailDrawer from './IterationTicketDetailDrawer.vue'
 import IterationTicketTransitionDialog from './IterationTicketTransitionDialog.vue'
 import {
@@ -36,7 +36,6 @@ import {
   systemFilterOptions,
   TICKET_ACTION_LABELS,
   TICKET_SOURCE_LABELS,
-  TICKET_STATUS_META,
 } from './iterationTicket'
 
 /**
@@ -53,14 +52,13 @@ const canOperate = computed(() => auth.hasPermission('demand:ticket:operate'))
 const loading = ref(false)
 const tickets = ref<IterationTicket[]>([])
 const total = ref(0)
-const statusCounts = ref<Record<string, number>>({})
 const page = ref(1)
 const pageSize = ref(20)
 
 const sourceLabels: Record<string, string> = TICKET_SOURCE_LABELS
 
 function defaultFilters() {
-  return { ...readDrillFilters({}), openOnly: true, includeReleased: true, status: '', systemName: '', developer: auth.userName, keyword: '' }
+  return { ...readDrillFilters({}), openOnly: true, includeReleased: true, systemName: '', developer: auth.userName, keyword: '' }
 }
 
 const filter = ref(defaultFilters())
@@ -116,15 +114,6 @@ const transitionVisible = ref(false)
 const transitionTicket = ref<IterationTicket | null>(null)
 const transitionAction = ref<IterationTicketAction | null>(null)
 
-const statusTabs = computed(() => [
-  { code: '', label: '全部', count: statusCounts.value.ALL ?? total.value },
-  ...TICKET_STATUS_META.filter(item => statusInScope(item.code, filter.value)).map(item => ({
-    code: item.code,
-    label: item.label,
-    count: statusCounts.value[item.code] ?? 0,
-  })),
-])
-
 const environmentChoices = computed(() => {
   const lines = options.value.businessLines.filter(line => !filter.value.businessLineCode || line.code === filter.value.businessLineCode)
   return [...new Set(lines.flatMap(line => line.environments).filter(Boolean))]
@@ -168,7 +157,6 @@ async function loadList() {
   loading.value = true
   try {
     const res = await fetchIterationTickets({
-      status: filter.value.status || undefined,
       ...ticketScopeParams(filter.value),
       systemName: filter.value.systemName || undefined,
       ...developerFilterParams(filter.value.developer),
@@ -180,12 +168,10 @@ async function loadList() {
     if (id !== requestId) return
     tickets.value = res.items
     total.value = res.total
-    statusCounts.value = res.statusCounts || {}
   } catch (err) {
     if (id !== requestId) return
     tickets.value = []
     total.value = 0
-    statusCounts.value = {}
     ElMessage.error(err instanceof Error ? err.message : '加载迭代工单失败')
   } finally {
     if (id === requestId) loading.value = false
@@ -203,12 +189,6 @@ async function openDetailById(id: number) {
   }
 }
 
-function selectStatusTab(code: string) {
-  filter.value.status = code
-  page.value = 1
-  void loadList()
-}
-
 function removeScope(key: 'businessLineCode' | 'environmentCode' | 'sourceType' | 'severity' | 'nature' | 'handlingStatus') {
   filter.value[key] = ''
   if (key === 'businessLineCode') onFilterBusinessLineChange()
@@ -218,7 +198,6 @@ function removeScope(key: 'businessLineCode' | 'environmentCode' | 'sourceType' 
 function changeScope() {
   filter.value.asOf = ''
   if (!filter.value.openOnly) filter.value.includeReleased = false
-  if (!statusInScope(filter.value.status, filter.value)) filter.value.status = ''
   page.value = 1
   const query = replaceDrillQuery(route.query, filter.value)
   query.developer = filter.value.developer || ''
@@ -366,30 +345,7 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
 
 <template>
   <section class="page-card ticket-page">
-    <div class="page-header">
-      <div>
-        <h2>工单中心</h2>
-      </div>
-      <div class="header-actions">
-        <el-button @click="loadList">刷新</el-button>
-        <el-button v-if="canCreate" type="primary" @click="openCreateDialog">新建工单</el-button>
-      </div>
-    </div>
-
-    <!-- 状态统计快捷切换 -->
-    <div class="status-strip">
-      <button
-        v-for="tab in statusTabs"
-        :key="tab.code || 'ALL'"
-        type="button"
-        class="status-pill"
-        :class="{ active: filter.status === tab.code }"
-        @click="selectStatusTab(tab.code)"
-      >
-        <span>{{ tab.label }}</span>
-        <strong>{{ tab.count }}</strong>
-      </button>
-    </div>
+    <h2 class="ticket-title">工单中心</h2>
 
     <!-- 筛选栏：业务线 → 系统（随业务线联动）→ 级别 → 开发人员 → 关键词 -->
     <div class="filter-bar">
@@ -437,8 +393,11 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
       />
       <el-checkbox v-model="filter.openOnly" @change="changeScope">仅未关闭</el-checkbox>
       <el-checkbox v-if="filter.openOnly" v-model="filter.includeReleased" @change="changeScope">包含已上线</el-checkbox>
-      <el-button type="primary" plain @click="() => { page = 1; loadList() }">查询</el-button>
-      <el-button @click="resetFilters">重置</el-button>
+      <div class="filter-actions">
+        <el-button type="primary" plain @click="() => { page = 1; loadList() }">查询</el-button>
+        <el-button @click="resetFilters">重置</el-button>
+        <el-button v-if="canCreate" type="primary" @click="openCreateDialog">新建工单</el-button>
+      </div>
     </div>
 
     <div v-if="routeTicketId || filter.environmentCode || filter.sourceType || filter.overdue || filter.asOf" class="drill-tags" aria-label="巡检筛选">
@@ -521,7 +480,7 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
         </template>
       </el-table-column>
       <template #empty>
-        <el-empty description="暂无工单——数字员工巡检报告里已核实、未解决的问题会自动建单，也可点击右上角手工新建" :image-size="68" />
+        <el-empty description="当前筛选条件下暂无工单" :image-size="68" />
       </template>
     </el-table>
 
@@ -625,22 +584,11 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
 
 <style scoped>
 .ticket-page { padding: 22px; display: grid; gap: 16px; }
-.page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.page-header h2 { margin: 0; font-size: 20px; color: #0f172a; }
-.subtitle { margin: 4px 0 0; font-size: 13px; color: #64748b; }
-.header-actions { display: flex; gap: 8px; flex-shrink: 0; }
-.header-actions .el-button + .el-button { margin-left: 0; }
+.ticket-title { margin: 0; font-size: 20px; color: #0f172a; }
 .drill-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: #475569; }
-.status-strip { display: flex; flex-wrap: wrap; gap: 8px; }
-.status-pill {
-  border: 1px solid #e2e8f0; background: #f8fafc; color: #334155;
-  border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer;
-  display: inline-flex; align-items: center; gap: 6px; transition: all .15s;
-}
-.status-pill:hover { border-color: #0d9488; color: #0f766e; }
-.status-pill.active { background: #0f766e; border-color: #0f766e; color: #fff; }
-.status-pill strong { font-weight: 600; }
 .filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.filter-actions { display: flex; flex-shrink: 0; align-items: center; gap: 10px; }
+.filter-actions .el-button + .el-button { margin-left: 0; }
 .ticket-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; color: #0f766e; font-size: 12px; }
 .row-title { font-weight: 600; color: #0f172a; }
 .row-meta { font-size: 12px; color: #64748b; margin-top: 2px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }

@@ -126,6 +126,18 @@ test('信号事件支持状态多选，列表省略环境和复现次数', () =>
   assert.doesNotMatch(table, /row\.(environmentCode|recurrenceCount)/)
 })
 
+test('工单中心移除阶段统计和刷新，查询、重置和受权限控制的新建工单在同一组', () => {
+  const list = read('../src/views/intake/IterationTicketListView.vue')
+  assert.doesNotMatch(list, /status-strip|status-pill|statusTabs|selectStatusTab|statusCounts|filter\.value\.status\b|>刷新<|右上角手工新建/)
+  const actions = list.match(/<div class="filter-bar">[\s\S]*?<div class="filter-actions">([\s\S]*?)<\/div>/)?.[1]
+  assert.ok(actions)
+  assert.deepEqual([...actions.matchAll(/>([^<>]+)<\/el-button>/g)].map(match => match[1]), ['查询', '重置', '新建工单'])
+  assert.match(actions, /<el-button[^>]*v-if="canCreate"[^>]*@click="openCreateDialog">新建工单/)
+  assert.equal(list.match(/@click="openCreateDialog"/g)?.length, 1)
+  assert.match(list, /v-model="filter.handlingStatus"/)
+  assert.match(list, /<el-table-column label="当前阶段"/)
+})
+
 test('工单中心默认本人未关闭，分析置顶，详情分五个标签', () => {
   const list = read('../src/views/intake/IterationTicketListView.vue')
   assert.match(list, /openOnly: true, includeReleased: true, .*developer: auth.userName/)
