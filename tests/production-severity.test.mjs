@@ -26,6 +26,7 @@ test('前后端同级检出时，页面逐条比对文档编号、名称和事�
     return { id, title, basis }
   })
   assert.deepEqual(rules.productionRules, rows)
+  for (const exclusion of Object.values(rules.productionExclusions)) assert.ok(markdown.includes(exclusion))
 })
 
 test('关键 XXL-JOB 九类职责首次异常即 P0，普通作业和采集故障不混用', () => {
@@ -37,6 +38,18 @@ test('关键 XXL-JOB 九类职责首次异常即 P0，普通作业和采集故�
   assert.doesNotMatch(job.basis, /分钟|小时|连续|等待时间/)
   assert.match(productionById.get('P2-01').basis, /可安全补跑.*关键任务不走/)
   assert.match(productionById.get('P2-06').basis, /替代监测/)
+})
+
+test('财务辅助作业按实际影响复核，EAS 查询不会把排除说明当作关键任务', () => {
+  assert.match(rules.productionExclusions['P0-04'], /EAS.*凭证.*不属于关键 XXL-JOB.*不触发 P0-04/)
+  for (const keyword of ['EAS', 'thctay-eas', 'eas 凭证', '财务凭证', 'EAS 推送']) {
+    assert.deepEqual(rules.findProductionRules('P0', keyword), [])
+    assert.deepEqual(rules.findProductionRules('', keyword).map(it => it.id), ['P2-01'])
+  }
+  assert.match(productionById.get('P2-01').basis, /可补制且不影响结账/)
+  assert.match(productionById.get('P1-05').basis, /重要流程已被阻断.*立即.*财务结账/)
+  assert.match(rules.productionNotes['P2-01'], /P1-05/)
+  assert.deepEqual(rules.findProductionRules('', '应收付对账单生成').map(it => it.id), ['P0-04'])
 })
 
 test('单台非计划宕机至少 P1，资金错扣或确认外泄不设规模门槛', () => {

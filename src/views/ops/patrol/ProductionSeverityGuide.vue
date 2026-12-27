@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import type { PatrolLevel } from '@/types/patrol-assessment'
 import { severityTone } from '@/views/intake/patrolDashboard'
 import { POLICY_GRADE_RULES, POLICY_SEVERITIES } from './patrolConfig'
-import { findProductionRules, productionLevels, productionNotes, PRODUCTION_EDITION } from './productionSeverity'
+import { findProductionRules, productionExclusions, productionLevels, productionNotes, PRODUCTION_EDITION } from './productionSeverity'
 
 const open = ref(false)
 const section = ref<PatrolLevel | '' | 'risk'>('')
@@ -43,6 +43,7 @@ function show() {
             <div>
               <strong>{{ rule.title }}</strong>
               <p>{{ rule.basis }}</p>
+              <p v-if="productionExclusions[rule.id]" class="note">{{ productionExclusions[rule.id] }}</p>
               <p v-if="productionNotes[rule.id]" class="note">{{ productionNotes[rule.id] }}</p>
             </div>
           </div>

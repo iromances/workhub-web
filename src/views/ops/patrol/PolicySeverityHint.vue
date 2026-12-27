@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import type { NotifyPolicyPayload } from '@/types/patrol'
 import { POLICY_GRADE_RULES } from './patrolConfig'
-import { findProductionRules, includesProduction, productionLevels, PRODUCTION_EDITION } from './productionSeverity'
+import { findProductionRules, includesProduction, productionExclusions, productionLevels, PRODUCTION_EDITION } from './productionSeverity'
 
 const props = defineProps<{ severity: NotifyPolicyPayload['severity']; environment?: string; disabled?: boolean }>()
 const rule = computed(() => props.severity && POLICY_GRADE_RULES[props.severity])
@@ -22,7 +22,11 @@ const entries = computed(() => props.severity && production.value ? findProducti
         <dl class="rules">
           <template v-for="entry in entries" :key="entry.id">
             <dt>{{ entry.id }}</dt>
-            <dd>{{ entry.title }}<div v-if="entry.id === 'P0-04'" class="detail">{{ entry.basis }}</div></dd>
+            <dd>
+              {{ entry.title }}
+              <div v-if="['P0-04', 'P1-05', 'P2-01'].includes(entry.id)" class="detail">{{ entry.basis }}</div>
+              <div v-if="productionExclusions[entry.id]" class="detail">{{ productionExclusions[entry.id] }}</div>
+            </dd>
           </template>
         </dl>
         <footer>多条命中取最高级。证据要求与非任务风险见「分级标准」。自动分级以实际试算为准。</footer>
