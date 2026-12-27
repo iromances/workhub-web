@@ -280,6 +280,10 @@ async function submit() {
         style="margin-bottom: 14px"
       />
 
+      <el-form-item v-if="draft.action === 'CLOSE' && localTicket.sourceType === 'AGENT_PATROL'" label="关联事件">
+        <el-checkbox v-model="draft.resolveSignal">已解决关联的 ELK 异常，同时停止本轮事件</el-checkbox>
+        <div class="hint">关闭重复单或终止跟进时请留空。任务和服务类事件由平台检查恢复情况。</div>
+      </el-form-item>
       <el-form-item :label="['TEST_REJECT','ACCEPT_REJECT','ROLLBACK_STAGE','CLOSE'].includes(draft.action) ? '原因（必填）' : '备注'">
         <el-input
           v-model="draft.note"

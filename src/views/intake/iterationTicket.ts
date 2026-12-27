@@ -152,6 +152,7 @@ export function reconcileSystemName(
 }
 
 export interface TransitionDraft {
+  resolveSignal: boolean
   action: IterationTicketAction
   targetStatus: string
   note: string
@@ -199,6 +200,7 @@ export function createDefaultTransitionDraft(
     action,
     targetStatus: action === 'ACCEPT_REJECT' ? 'DEVELOPING' : '',
     note: '',
+    resolveSignal: false,
     devOwner: ticket.devOwner || '',
     testOwner: ticket.testOwner || '',
     acceptanceOwner: ticket.acceptanceOwner || '',
@@ -252,6 +254,7 @@ export function buildTransitionPayload(expectedVersion: number, draft: Transitio
   return {
     expectedVersion,
     action: draft.action,
+    resolveSignal: draft.action === 'CLOSE' && draft.resolveSignal ? true : undefined,
     targetStatus: draft.targetStatus || undefined,
     note: draft.note.trim() || undefined,
     devOwner: draft.devOwner || undefined,

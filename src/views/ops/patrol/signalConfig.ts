@@ -7,6 +7,7 @@ import type {
   SignalConfigOptions,
   SignalConfigPayload,
   SignalIncident,
+  SignalIncidentPhase,
   SignalIncidentReason,
   SignalIncidentStatus,
   SignalMergeRulePayload,
@@ -22,24 +23,51 @@ import { ALL_BUSINESS_LINES, environmentLabel, scopeLabel } from './patrolConfig
  * 分流判定、攒批与去重全部在后端，这里不重复实现。
  */
 
-export const INCIDENT_STATUSES: { code: SignalIncidentStatus; label: string; tone: 'success' | 'info' | 'warning' }[] = [
+export const INCIDENT_STATUSES: { code: SignalIncidentPhase; label: string; tone: 'success' | 'info' | 'warning' | 'danger' | 'primary' }[] = [
+  { code: 'DISCOVERED', label: '发现', tone: 'primary' },
+  { code: 'RECURRENT', label: '复现', tone: 'danger' },
   { code: 'ACTIVE', label: '活跃', tone: 'warning' },
+  { code: 'SPIKE', label: '激增', tone: 'danger' },
+  { code: 'FALLING', label: '回落', tone: 'primary' },
   { code: 'STOPPED', label: '已停止', tone: 'info' },
   { code: 'DISMISSED', label: '已标噪声', tone: 'success' },
 ]
 
-/** 待核实可以包含已停止的物理信号，不改变事件本身的状态。 */
-export const INCIDENT_FILTERS = [...INCIDENT_STATUSES, { code: 'UNVERIFIED', label: '待核实' }]
+export const INCIDENT_FILTERS = [
+  ...INCIDENT_STATUSES.map(({ code, label }) => {
+    if (code === 'ACTIVE') return { code: 'LIVE', label: '活跃（含激增、回落）' }
+    if (code === 'RECURRENT') return { code, label: '复现（本轮未停止）' }
+    return { code, label }
+  }),
+  { code: 'UNVERIFIED', label: '待核实' },
+]
+
+export function canResolveSignal(incident: Pick<SignalIncident, 'status' | 'sourceCode'>): boolean {
+  return incident.status === 'ACTIVE' && (incident.sourceCode === 'ELK' || incident.sourceCode === 'ELK_SLOW_SQL')
+}
+
+export function stopCondition(incident: SignalIncident): string {
+  if (incident.status !== 'ACTIVE') return ''
+  if (canResolveSignal(incident)) return '在事件上确认已解决，或由工单确认解决、上线后原环境复查通过。没有新日志也会保留本轮事件。'
+  if (incident.signalType === 'STATE') return '同一监测对象连续两次检查正常后自动停止。'
+  if (incident.sourceCode !== 'XXL_JOB_TASK') return '按该来源配置的静默时间或核实结果停止。'
+  if (incident.loggerName === '采集通道不可用') return '同一环境全部受影响的采集目标连续两轮成功后自动停止。'
+  const message = incident.representativeMessage || ''
+  if (message.startsWith('卡死')) return '原卡死执行已有最终结果，且同任务没有其他卡死实例。失败结果另行跟进。'
+  if (message.startsWith('调度停摆')) return '任务重新触发且不再静默后自动停止。停用或查不到任务不算恢复。'
+  if (message.startsWith('调度失败')) return '同一任务后续调度成功后自动停止。执行失败单独跟进。'
+  return '同一任务后续执行成功后自动停止。仅调度成功仍需等待执行结果。'
+}
 
 /** 分流原因：平台为什么派人（或不派）。 */
 export const INCIDENT_REASONS: { code: SignalIncidentReason; label: string; description: string }[] = [
-  { code: 'HARD_SIGNAL', label: '硬信号', description: 'xxljob 任务执行失败等，立即通报并派人核实' },
+  { code: 'HARD_SIGNAL', label: '硬信号', description: '白名单里的监测类型翻转为失败：立刻派人核实，开了直通通报还会立即通报值班人' },
   { code: 'SPIKE', label: '激增', description: '短时间内次数超过激增阈值' },
   { code: 'NEW', label: '新问题', description: '窗口内第一次出现的指纹' },
-  { code: 'RECURRENT', label: '复发', description: '已知指纹安静一段时间后再次出现' },
+  { code: 'RECURRENT', label: '复现', description: '同一环境、同一问题在前一轮停止后再次出现' },
   { code: 'KNOWN', label: '已知问题', description: '已有未关闭的工单或归为已知问题，不派人' },
   { code: 'STEADY', label: '慢性', description: '连续多天出现且数量稳定，不派人' },
-  { code: 'NONE', label: '不派人', description: '核实过且没有激增，不再派' },
+  { code: 'NONE', label: '无需派人', description: '核实过且没有激增，也没有其他要派人的理由' },
 ]
 
 export const VERIFICATION_RESULTS: { code: SignalVerificationResult; label: string; tone: 'success' | 'warning' | 'info' }[] = [
@@ -220,11 +248,10 @@ export interface SignalParamField {
 export const SIGNAL_PARAM_FIELDS: SignalParamField[] = [
   { key: 'newWindowHours', label: '新指纹窗口', unit: '小时', min: 1, max: 720, hint: '指纹首次出现在这段时间内才算新问题' },
   { key: 'spikeWindowMinutes', label: '激增统计窗口', unit: '分钟', min: 1, max: 1440, hint: '统计最近多长时间内的次数' },
-  { key: 'spikeThreshold', label: '激增阈值', unit: '次', min: 1, max: 100000, hint: '窗口内次数超过它就算激增' },
-  { key: 'recurrentQuietDays', label: '复发安静期', unit: '天', min: 1, max: 365, hint: '已知指纹安静超过这段时间再出现算复发' },
+  { key: 'spikeThreshold', label: '激增阈值', unit: '次', min: 1, max: 100000, hint: '超过阈值进入激增，降至阈值一半及以下满 5 分钟转为回落，仍属活跃' },
   { key: 'chronicDays', label: '慢性判定天数', unit: '天', min: 1, max: 90, hint: '连续这么多天出现才算慢性' },
   { key: 'chronicStableRatio', label: '慢性稳定倍数', unit: '%', min: 100, max: 1000, hint: '各天次数里最多的是最少的不超过它才算数量稳定' },
-  { key: 'stopMinutes', label: '事件停止时间', unit: '分钟', min: 1, max: 1440, hint: '连续这么久没有新信号，事件转为已停止' },
+  { key: 'stopMinutes', label: '第三方日志静默时间', unit: '分钟', min: 1, max: 1440, hint: '只用于其他日志来源。ELK、XXL-JOB 和服务状态按各自的停止条件处理' },
   { key: 'batchWindowSeconds', label: '攒批窗口', unit: '秒', min: 10, max: 3600, hint: '凑不满一批时等这么久再发' },
   { key: 'batchSize', label: '批大小上限', unit: '个', min: 1, max: 20, hint: '一批最多的事件数，凑满立即发' },
   { key: 'lineSlots', label: '每线会话位', unit: '个', min: 1, max: 3, hint: '这条业务线同时进行的批次数' },

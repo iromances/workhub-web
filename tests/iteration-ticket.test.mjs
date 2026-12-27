@@ -194,3 +194,12 @@ test('处置转单展示建单人，保留原巡检和手工建单来源', () =>
   assert.equal(ticketMod.ticketSourceText({ ...ticket, sla: {}, sourceAgentName: '值班助手' }), '巡检自动建单（值班助手）')
   assert.equal(ticketMod.ticketSourceText({ sourceType: 'MANUAL' }), '手工新建')
 })
+
+test('关闭巡检工单时须明确确认解决，其他阶段不携带解决标记', () => {
+  const draft = ticketMod.createDefaultTransitionDraft(sampleTicket, 'CLOSE')
+  assert.equal(ticketMod.buildTransitionPayload(0, draft).resolveSignal, undefined)
+  draft.resolveSignal = true
+  assert.equal(ticketMod.buildTransitionPayload(0, draft).resolveSignal, true)
+  draft.action = 'START_DEV'
+  assert.equal(ticketMod.buildTransitionPayload(0, draft).resolveSignal, undefined)
+})

@@ -290,6 +290,7 @@ export interface IterationTicketUpdatePayload {
 }
 
 export interface IterationTicketTransitionPayload {
+  resolveSignal?: boolean
   expectedVersion: number
   action: IterationTicketAction
   targetStatus?: string

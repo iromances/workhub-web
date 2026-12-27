@@ -94,8 +94,8 @@ function paramSummary(config: SignalConfig): string {
     `批 ${effective.batchSize} 个 / 攒 ${effective.batchWindowSeconds} 秒`,
     `${effective.lineSlots} 个会话位`,
     `重派 ${effective.redispatchMinutes} 分钟`,
-    `激增 ${effective.spikeThreshold} 次 / ${effective.spikeWindowMinutes} 分钟`,
-    `停止 ${effective.stopMinutes} 分钟`,
+    `激增需在 ${effective.spikeWindowMinutes} 分钟内超过 ${effective.spikeThreshold} 次`,
+    `第三方日志静默 ${effective.stopMinutes} 分钟`,
   ]
   const overridden = SIGNAL_PARAM_FIELDS.filter(field => config[field.key] != null).map(field => field.label)
   return overridden.length ? `${parts.join('；')}（单独设置了：${overridden.join('、')}）` : parts.join('；')

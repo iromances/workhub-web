@@ -9,6 +9,7 @@ import type { AgentScope } from './agent'
 export type SignalType = 'LOG' | 'STATE'
 
 export type SignalIncidentStatus = 'ACTIVE' | 'STOPPED' | 'DISMISSED'
+export type SignalIncidentPhase = SignalIncidentStatus | 'DISCOVERED' | 'RECURRENT' | 'SPIKE' | 'FALLING'
 
 /** 分流判定的原因：为什么派人或为什么不派。 */
 export type SignalIncidentReason = 'HARD_SIGNAL' | 'SPIKE' | 'KNOWN' | 'NEW' | 'RECURRENT' | 'STEADY' | 'NONE'
@@ -30,7 +31,15 @@ export interface SignalIncident {
   environmentCode: string
   serviceName: string
   status: SignalIncidentStatus
+  phase: SignalIncidentPhase
   reason: SignalIncidentReason
+  recurrenceCount: number
+  spikeCount: number
+  spikedAt: string | null
+  fellAt: string | null
+  stoppedAt: string | null
+  stoppedBy: string | null
+  stopReason: string | null
   firstSeenAt: string
   lastSeenAt: string
   signalCount: number
@@ -83,6 +92,7 @@ export interface SignalBatchItem {
   fingerprint: string
   serviceName: string
   status: SignalIncidentStatus
+  phase: SignalIncidentPhase
   verificationResult: SignalVerificationResult | null
   summary: string | null
 }

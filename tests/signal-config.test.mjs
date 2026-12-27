@@ -205,3 +205,17 @@ test('巡检任务的范围文案', () => {
   assert.match(config.taskScopeText({ batchId: null, windowStart: '2026-12-19T01:00:00', windowEnd: '2026-12-19T02:00:00', serviceName: null }), / 至 /)
   assert.equal(config.taskScopeText({ batchId: null, windowStart: null, windowEnd: null, serviceName: 'demo-pay' }), 'demo-pay')
 })
+
+test('事件阶段由服务端返回，激增和回落属于活跃，复现不需要安静期', () => {
+  assert.equal(config.incidentStatusLabel('DISCOVERED'), '发现')
+  assert.equal(config.incidentStatusLabel('SPIKE'), '激增')
+  assert.equal(config.incidentStatusLabel('FALLING'), '回落')
+  assert.equal(config.incidentStatusLabel('RECURRENT'), '复现')
+  assert.match(config.INCIDENT_FILTERS.find(item => item.code === 'LIVE').label, /激增、回落/)
+  assert.equal(config.SIGNAL_PARAM_FIELDS.some(item => item.key === 'recurrentQuietDays'), false)
+  assert.equal(config.canResolveSignal({ status: 'ACTIVE', sourceCode: 'ELK' }), true)
+  assert.equal(config.canResolveSignal({ status: 'STOPPED', sourceCode: 'ELK' }), false)
+  assert.equal(config.canResolveSignal({ status: 'ACTIVE', sourceCode: 'XXL_JOB_TASK' }), false)
+  assert.match(config.stopCondition({ status: 'ACTIVE', sourceCode: 'ELK' }), /确认已解决/)
+  assert.match(config.stopCondition({ status: 'ACTIVE', sourceCode: 'XXL_JOB_TASK', representativeMessage: '调度失败：失败' }), /后续调度成功/)
+})
