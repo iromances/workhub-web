@@ -59,7 +59,6 @@ function onCreated() {
   <section class="page-card request-page">
     <div class="page-header">
       <div>
-        <h2>我的需求单</h2>
         <p class="subtitle">这里是你提出的需求单。审批通过后自动进入需求清单；被驳回或撤回后，可以修改并重新提交。</p>
       </div>
       <div class="header-actions">
@@ -131,7 +130,6 @@ function onCreated() {
 <style scoped>
 .request-page { padding: 22px; display: grid; gap: 16px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.page-header h2 { margin: 0; font-size: 20px; color: #0f172a; }
 .subtitle { margin: 4px 0 0; font-size: 13px; color: #64748b; }
 .header-actions { display: flex; gap: 8px; flex-shrink: 0; }
 .header-actions .el-button + .el-button { margin-left: 0; }

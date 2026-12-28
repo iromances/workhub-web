@@ -69,7 +69,7 @@ test('v1.16：巡检中心是 Agent团队下的独立菜单，旧地址跳过去
   assert.ok(!router.includes("name: 'demands-ticket-dashboard'"), '旧路由名不再存在')
 
   const page = read('../src/views/intake/PatrolDashboardView.vue')
-  assert.ok(page.includes('<h2>巡检中心</h2>'), '页面标题')
+  assert.ok(!page.includes('<h2>巡检中心</h2>'), '页面标题由顶部导航栏显示，页面里不再重复')
   assert.ok(page.includes("router.push({ name: 'demands-tickets', query: drillQuery({ ...query.value, asOf: overview.value.asOf }, severity) })"), '点卡片仍下钻到工单中心')
   for (const gone of ['问题驾驶舱', '驾驶舱', '返回工单中心']) {
     assert.ok(!page.includes(gone), `巡检中心页面不应再有「${gone}」`)

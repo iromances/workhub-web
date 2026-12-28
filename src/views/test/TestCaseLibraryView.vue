@@ -363,7 +363,6 @@ async function importModules() {
   <section class="page-card library-page">
     <div class="page-header">
       <div>
-        <h2>用例库</h2>
         <p class="subtitle">公司的用例资产。按「业务线 → 系统 → 模块树」存放，一条用例可以挂多个需求。</p>
       </div>
       <div class="header-actions">
@@ -564,7 +563,6 @@ async function importModules() {
 <style scoped>
 .library-page { padding: 22px; display: grid; gap: 16px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.page-header h2 { margin: 0; font-size: 20px; color: #0f172a; }
 .subtitle { margin: 4px 0 0; font-size: 13px; color: #64748b; }
 .header-actions { display: flex; gap: 8px; flex-shrink: 0; align-items: center; }
 .header-actions .el-button + .el-button { margin-left: 0; }

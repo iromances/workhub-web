@@ -97,7 +97,7 @@ onDeactivated(() => { active = false })
 <template>
   <div class="agent-workbench">
     <section class="page-card agent-card">
-      <div class="page-header"><div><h2>数字员工</h2></div><div class="header-actions"><el-button v-if="collaboration" @click="router.push('/agents/collaboration')">协作工作台</el-button><el-button @click="initialize">刷新</el-button><el-button type="primary" @click="configure(null)">创建 Agent</el-button></div></div>
+      <div class="page-header page-header-end"><div class="header-actions"><el-button v-if="collaboration" @click="router.push('/agents/collaboration')">协作工作台</el-button><el-button @click="initialize">刷新</el-button><el-button type="primary" @click="configure(null)">创建 Agent</el-button></div></div>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="feedback" />
       <el-table v-loading="loading" :data="agents" row-key="id" @row-click="enterWorkspace">
         <el-table-column label="Agent" min-width="190"><template #default="{ row }">
@@ -127,7 +127,6 @@ onDeactivated(() => { active = false })
 .page-header { align-items: center; gap: 12px; }
 .header-actions { display: flex; gap: 8px; }
 .header-actions .el-button + .el-button { margin-left: 0; }
-h2 { margin: 0; }
 .feedback { margin: 14px 0; }
 .agent-name { display: flex; align-items: center; gap: 8px; }
 .queue-hint { margin: 4px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }

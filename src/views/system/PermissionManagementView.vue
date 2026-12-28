@@ -442,7 +442,6 @@ onMounted(() => {
 <template>
   <div class="page-card permission-page">
     <div class="page-toolbar">
-      <h2 class="page-title">权限管理</h2>
       <p class="page-subtitle">
         行是目录、菜单、按钮，列是角色。勾选立即生效并写入「权限审计」：勾选按钮会补上它的菜单和目录，取消目录或菜单会一并取消其下全部权限。
       </p>

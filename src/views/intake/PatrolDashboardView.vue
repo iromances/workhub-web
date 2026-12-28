@@ -179,7 +179,6 @@ watch(() => route.name === 'agent-patrol-center' ? [query.value, days.value] : n
   <section class="page-card patrol-center">
     <div class="page-header">
       <div>
-        <h2>巡检中心</h2>
         <p class="subtitle">{{ '按工单统计未关闭、超时和历史变化' + (overview ? ' · ' + asOfText : '') }}</p>
       </div>
       <el-button v-if="canQueue" @click="trial = true">分级试算</el-button>
@@ -373,7 +372,6 @@ watch(() => route.name === 'agent-patrol-center' ? [query.value, days.value] : n
 <style scoped>
 .patrol-center { display: flex; flex-direction: column; gap: 16px; padding: clamp(14px, 1.55vw, 24px); min-width: 0; }
 .page-header { margin-bottom: 0; flex-wrap: wrap; gap: 12px; }
-.page-header h2 { margin: 0; line-height: 1.4; font-size: 20px; }
 .subtitle { margin: 4px 0 0; font-size: 13px; color: var(--el-text-color-secondary); line-height: 1.6; }
 .filter-form { margin-bottom: 0; }
 .filter-select { width: 240px; }

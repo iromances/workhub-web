@@ -134,12 +134,9 @@ onMounted(loadBoard)
 <template>
   <div class="board-page" v-loading="loading">
     <div class="board-toolbar">
-      <div class="board-toolbar-title">
-        <h2>需求看板</h2>
-        <span class="board-toolbar-summary">
-          {{ people.length }} 人 · {{ requirementTotal }} 个需求
-        </span>
-      </div>
+      <span class="board-toolbar-summary">
+        {{ people.length }} 人 · {{ requirementTotal }} 个需求
+      </span>
       <div class="board-toolbar-actions">
         <el-radio-group v-model="groupBy" @change="loadBoard">
           <el-radio-button
@@ -276,17 +273,6 @@ onMounted(loadBoard)
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-}
-
-.board-toolbar-title {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-}
-
-.board-toolbar-title h2 {
-  margin: 0;
-  font-size: 18px;
 }
 
 .board-toolbar-summary {

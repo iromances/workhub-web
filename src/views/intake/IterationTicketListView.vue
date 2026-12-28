@@ -356,8 +356,6 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
 
 <template>
   <section class="page-card ticket-page">
-    <h2 class="ticket-title">工单中心</h2>
-
     <!-- 筛选栏：业务线 → 系统（随业务线联动）→ 级别 → 开发人员 → 关键词 -->
     <div class="filter-bar">
       <el-select v-model="filter.businessLineCode" clearable filterable placeholder="业务线" style="width: 150px" @change="onFilterBusinessLineChange">
@@ -596,7 +594,6 @@ watch(() => route.name === 'demands-tickets' ? route.query.ticketId : undefined,
 
 <style scoped>
 .ticket-page { padding: 22px; display: grid; gap: 16px; }
-.ticket-title { margin: 0; font-size: 20px; color: #0f172a; }
 .drill-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: #475569; }
 .filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

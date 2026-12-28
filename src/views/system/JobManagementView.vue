@@ -1,7 +1,6 @@
 <template>
   <div class="page-card job-admin-page">
     <div class="page-toolbar">
-      <h2 class="page-title">Job 管理</h2>
       <p class="page-subtitle">系统定时任务调度与执行历史（修改调度时间即时生效，无需重启）</p>
     </div>
 
@@ -348,11 +347,6 @@ onMounted(loadJobs)
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 18px;
 }
 
 .page-subtitle {

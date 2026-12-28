@@ -1,7 +1,6 @@
 <template>
   <div class="page-card function-call-page">
     <div class="page-toolbar">
-      <h2 class="page-title">Function Call</h2>
       <p class="page-subtitle">
         业务库只读查询统一入口：场景 SQL 集中登记（场景编码 ↔ SQL 编码），服务监测等场景按编码调用；
         修改保存后即时生效。
@@ -479,11 +478,6 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 18px;
 }
 
 .page-subtitle {

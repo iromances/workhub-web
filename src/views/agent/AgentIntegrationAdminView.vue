@@ -248,9 +248,8 @@ watch(canManage, value => { if (value && !initialized) void initialize() })
 <template>
   <div class="agent-integration-admin">
     <section class="page-card admin-card">
-      <div class="page-header">
-        <div><h2>Agent 接入管理</h2></div>
-        <div v-if="canManage && !unsupported" class="header-actions">
+      <div v-if="canManage && !unsupported" class="page-header page-header-end">
+        <div class="header-actions">
           <el-button :loading="bindingsLoading || identitiesLoading" @click="refresh">刷新</el-button>
         </div>
       </div>
@@ -389,7 +388,6 @@ watch(canManage, value => { if (value && !initialized) void initialize() })
 .admin-card { padding: 22px; }
 .page-header { align-items: center; gap: 12px; }
 .header-actions { display: flex; gap: 8px; }
-h2 { margin: 0; }
 .section-hint { margin: 6px 0 0; color: #6b7280; font-size: 12px; }
 .feedback { margin: 0 0 12px; }
 .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }

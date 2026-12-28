@@ -282,7 +282,6 @@ const codeHint = computed(() => (form.value.skillCode && !SKILL_CODE_PATTERN.tes
   <section class="page-card skill-page">
     <div class="page-header">
       <div>
-        <h2>技能中心</h2>
         <p class="subtitle">把专业经验写成技能：文件头写「什么时候用」，正文写「怎么做」。公开技能人人可发布、全员可用；私人技能只有自己可用。</p>
       </div>
       <div v-if="canEdit" class="header-actions">
@@ -447,7 +446,6 @@ const codeHint = computed(() => (form.value.skillCode && !SKILL_CODE_PATTERN.tes
 <style scoped>
 .skill-page { padding: 22px; display: grid; gap: 16px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.page-header h2 { margin: 0; font-size: 20px; color: #0f172a; }
 .subtitle { margin: 4px 0 0; font-size: 13px; color: #64748b; max-width: 760px; }
 .header-actions { display: flex; gap: 8px; flex-shrink: 0; }
 .scope-tabs { margin-bottom: -6px; }
