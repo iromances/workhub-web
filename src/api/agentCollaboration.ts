@@ -15,6 +15,16 @@ export async function writeCollaboration(path:string, body:object, method:'post'
   return data.data
 }
 
+/**
+ * A2A 委派授权、委派记录与对端的「允许数字员工委派」（REQ-79894896）。读取沿用 readCollaboration 与 readPage；
+ * 写入按契约返回授权清单、委派记录或通用回执，所以类型由调用方给出。服务端拒绝时带着 message 抛出，页面原样提示。
+ */
+export async function writeA2a<T>(path:string, body:object, method:'post'|'put'|'delete'='post'):Promise<T> {
+  const { data } = await http.request<ApiResponse<T>>({ url:root + path, method, data:body })
+  if (data.code !== 0) throw new Error(data.message)
+  return data.data
+}
+
 // 选择器和复合页面需要整个授权集合。分页期间权限或顺序变化时丢弃整批结果。
 export async function readRows<T extends unknown[]>(path:string, params:Record<string,unknown>={}) {
   type Batch={items:T;total:number;page:number;size:number}

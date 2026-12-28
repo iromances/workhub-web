@@ -204,7 +204,7 @@ AI 接入弹框中的 CLI 通道从后端 `/manage/system/ai-provider/codex-mode
 - 对话页的配色集中在 `agentChat.css` 的变量上（浅色、青绿主色，与 WorkHub 其他页面一致；首版是深色，2026-12-12 按用户意见改回），只挂在 `.agent-chat` 上；回复正文沿用 `agentReport.css`，与下载的 HTML 报告相同。
 - 正式报告：模型在对话里调用 `submit_report` 后，后端在员工消息上给出 `reportAvailable`；前端只对这些轮次调用 `GET /api/agents/{agentId}/runs/{runId}/report`，由 `AgentReportCard` 以 `structuredAgentReport.ts` 的转义渲染展示并提供 HTML 下载。回复正文与报告卡片的 `.agent-report` 样式由 `AgentChatMessages` 引入 `agentReport.css`，不依赖其他页面。
 - 历史消息的 `process` 只提供次数、耗时、异常和监测标记。展开时用 `GET /api/agents/{id}/conversations/{cid}/process` 按 `runId`、`after`、`through` 分页。`agentProcess.ts` 校验消息与轮次，在本轮按 `stepId` 合并递增版本。历史旧版活动和正式监测批次沿用 `AgentChatActivityPanel`，按需取 `GET /api/agents/{agentId}/runs/{runId}`。新版过程只消费专用接口，正式监测保留 `AgentMonitorResults` 入口。停止仍取最新版本并调用 `POST /api/agents/{agentId}/runs/{runId}/cancel`，等待服务端确认后才显示停止。
-- 配置页 `AgentSettingsView` + `AgentConfigForm`（创建抽屉 `AgentConfigDialog` 共用同一表单，REQ-33693caf）：名称、岗位（可选，选项是岗位字典 `AgentOptions.positions`）、业务线（可选，留空表示不限；一条业务线在一个环境里算一项，对应 `configuration.scopes` 里的一项）、描述、模型、推理强度。模型按名称去重，选中后联动可用强度，服务端匹配可用接入。创建和配置共用模型目录，与对话中临时选择模型的接口分开。数字员工列表仅显示「Agent」「岗位」「状态」「操作」四列，未设置岗位时显示「—」。「定时」区块只展示并支持暂停/恢复（`GET/PUT /api/agents/{agentId}/schedule`，以定时版本做乐观锁）；周期与定时指令由数字员工在对话里经 `update_schedule` 设置。组织关系（REQ-2f35ccc2）自 2026-12-19 起移到独立页面 `/agents/organization`（REQ-16c4487d），配置页只保留「维护组织关系」入口并带上该员工。
+- 配置页 `AgentSettingsView` + `AgentConfigForm`（创建抽屉 `AgentConfigDialog` 共用同一表单，REQ-33693caf）：名称、岗位（可选，选项是岗位字典 `AgentOptions.positions`）、业务线（可选，留空表示不限；一条业务线在一个环境里算一项，对应 `configuration.scopes` 里的一项）、描述、模型、推理强度。模型按名称去重，选中后联动可用强度，服务端匹配可用接入。创建和配置共用模型目录，与对话中临时选择模型的接口分开。数字员工列表仅显示「Agent」「岗位」「状态」「操作」四列，未设置岗位时显示「—」。「定时」区块只展示并支持暂停/恢复（`GET/PUT /api/agents/{agentId}/schedule`，以定时版本做乐观锁）；周期与定时指令由数字员工在对话里经 `update_schedule` 设置。组织关系（REQ-2f35ccc2）自 2026-12-19 起移到独立页面 `/agents/organization`（REQ-16c4487d），配置页只保留「维护组织关系」入口并带上该员工。2026-12-24 起第四个区块是「A2A 服务」（`AgentA2AView`，REQ-79894896），见下文「数字员工A2A双向接入 · 前端」。
 - 工单中心 `/agent-issues`：勾选同一数字员工的工单「发起修复」（`POST /api/agent-issues/fix`）会新开修复会话并排队一轮，工单上的「修复对话」跳回该会话；审核与测试确认是人工流程，平台只记录结论。
 - 提测页「AI 分支开发」区块由任务标识改为「查看对话」链接（`agentConversationId`）。
 - 类型与 API 分别位于 `src/types/agent.ts`、`src/api/agent.ts`；页面放在 `src/views/agent/`。表单及选择状态留在页面，不新增全局 store。写入携带版本；重发/重试沿用请求标识。
@@ -526,3 +526,15 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 信号列表的处置栏按事件状态显示当前巡检进度或最终方式。「核实安排」说明巡检数字员工本轮的核实次数及等待情况，和工单负责人分开。详情只显示业务线名称，纠正归并规则只影响后续信号。
 
 点击「活跃变化 → 查看」时请求 `/ops/signal-incidents/{id}/trend`。折线按时间段统计异常次数，覆盖所选轮次及此前同范围、同指纹的明细。旧登记时间晚于首批信号、缺少处理时间或明细计数与累计不一致时分别说明。支持指针悬停和方向键查看时段读数。
+
+
+## 2026-12-24 数字员工A2A双向接入 · 前端（REQ-79894896 T-14、T-15）
+
+规格见后端仓库 REQ-79894896 的 Design §2「前端页面、交互与后端规则边界」与契约 §6、§7。页面只收集与展示：权限、开启条件、约定与规则都由服务端校验，失败原因用服务端 `message`。约定文本在保存前本地试解析，服务端保存时仍会复核。开关默认关闭，先发布后端再发布前端。
+
+- 员工配置页在「Agent 接入」下增加第五个区块「A2A 服务」。只有归属人或持 `agent:manage` 的管理员加载 `src/views/agent/AgentA2AView.vue`。其他使用者只看到权限提示，页面不请求服务、凭据和任务详情。原有四块不变。四组内容：**服务设置**（启停开关；开启且对外入口开关打开后才显示可复制的服务地址与 Agent Card 预览，入口未打开时服务端不返回地址与卡片；经办人缺省为当前登录人；范围从服务端给的候选项里选一个业务线与环境；模式、放行工具、阻塞等待时限）、**结构化技能**（清单与编辑对话框，标识不能是保留的 `task`，保存前本地试解析）、**调用凭据**（清单只显示前缀；新建后明文只展示一次，关闭对话框、离开页面或切换账号即清除；吊销须确认）、**近期任务**（最近 10 条入站任务，更多时用分页器翻看，列出方向、模式、技能、状态、时间与结果摘要）。未开启时显示可配置项；对外入口未打开时提示「对外入口未打开，服务暂不可访问」，保存和开启不受影响；未建立服务时后三组不读取。表单有未保存的修改时启停开关不可用。
+- 协作工作台对端页（`CollaborationControls.vue` 的 peers 页，`CollaborationView` 把 `capabilities` 传给它）：对端上新增「允许数字员工委派」开关，走原对端保存接口 `PUT /api/agent-collaboration/peers/{peerId}` 并带 `delegationEnabled`；每个对端可展开「数字员工委派授权」，有清单与新建、修改对话框（员工按 ID 填写，与既有协作对话框一致；技能是自由填写的标识，`task` 表示文本任务）；治理开启（`capabilities.governance`）时，允许文本但未经确认的授权标「待确认」并有「确认文本权限」，确认人是否与建立人相同由服务端判断。页尾「委派记录」按状态筛选并分页，`UNKNOWN` 与 `MANUAL` 提供「核对」（填入对端任务号后调用 `recover`），不提供重发。`CollaborationSetup.vue` 没有改动，对端页的对话框都放在 `CollaborationControls.vue`。
+- 接口与类型：类型在 `src/types/agentA2a.ts`。`src/api/agent.ts` 新增 `fetchAgentA2aService`、`saveAgentA2aService`、`setAgentA2aServiceEnabled`、`fetchAgentA2aSkills`、`createAgentA2aSkill`、`updateAgentA2aSkill`、`deleteAgentA2aSkill`、`fetchAgentA2aCredentials`、`createAgentA2aCredential`、`revokeAgentA2aCredential`、`fetchAgentA2aTasks`（路径前缀 `/api/agents/{agentId}/a2a`）。`src/api/agentCollaboration.ts` 新增 `writeA2a`，授权、委派记录与找回的写入按契约返回清单或记录而不是通用回执；读取沿用 `readCollaboration` 与 `readPage`。
+- 纯逻辑在 `src/views/agent/agentA2a.ts`，两个页面共用：约定的本地试解析（须是 JSON 对象、根节点 `type: object`、只含契约 §6 的关键字、紧凑序列化后不超过 32 KiB）、各写入的请求体拼装、请求键（同一意图内容不变的重试沿用原键，服务端据此去重；写入成功或内容变化后换新键）、状态文案、一次性明文（`useOneTimeSecret`）。
+- 页面靠 `A2aServiceView.serviceId` 认出凭据清单里的「本服务」，新建凭据时默认选中它。这一项契约 §7 没有列出，是实施中补上的：它与调用凭据的 `serviceIds` 是同一写法，未建立服务时为空。服务端没有返回它时「新建凭据」不可用并在页面提示，清单里的服务只显示标识。
+- 测试：`tests/agent-a2a.test.mjs` 25 项，覆盖约定试解析与关键字子集、保留标识、请求体拼装、请求键、状态文案、一次性明文、对端设置，以及三个页面的静态结构（第五个区块、明文只在一次性对话框里、只有「核对」没有重发）。合入验证记录见 REQ-79894896 的验证证据。

@@ -345,7 +345,7 @@ watch([()=>route.fullPath,()=>auth.userName,()=>auth.token],()=> {
     <el-empty v-else-if="!cap.enabled && !loading" description="暂无协作权限或功能未启用" />
     <template v-if="cap.enabled">
       <nav><router-link v-for="[path,title] in tabs" :key="path" :class="{active:section===path}" :to="home+'/'+path">{{ title }}</router-link></nav>
-      <CollaborationControls v-if="((section==='inbox' && cap.assistance) || ['governance','peers'].includes(section))" :section="section" :teams="teams" :operate="!!cap.operate" @saved="load"/>
+      <CollaborationControls v-if="((section==='inbox' && cap.assistance) || ['governance','peers'].includes(section))" :section="section" :teams="teams" :operate="!!cap.operate" :cap="cap" @saved="load"/>
       <el-button v-if="moreTeams" :loading="fetchingTeams" @click="options(epoch,true)">加载其余授权团队</el-button>
       <CollaborationSetup v-if="!detail" :teams="teams" :cap="cap" :section="section" @saved="load"/>
       <template v-if="detail">

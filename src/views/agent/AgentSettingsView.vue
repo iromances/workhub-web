@@ -7,13 +7,15 @@ import { useAuthStore } from '@/stores/auth'
 import type { AgentDefinition, AgentOptions, AgentScheduleView } from '@/types/agent'
 import AgentConfigForm from './AgentConfigForm.vue'
 import AgentIntegrationBindingPanel from './AgentIntegrationBindingPanel.vue'
+import AgentA2AView from './AgentA2AView.vue'
 import { errorText, localTime } from './agentPresentation'
 
 /**
- * 配置子页：基本配置（名称、岗位、业务线、描述、模型与推理强度）与定时。定时挂在员工上——周期和每次要执行的内容由数字员工在对话里设置，
+ * 配置子页：基本配置（名称、岗位、业务线、描述、模型与推理强度）、定时与 A2A 服务。定时挂在员工上——周期和每次要执行的内容由数字员工在对话里设置，
  * 这里只展示并支持暂停与恢复；非归属人且无 agent:manage 时只读。
  * 组织关系（REQ-2f35ccc2）已移到独立菜单「Agent团队 → 组织关系」（REQ-16c4487d），这里只留入口并带上该员工。
  * Agent 接入（REQ-f28567e3）是第四个分区，正文与读取在 AgentIntegrationBindingPanel。
+ * A2A 服务（REQ-79894896）在第五个区块，仅在有管理员工的权限时加载。
  */
 const route = useRoute()
 const router = useRouter()
@@ -136,6 +138,18 @@ onMounted(load)
         </div>
       </header>
       <AgentIntegrationBindingPanel ref="integrationPanel" :agent-id="agentId" />
+    </section>
+
+    <section class="settings-section">
+      <header class="section-head">
+        <div>
+          <h3>A2A 服务</h3>
+          <p class="section-hint">把这名员工发布为 A2A 服务：外部系统凭调用凭据提交文本或结构化任务，任务作为员工的一轮运行执行，范围、记忆与工具都按服务设置约束。权限与开启条件由服务端校验。</p>
+        </div>
+      </header>
+      <AgentA2AView v-if="agent && canEdit" :agent="agent" :line-scopes="options.scopes" :disabled="!canEdit" />
+      <p v-else-if="agent" class="section-hint">仅员工归属人或管理员可查看和管理 A2A 服务。</p>
+      <p v-else class="section-hint">正在读取员工信息…</p>
     </section>
   </div>
 </template>

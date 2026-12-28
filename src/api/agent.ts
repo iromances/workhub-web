@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { ApiResponse, PageResponse } from '@/types/http'
 import type { AgentProcessPage, AgentProcessStep } from '@/types/agent'
 import type { AgentChatActivity, AgentConfigurationInput, AgentConfigurationModels, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentIntegrationBindingView, AgentIntegrationBindings, AgentIntegrationIdentities, AgentIntegrationIdentity, AgentIntegrationIdentityRequest, AgentIntegrationManualBindRequest, AgentIntegrationTask, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentOrganization, AgentRelationView, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView, AgentSubordinateRequest } from '@/types/agent'
+import type { A2aCredentialCreated, A2aCredentialCreateRequest, A2aCredentialView, A2aServiceSaveRequest, A2aServiceView, A2aSkillCreateRequest, A2aSkillUpdateRequest, A2aSkillView, A2aTaskPage, A2aVersionRequest } from '@/types/agentA2a'
 
 async function data<T>(call: Promise<AxiosResponse<ApiResponse<T>>>): Promise<T> {
   const response = await call
@@ -119,6 +120,33 @@ export const updateAgentMemoryEntry = (agentId: string, name: string, entry: Age
   data(http.put<ApiResponse<AgentMemoryEntry>>(`/agents/${segment(agentId)}/memory/${segment(name)}`, entry))
 export const deleteAgentMemoryEntry = (agentId: string, name: string) =>
   data(http.delete<ApiResponse<null>>(`/agents/${segment(agentId)}/memory/${segment(name)}`))
+
+/** ===== A2A 服务（REQ-79894896，路径前缀 /api/agents/{agentId}/a2a，契约 §7）===== */
+/** 服务设置、服务地址与卡片预览；未建立服务时只有 enabled=false 和可配置项。可见性同员工详情（服务端校验）。 */
+export const fetchAgentA2aService = (agentId: string) => data(http.get<ApiResponse<A2aServiceView>>(`/agents/${segment(agentId)}/a2a`))
+/** 保存服务设置；首次保存不带版本，由服务端生成服务码。 */
+export const saveAgentA2aService = (agentId: string, request: A2aServiceSaveRequest) =>
+  data(http.put<ApiResponse<A2aServiceView>>(`/agents/${segment(agentId)}/a2a`, request))
+/** 开启或停用；开启的条件由服务端逐项校验，原因在 message 里。 */
+export const setAgentA2aServiceEnabled = (agentId: string, enabled: boolean, request: A2aVersionRequest) =>
+  data(http.post<ApiResponse<A2aServiceView>>(`/agents/${segment(agentId)}/a2a/${enabled ? 'enable' : 'disable'}`, request))
+export const fetchAgentA2aSkills = (agentId: string) => data(http.get<ApiResponse<A2aSkillView[]>>(`/agents/${segment(agentId)}/a2a/skills`))
+/** 技能的增删改都返回最新的技能清单。 */
+export const createAgentA2aSkill = (agentId: string, request: A2aSkillCreateRequest) =>
+  data(http.post<ApiResponse<A2aSkillView[]>>(`/agents/${segment(agentId)}/a2a/skills`, request))
+export const updateAgentA2aSkill = (agentId: string, skillId: string, request: A2aSkillUpdateRequest) =>
+  data(http.put<ApiResponse<A2aSkillView[]>>(`/agents/${segment(agentId)}/a2a/skills/${segment(skillId)}`, request))
+export const deleteAgentA2aSkill = (agentId: string, skillId: string, request: A2aVersionRequest) =>
+  data(http.delete<ApiResponse<A2aSkillView[]>>(`/agents/${segment(agentId)}/a2a/skills/${segment(skillId)}`, { data: request }))
+/** 凭据清单只含前缀；创建响应里的 token 是唯一一次出现的明文。 */
+export const fetchAgentA2aCredentials = (agentId: string) => data(http.get<ApiResponse<A2aCredentialView[]>>(`/agents/${segment(agentId)}/a2a/credentials`))
+export const createAgentA2aCredential = (agentId: string, request: A2aCredentialCreateRequest) =>
+  data(http.post<ApiResponse<A2aCredentialCreated>>(`/agents/${segment(agentId)}/a2a/credentials`, request))
+export const revokeAgentA2aCredential = (agentId: string, credentialId: string, request: { requestKey: string }) =>
+  data(http.post<ApiResponse<A2aCredentialView[]>>(`/agents/${segment(agentId)}/a2a/credentials/${segment(credentialId)}/revoke`, request))
+/** 入站任务，按最近更新倒序分页；近期任务取第 1 页 10 条。 */
+export const fetchAgentA2aTasks = (agentId: string, query: { page?: number; size?: number } = {}) =>
+  data(http.get<ApiResponse<A2aTaskPage>>(`/agents/${segment(agentId)}/a2a/tasks`, { params: { page: query.page ?? 1, size: query.size ?? 10 } }))
 
 /** HTML 交付物预览：取回内容生成对象 URL，由调用方在 sandbox iframe 中展示并负责 revoke。 */
 export async function fetchAgentDeliverableObjectUrl(agentId: string, runId: string, deliverableId: string): Promise<string> {
