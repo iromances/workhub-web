@@ -5,6 +5,7 @@ import { fetchTestBindings, fetchTestDeployments, submitTestDeployment } from '@
 import { fetchIntakeRecords } from '@/api/intake'
 import type { TestDeployment, TestDeploymentBinding, TestDeploymentRequest } from '@/types/test-deployment'
 import type { IntakeSummary } from '@/types/work-item'
+import { initialTestTargetId, testTargetLabel, testTargetPlaceholder, testTargetSummary } from './testDeploymentTarget'
 const props = defineProps<{ intakeId: number; selectionOnly?: boolean; canPublish?: boolean; environmentCode?: string }>()
 const emit = defineEmits<{ change: [request: TestDeploymentRequest | null, environmentCode: string | null] }>()
 const allBindings = ref<TestDeploymentBinding[]>([])
@@ -49,9 +50,9 @@ async function refresh(version = generation) {
    timer = setTimeout(() => void refresh(version), 5000)
  } catch (e) { if (version === generation) error.value = e instanceof Error ? e.message : '读取发布记录失败' }
 }
-/** 环境切换或重新加载后仅在匹配绑定中重选，并清空合测需求 */
+/** 环境切换或重新加载后仅在匹配绑定中重选，并清空合测需求；目标不止一个时不默认选中 */
 watch(bindings, list => {
- selected.value = list[0]?.id ?? ''
+ selected.value = initialTestTargetId(list)
  others.value = []
 })
 watch(() => props.intakeId, async id => {
@@ -73,7 +74,7 @@ async function publish(previous?: TestDeployment) {
  const currentId = props.intakeId
  const version = generation
  try {
-  await ElMessageBox.confirm(`测试目标：${target.systemName} / ${target.serverAddress}。发布分支：${branchText}。Jenkins 会执行现有脚本平台步骤。`,
+  await ElMessageBox.confirm(`测试目标：${testTargetSummary(target)}。发布分支：${branchText}。Jenkins 会执行现有脚本平台步骤。`,
    previous ? '合入修复并重新发布测试' : '发布测试', { type: 'warning', confirmButtonText:'确认发布测试', cancelButtonText:'取消' })
  } catch { return }
  if (version !== generation) return
@@ -95,8 +96,8 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
   <el-empty v-if="!bindings.length && !error" description="当前需求尚未绑定测试发布目标" :image-size="40" />
   <template v-if="bindings.length">
    <el-form-item label="测试目标">
-    <el-select v-model="selected" style="width:100%" @change="others=[]">
-     <el-option v-for="b in bindings" :key="b.id" :value="b.id" :label="`${b.systemName} · ${b.environmentCode} · ${b.serverAddress}`" />
+    <el-select v-model="selected" style="width:100%" :placeholder="testTargetPlaceholder(bindings)" @change="others=[]">
+     <el-option v-for="b in bindings" :key="b.id" :value="b.id" :label="testTargetLabel(b)" />
     </el-select>
    </el-form-item>
    <el-form-item label="一起测试的需求">
@@ -105,7 +106,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
     </el-select>
    </el-form-item>
    <p class="test-note">{{ others.length ? '新建批次会从 master 创建测试分支，再合入各需求开发分支。' : '使用本需求的远程开发分支发布测试。' }} Bug 修复仍在开发分支，使用下方“合入修复并重新发布”沿用原测试分支。</p>
-   <el-button v-if="!selectionOnly && canPublish" type="primary" :loading="busy" :disabled="history.some(r => active(r.status))" @click="publish()">发布测试</el-button>
+   <el-button v-if="!selectionOnly && canPublish" type="primary" :loading="busy" :disabled="!binding || history.some(r => active(r.status))" @click="publish()">发布测试</el-button>
   </template>
   <template v-if="!selectionOnly">
    <el-button :disabled="busy" @click="reload">刷新发布记录</el-button>

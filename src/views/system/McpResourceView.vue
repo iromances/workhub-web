@@ -36,6 +36,7 @@ import type {
 import type { ProjectGroup, ProjectInvolvedSystem } from '@/types/work-item'
 import McpApprovalPanel from './McpApprovalPanel.vue'
 import McpGovernancePanel from './McpGovernancePanel.vue'
+import McpK8sPanel from './McpK8sPanel.vue'
 
 const authStore = useAuthStore()
 const loading = ref(false)
@@ -64,7 +65,9 @@ const catalogVisible = ref(false)
 const editingId = ref<number | null>(null)
 const originalReadPaths = ref<string[]>([])
 const editingBastionId = ref<number | null>(null)
-const activeTab = ref<'DATABASE' | 'BASTION' | 'SERVER' | 'AUDIT' | 'GOVERNANCE' | 'APPROVAL'>('DATABASE')
+const activeTab = ref<'DATABASE' | 'BASTION' | 'SERVER' | 'KUBERNETES' | 'AUDIT' | 'GOVERNANCE' | 'APPROVAL'>('DATABASE')
+/** 这些页签自带工具栏，不显示页面顶部的筛选与新增。 */
+const selfContainedTabs = ['KUBERNETES']
 const resources = ref<McpResource[]>([])
 const bastions = ref<McpBastion[]>([])
 const bastionOptions = ref<McpBastion[]>([])
@@ -236,7 +239,7 @@ async function loadBastionOptions() {
 }
 
 async function loadActiveTab() {
-  if (activeTab.value === 'GOVERNANCE' || activeTab.value === 'APPROVAL') {
+  if (activeTab.value === 'GOVERNANCE' || activeTab.value === 'APPROVAL' || activeTab.value === 'KUBERNETES') {
     return
   }
   if (activeTab.value === 'AUDIT') {
@@ -958,7 +961,7 @@ watch(
 
 <template>
   <div class="page-card mcp-page">
-    <div class="mcp-toolbar">
+    <div v-if="!selfContainedTabs.includes(activeTab)" class="mcp-toolbar">
       <el-form
         v-if="activeTab === 'DATABASE' || activeTab === 'SERVER'"
         inline
@@ -1201,6 +1204,10 @@ watch(
             </template>
           </el-table-column>
         </el-table>
+      </el-tab-pane>
+
+      <el-tab-pane label="K8s 只读诊断" name="KUBERNETES">
+        <McpK8sPanel v-if="activeTab === 'KUBERNETES'" />
       </el-tab-pane>
 
       <el-tab-pane label="审计记录" name="AUDIT">

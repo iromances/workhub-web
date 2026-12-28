@@ -2248,7 +2248,7 @@ async function submitStageAction() {
         return
       }
       if (submitTestJenkinsEnabled.value && !testDeploymentRequest.value) {
-        ElMessage.warning('当前环境未登记测试发布目标，请切换环境或关闭 Jenkins 构建')
+        ElMessage.warning('请先选择测试发布目标；当前环境没有登记目标时，可切换环境或关闭 Jenkins 构建')
         return
       }
       await confirmSubmitTest(stageActionRow.value.id, {
