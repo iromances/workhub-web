@@ -3980,11 +3980,6 @@ onMounted(loadBaseData)
 </script>
 
 <template>
-  <!-- 页标题只在枢纽风格下显示 -->
-  <div v-if="uiStyle.isHub" class="ui-page-head">
-    <h1 class="ui-page-title">需求清单</h1>
-  </div>
-
   <div class="page-card table-card intake-list-page">
     <!-- 筛选区：关键词、上线日期和按钮常显一行；点「搜索」展开禅道式条件区，先选字段再出对应控件。
          已生效的条件以标签显示在常显行下方，点 × 直接去掉并重新查询。 -->
