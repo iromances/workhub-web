@@ -149,6 +149,13 @@ html[data-style='hub'] .el-button {
   font-weight: 500;
 }
 
+/* 文字按钮（link）只有一行文字高，8px 圆角再加上 Element Plus 的外描边焦点环就成了一个胶囊，
+   看上去像个描边按钮（需求清单操作列的「操作」）。焦点环改成离文字 2px 的小圆角矩形，和页签、分页的焦点环一个形状 */
+html[data-style='hub'] .el-button.is-link:focus-visible {
+  border-radius: 4px;
+  outline-offset: 2px;
+}
+
 /* 小标签改成胶囊形，和状态标签一致 */
 html[data-style='hub'] .el-tag {
   border-radius: 999px;
