@@ -1596,8 +1596,8 @@ async function submitCreate() {
     )
     if (!active()) return
     const notice = skipped ? `。${skipped} 个附件过大未下载，请到企微审批原单查看` : ''
+    // 收录后弹窗不关：已收录的单据从未收录列表移走并取消勾选，表单里的归属配置留着，接着收录下一批。
     if (success === total) {
-      createDialogVisible.value = false
       ElMessage.success(`已收录 ${success} 张审批单，AI 将在后台整理${notice}`)
     } else {
       ElMessage.warning(`已收录 ${success}/${total} 张，剩余单据已保留，请核对后重试${notice}`)
