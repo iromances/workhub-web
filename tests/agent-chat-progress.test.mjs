@@ -225,3 +225,43 @@ test('旧服务沿用原事件，切换和重发后迟到回调失效，队列�
   messages[0].status = 'STOPPED'
   assert.equal(firstReplyingMessage(messages).id, 'm2')
 })
+
+test('执行器回执先于模型接收，旧回执不会让界面回退', () => {
+  const update = status => ({ inputs: [{ id: 'i', ordinal: 1, status }] })
+  const current = p.mergeFeedback(update('SENDING'), update('ACCEPTED'))
+  assert.equal(p.inputLabel(current.inputs[0].status, true), '执行器已收到，等待当前工具返回')
+  assert.equal(p.inputLabel(current.inputs[0].status), '执行器已收到，等待交给模型')
+  assert.equal(p.mergeFeedback(current, update('RECEIVED')).inputs[0].status, 'ACCEPTED')
+  assert.equal(p.mergeFeedback(current, update('UNCONFIRMED')).inputs[0].status, 'UNCONFIRMED')
+  assert.equal(p.mergeFeedback(update('DELIVERED'), current).inputs[0].status, 'DELIVERED')
+})
+
+test('补充与原步骤按发生顺序显示，迟到发送回执不能降级已送达或清除受阻结果', () => {
+  const input = { id: 'i', runId: 'r1', ordinal: 1, content: '改查三', status: 'DELIVERED', createdAt: '2026-12-29T10:00:01' }
+  const merged = p.mergeFeedback({ inputs: [input], outcome: 'BLOCKED', notice: '停止' },
+    { inputs: [{ ...input, status: 'RECEIVED' }] })
+  assert.equal(merged.outcome, 'BLOCKED')
+  assert.equal(merged.inputs.length, 1)
+  assert.equal(p.inputLabel(merged.inputs[0].status), '本轮已接收')
+  const rows = p.timeline([{ ...step('a', 1), startedAt: '2026-12-29T10:00:00Z' },
+    { ...step('b', 2), startedAt: '2026-12-29T10:00:02Z' }], merged.inputs)
+  assert.deepEqual(rows.map(row => row.key), ['a', 'input-i', 'b'])
+})
+
+test('补充回执与受阻结果可以跨 SSE 分片恢复，不接受其他会话的输入', async t => {
+  const frames = [
+    ['snapshot', { ...binding, processVersion: 2, through: 9 }],
+    ['feedback', { ...binding, feedback: { outcome: 'BLOCKED', inputs: [{ id: 'i', runId: 'r1', status: 'UNCONFIRMED' }] } }],
+    ['done', { ...binding, status: 'FAILED', through: 9 }],
+  ]
+  const events = await receive(t, frames)
+  assert.equal(events[1].feedback.outcome, 'BLOCKED')
+  assert.equal(events[1].feedback.inputs[0].status, 'UNCONFIRMED')
+})
+
+test('拒绝补充回执里的跨轮输入', async t => {
+  await assert.rejects(receive(t, [
+    ['snapshot', { ...binding, processVersion: 2, through: 9 }],
+    ['feedback', { ...binding, feedback: { inputs: [{ runId: 'another' }] } }],
+  ]), /补充消息与轮次不匹配/)
+})

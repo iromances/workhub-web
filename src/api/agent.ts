@@ -2,7 +2,7 @@ import type { AxiosResponse } from 'axios'
 import http from './http'
 import { useAuthStore } from '@/stores/auth'
 import type { ApiResponse, PageResponse } from '@/types/http'
-import type { AgentProcessPage, AgentProcessStep } from '@/types/agent'
+import type { AgentChatFeedback, AgentProcessPage, AgentProcessStep } from '@/types/agent'
 import type { AgentChatActivity, AgentConfigurationInput, AgentConfigurationModels, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentIntegrationBindingView, AgentIntegrationBindings, AgentIntegrationIdentities, AgentIntegrationIdentity, AgentIntegrationIdentityRequest, AgentIntegrationManualBindRequest, AgentIntegrationTask, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentOrganization, AgentRelationView, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView, AgentSubordinateRequest } from '@/types/agent'
 import type { A2aCredentialCreated, A2aCredentialCreateRequest, A2aCredentialView, A2aServiceSaveRequest, A2aServiceView, A2aSkillCreateRequest, A2aSkillUpdateRequest, A2aSkillView, A2aTaskPage, A2aVersionRequest } from '@/types/agentA2a'
 
@@ -106,8 +106,8 @@ export const fetchAgentConversation = (agentId: string, conversationId: string, 
 export const deleteAgentConversation = (agentId: string, conversationId: string, expectedVersion: number) =>
   data(http.delete<ApiResponse<null>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}`, { params: { expectedVersion } }))
 /** 发送消息：1–12000 字符；返回用户消息、空的员工消息和排队中的轮次。 */
-export const sendAgentConversationMessage = (agentId: string, conversationId: string, content: string, requestKey: string) =>
-  data(http.post<ApiResponse<AgentConversationTurn>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}/messages`, { content, requestKey }))
+export const sendAgentConversationMessage = (agentId: string, conversationId: string, content: string, requestKey: string, targetRunId?: string) =>
+  data(http.post<ApiResponse<AgentConversationTurn>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}/messages`, { content, requestKey, intent: targetRunId ? 'STEER' : 'START', targetRunId }))
 /** 重发：只对最后一条已失败或已停止的员工消息生效，原消息换新轮次。 */
 export const retryAgentConversationMessage = (agentId: string, conversationId: string, messageId: string, requestKey: string) =>
   data(http.post<ApiResponse<AgentConversationTurn>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}/messages/${segment(messageId)}/retry`, { requestKey }))
@@ -210,6 +210,7 @@ interface ProcessFrame {
 export type AgentConversationStreamEvent =
   | (ProcessFrame & { type: 'snapshot'; processVersion: number; runStatus: string; text: string; thinking: string; thinkingDurationMs: number; activities: AgentChatActivity[] })
   | { type: 'delta'; runId: string; messageId: string; text: string }
+  | { type: 'feedback'; runId: string; messageId: string; feedback: AgentChatFeedback }
   | { type: 'step'; step: AgentProcessStep }
   | { type: 'phase'; runId: string; messageId: string; label: string }
   | { type: 'heartbeat'; runId: string; through: number }
@@ -273,6 +274,10 @@ export function subscribeAgentConversationStream(
             thinkingDurationMs: numberOf(payload.thinkingDurationMs),
             activities: activities(payload.activities),
           })
+        } else if (frame.event === 'feedback') {
+          const feedback = payload.feedback as AgentChatFeedback
+          if (!Array.isArray(feedback?.inputs) || feedback.inputs.some(i => i.runId !== runId)) throw new Error('补充消息与轮次不匹配')
+          listener.onEvent({ type: 'feedback', runId, messageId: state.messageId, feedback })
         } else if (frame.event === 'step') {
           listener.onEvent({ type: 'step', step: payload as unknown as AgentProcessStep })
         } else if (frame.event === 'phase') {

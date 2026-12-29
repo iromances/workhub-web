@@ -205,8 +205,26 @@ export interface AgentProcessPage {
   elapsedMillis: number
 }
 
+export interface AgentChatInput {
+  id: string
+  runId: string
+  ordinal: number
+  sender: string
+  content: string
+  status: 'RECEIVED' | 'SENDING' | 'ACCEPTED' | 'DELIVERED' | 'UNCONFIRMED'
+  createdAt: string
+}
+
+export interface AgentChatFeedback {
+  inputs: AgentChatInput[]
+  outcome?: 'BLOCKED' | 'PARTIAL' | null
+  reasonCode?: string | null
+  notice?: string | null
+}
+
 /** 会话消息：ASSISTANT 的 content 在轮次结束后由回复写入，status 按关联轮次合成。 */
 export interface AgentConversationMessage {
+  feedback?: AgentChatFeedback | null
   id: string
   conversationId: string
   agentId: string
