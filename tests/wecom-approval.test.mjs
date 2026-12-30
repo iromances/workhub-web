@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import {
   approvalAttachmentRows,
   approvalBlockReason,
   buildWecomImport,
+  defaultDates,
   intakeAttachmentRows,
   useWecomApprovals,
 } from '../src/views/intake/wecomApproval.ts'
@@ -81,7 +83,7 @@ test('仅有超大附件也可收录，提交参数不含文件名、说明或�
   assert.equal(picker.choices.size, 0)
 })
 
-test('自动查询近七天，翻页保持时间范围和模板，去重并停止重复游标', async () => {
+test('清除申请时间后不限时间查询，翻页保持筛选，去重并停止重复游标', async () => {
   const requests = []
   const picker = useWecomApprovals({
     async search(query) {
@@ -94,12 +96,35 @@ test('自动查询近七天，翻页保持时间范围和模板，去重并停�
   const first = requests[0]
   assert.equal(first.templateType, 'OPERATIONS')
   assert.equal(first.alreadyImported, false)
-  assert.equal(first.endTime - first.startTime, 7 * 86400)
-  assert.ok(Math.abs(first.endTime - Date.now() / 1000) < 5)
+  assert.equal(first.startTime, undefined)
+  assert.equal(first.endTime, undefined)
   assert.equal(requests.length, 2)
   assert.deepEqual(requests[1], { ...first, cursor: 'same-cursor' })
   assert.deepEqual(picker.items.value.map(row => row.approvalCode), ['001', '002', '003'])
   assert.equal(picker.nextCursor.value, '')
+})
+
+test('默认近七天日期即查询范围；日期组件的默认值来自 defaultDates（REQ-84c3c058）', async () => {
+  const requests = []
+  const picker = useWecomApprovals({
+    async search(query) {
+      requests.push(query)
+      return { items: [], nextCursor: null }
+    },
+  })
+  await picker.search('OPERATIONS', defaultDates())
+  const first = requests[0]
+  assert.equal(first.templateType, 'OPERATIONS')
+  assert.ok(Math.abs(first.endTime - first.startTime - 7 * 86400) <= 1, '默认日期覆盖近七天')
+  assert.ok(Math.abs(first.endTime - Date.now() / 1000) < 5)
+})
+
+test('选择器源码提供审批编号直达预览，并在挂载时填入默认日期', () => {
+  const vue = readFileSync(new URL('../src/views/intake/WecomApprovalPicker.vue', import.meta.url), 'utf8')
+  assert.match(vue, /审批编号/)
+  assert.match(vue, /function lookup\(\)/)
+  assert.match(vue, /@keyup\.enter="lookup"/)
+  assert.match(vue, /dates\.value = defaultDates\(\)/)
 })
 
 test('时间筛选包含最后一天，超出 31 天不请求，筛选变化清空旧结果', async () => {

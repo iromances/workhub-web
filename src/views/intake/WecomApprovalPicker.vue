@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import { previewWecomApproval, searchWecomApprovals, syncWecomApprovals } from '@/api/intake'
 import type { WecomApprovalPreview, WecomApprovalSummary, WecomTemplateType } from '@/types/wecom-approval'
 import {
-  approvalAttachmentRows, approvalBlockReason, resolveWecomChoiceOwner, useWecomApprovals,
+  approvalAttachmentRows, approvalBlockReason, defaultDates, resolveWecomChoiceOwner, useWecomApprovals,
   type ApprovalChoice, type CollectionFilter,
 } from './wecomApproval'
 
@@ -30,6 +30,7 @@ const filters = [
   { label: '全部', value: 'all' },
 ]
 const templateType = ref<WecomTemplateType | ''>('')
+const approvalCode = ref('')
 const dates = ref<Date[] | null>(null)
 const {
   items, preview, nextCursor, listLoading, pendingCode, listError, previewError,
@@ -108,6 +109,14 @@ function statusName(status: number) {
   return '不可收录'
 }
 
+/** 按编号直接预览：实时读企微原单，不受列表筛选和同步进度影响（REQ-84c3c058）。 */
+function lookup() {
+  if (props.disabled) return
+  const code = approvalCode.value.trim()
+  if (!code) return
+  void select(code)
+}
+
 function refresh() {
   if (props.disabled) return
   void search(templateType.value, dates.value, filter.value)
@@ -123,7 +132,11 @@ function check(row: WecomApprovalSummary) {
   void toggle(row)
 }
 
-onMounted(refresh)
+onMounted(() => {
+  // 申请时间默认近 7 天，把具体日期填进组件，显示与查询一致（REQ-84c3c058）。
+  dates.value = defaultDates()
+  refresh()
+})
 onBeforeUnmount(reset)
 defineExpose({ blocked, count, individual, progress, collect })
 </script>
@@ -145,13 +158,29 @@ defineExpose({ blocked, count, individual, progress, collect })
           <el-option label="数据提取 / 运维" value="OPERATIONS" />
         </el-select>
       </div>
+      <div class="field code">
+        <span class="field-label">审批编号</span>
+        <el-input
+          v-model="approvalCode"
+          aria-label="审批编号"
+          placeholder="编号直接预览"
+          clearable
+          maxlength="64"
+          :disabled="disabled"
+          @keyup.enter="lookup"
+        >
+          <template #append>
+            <el-button :disabled="disabled" @click="lookup">查询</el-button>
+          </template>
+        </el-input>
+      </div>
       <div class="field dates">
         <span class="field-label">申请时间</span>
         <el-date-picker
           v-model="dates"
           type="daterange"
-          start-placeholder="近 7 天"
-          end-placeholder="今天"
+          start-placeholder="不限时间"
+          end-placeholder="不限时间"
           range-separator="至"
           :disabled="disabled"
           :disabled-date="(date: Date) => date.getTime() > Date.now()"
@@ -305,6 +334,7 @@ defineExpose({ blocked, count, individual, progress, collect })
 .field-label { color: var(--el-text-color-regular); font-size: 13px; line-height: 18px; white-space: nowrap; }
 .field.status { width: 120px; }
 .field.template, .field.approver { width: 150px; }
+.field.code { width: 230px; }
 .field.dates { width: 260px; }
 .field :deep(.el-select), .field :deep(.el-date-editor) { width: 100%; min-width: 0; box-sizing: border-box; }
 .actions { display: grid; flex: 0 1 auto; justify-items: end; gap: 6px; max-width: 320px; margin-left: auto; min-width: 0; }

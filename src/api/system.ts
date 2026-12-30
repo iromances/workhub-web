@@ -34,6 +34,14 @@ export async function fetchSystemUsers(params?: {
   return response.data.data
 }
 
+/** 只读补充当前页账号已绑定的在职资料，不触发同步、建号或停用。 */
+export async function fetchLinkedWecomProfiles(ids: number[]): Promise<WecomCandidate[]> {
+  const response = await http.get<ApiResponse<WecomCandidate[]>>('/system/users/wecom-profiles', {
+    params: { ids: ids.join(',') },
+  })
+  return response.data.data
+}
+
 export async function createSystemUser(request: SysUserSaveRequest): Promise<SysUserCreateResponse> {
   const response = await http.post<ApiResponse<SysUserCreateResponse>>('/system/users', request)
   return response.data.data

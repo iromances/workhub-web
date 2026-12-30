@@ -7,11 +7,18 @@ import type {
 
 const DAY = 86400
 
+/** 日期组件里默认显示的近 7 天：默认值填进组件，显示与查询一致（REQ-84c3c058）。 */
+export function defaultDates(): Date[] {
+  const now = Date.now()
+  return [new Date(now - 7 * DAY * 1000), new Date(now)]
+}
+
+/** 选了日期按所选范围查（显式范围仍不超过 31 天）；清空日期表示不限时间，由后端按全部返回（REQ-84c3c058）。 */
 function approvalQuery(templateType: WecomTemplateType | '', dates: Date[] | null): WecomApprovalQuery {
-  const now = Math.floor(Date.now() / 1000)
-  const startTime = dates?.length ? Math.floor(dates[0].getTime() / 1000) : now - 7 * DAY
-  const end = dates?.length ? new Date(dates[1]) : null
-  const endTime = end ? Math.min(now, Math.floor(end.setHours(23, 59, 59, 999) / 1000)) : now
+  if (!dates?.length) return { templateType: templateType || undefined }
+  const startTime = Math.floor(dates[0].getTime() / 1000)
+  const end = new Date(dates[1])
+  const endTime = Math.min(Math.floor(Date.now() / 1000), Math.floor(end.setHours(23, 59, 59, 999) / 1000))
   if (startTime >= endTime || endTime - startTime > 31 * DAY) {
     throw new Error('请选择不超过 31 天的有效时间范围')
   }

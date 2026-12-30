@@ -69,7 +69,7 @@ export function useIntakeRequestList(routeName: string, initialScope: IntakeRequ
     void loadList()
   }
 
-  /** 改了筛选条件：回到第 1 页重新查。 */
+  /** 重置、切换范围、新建或更换每页条数时回到第 1 页。 */
   function reload() {
     page.value = 1
     void loadList()

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 通报策略（REQ-8537152e）：按业务线（或全部业务线）、环境（或全部环境）、级别配置通报渠道、响应与解决时限、静默期。
- * v1.4 起是「Agent团队」下的独立菜单（AgentNotifyPolicyView）；读接口另接受菜单的权限码，增改删仍用系统预警的权限码。
+ * 「运维」下的独立菜单（AgentNotifyPolicyView）；读接口另接受菜单的权限码，增改删仍用系统预警的权限码。
  * 静默期去重、时限判定与升级都在后端：同一级别下，具体业务线、具体环境的策略优先，没有的退到全部业务线的。
  */
 import { computed, onMounted, ref } from 'vue'
@@ -16,6 +16,8 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import type { NotifyPolicy, NotifyPolicyPayload, PatrolConfigOptions } from '@/types/patrol'
 import PatrolPreviewDialog from './PatrolPreviewDialog.vue'
+import ProductionSeverityGuide from './ProductionSeverityGuide.vue'
+import PolicySeverityHint from './PolicySeverityHint.vue'
 import { TARGETS } from './patrolAssessment'
 import { severityTone } from '@/views/intake/patrolDashboard'
 import {
@@ -54,6 +56,7 @@ const rows = ref<NotifyPolicy[]>([])
 const filterLine = ref('')
 const options = ref<PatrolConfigOptions>({ businessLines: [], users: [], defaultSuppressHours: 24 })
 const dialogVisible = ref(false)
+const severityDropdownOpen = ref(false)
 const editingId = ref<number | null>(null)
 const form = ref<NotifyPolicyPayload>(emptyPolicyForm())
 
@@ -197,7 +200,8 @@ onMounted(async () => {
         </el-select>
       </el-form-item>
       <el-form-item>
-        <el-button @click="load">刷新</el-button>
+        <el-button type="primary" @click="load">查询</el-button>
+        <ProductionSeverityGuide :editable="canUpdate" />
         <el-button v-if="canPreview" @click="preview = true">分级试算</el-button>
         <el-button v-if="canCreate" type="primary" @click="openCreate">新增通报策略</el-button>
       </el-form-item>
@@ -222,7 +226,9 @@ onMounted(async () => {
       </el-table-column>
       <el-table-column label="级别" width="80">
         <template #default="{ row }">
-          <el-tag :type="severityTone(row.severity)" size="small" effect="dark">{{ row.severity }}</el-tag>
+          <PolicySeverityHint :severity="row.severity" :environment="row.environmentCode">
+            <el-tag :type="severityTone(row.severity)" size="small" effect="dark" tabindex="0" class="grade-tag">{{ row.severity }}</el-tag>
+          </PolicySeverityHint>
         </template>
       </el-table-column>
       <el-table-column label="通报渠道" min-width="150">
@@ -264,9 +270,17 @@ onMounted(async () => {
           </el-select>
         </el-form-item>
         <el-form-item label="级别">
-          <el-select v-model="form.severity" placeholder="请选择级别">
-            <el-option v-for="severity in POLICY_SEVERITIES" :key="severity" :label="severity" :value="severity" />
-          </el-select>
+          <PolicySeverityHint :severity="form.severity" :environment="form.environmentCode" :disabled="severityDropdownOpen">
+            <div class="grade-field" tabindex="0" aria-label="查看已选级别的判定标准">
+              <el-select v-model="form.severity" placeholder="请选择级别" @visible-change="severityDropdownOpen = $event">
+                <el-option v-for="severity in POLICY_SEVERITIES" :key="severity" :label="severity" :value="severity">
+                  <PolicySeverityHint :severity="severity" :environment="form.environmentCode">
+                    <span class="grade-option">{{ severity }}</span>
+                  </PolicySeverityHint>
+                </el-option>
+              </el-select>
+            </div>
+          </PolicySeverityHint>
         </el-form-item>
         <el-form-item label="目标类型">
           <el-select v-model="form.targetType" clearable placeholder="未指定时沿用原解决时限">
@@ -313,5 +327,9 @@ onMounted(async () => {
 .policy-panel { display: flex; flex-direction: column; gap: 12px; }
 .filter-form { margin-bottom: 0; }
 .line-select { width: 260px; }
+.grade-tag { cursor: help; }
+.grade-tag:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+.grade-field { width: 100%; }
+.grade-option { display: block; }
 .field-hint { margin-left: 10px; color: var(--el-text-color-secondary); font-size: 12px; }
 </style>

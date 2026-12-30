@@ -5,16 +5,29 @@ import { loadTsModule } from './load-ts-module.mjs'
 
 const config = await loadTsModule(new URL('../src/views/ops/patrol/signalConfig.ts', import.meta.url))
 
-test('待核实是独立查询条件，不能覆盖已停止等信号状态；标噪声范围限定到业务线与环境', () => {
-  assert.equal(config.INCIDENT_FILTERS.find(item => item.code === 'UNVERIFIED').label, '待核实')
-  assert.equal(config.INCIDENT_STATUSES.some(item => item.code === 'UNVERIFIED'), false)
-  assert.equal(config.incidentStatusLabel('STOPPED'), '已停止')
+test('趋势坐标和登记时间用同一时区，兼容带时区时间与无时区 UTC', () => {
+  const instant = Date.UTC(2026, 11, 27, 11, 5, 7)
+  for (const value of ['2026-12-27T11:05:07', '2026-12-27T11:05:07Z', '2026-12-27T19:05:07+08:00']) {
+    assert.equal(config.utcMillis(value), instant)
+    assert.equal(config.formatUtc(value), config.formatUtc(new Date(instant).toISOString()))
+  }
+  assert.ok(Number.isNaN(config.utcMillis(null)))
+  assert.equal(config.formatUtc(undefined), '')
+})
+
+test('事件筛选只保留生命周期，标噪声范围限定到业务线与环境', () => {
+  assert.deepEqual(config.INCIDENT_FILTERS.map(item => [item.code, item.label]), [
+    ['DISCOVERED', '新增'], ['RECURRENT', '复现'], ['LIVE', '活跃'],
+    ['SPIKE', '激增'], ['FALLING', '回落'], ['STOPPED', '已处理'],
+  ])
+  assert.deepEqual(config.defaultIncidentStatuses(), ['DISCOVERED', 'RECURRENT', 'LIVE', 'SPIKE', 'FALLING'])
+  assert.equal(config.incidentStatusLabel('STOPPED'), '已处理')
   assert.match(config.categoryDescription('NOISE'), /同一业务线、同一环境/)
 })
 
 test('事件的状态、原因、核实结论与批次状态都有文案，未知值原样显示', () => {
   assert.equal(config.incidentStatusLabel('ACTIVE'), '活跃')
-  assert.equal(config.incidentStatusLabel('DISMISSED'), '已标噪声')
+  assert.equal(config.dispositionLabel('NOISE'), '已标噪声')
   assert.equal(config.incidentStatusTone('ACTIVE'), 'warning')
   assert.equal(config.incidentReasonLabel('HARD_SIGNAL'), '硬信号')
   assert.equal(config.incidentReasonLabel('STEADY'), '慢性')
@@ -55,6 +68,30 @@ test('事件标题：状态类取监测类型与对象，日志类依次取消�
   assert.equal(config.firstLine(null), '')
 })
 
+test('事件标题：xxl-job 任务失败显示「任务名 · 事件描述」，任务名不带编号；其他来源不变', () => {
+  const description = 'Cannot invoke "Order.getId()" because "order" is null'
+  const base = { signalType: 'LOG', monitorType: null, objectKey: null, exceptionClass: 'java.lang.NullPointerException', messageTemplate: description, representativeMessage: null, loggerName: 'job#23 日终对账' }
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'XXL_JOB_TASK' }), `日终对账 · ${description}`)
+  // 描述为空，或和任务名一样时，只显示任务名
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'XXL_JOB_TASK', exceptionClass: null, messageTemplate: null }), '日终对账')
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'XXL_JOB_TASK', messageTemplate: '日终对账' }), '日终对账')
+  // logger 位不是任务（为空或没有中文名）时退回通用显示
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'XXL_JOB_TASK', loggerName: null }), description)
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'XXL_JOB_TASK', loggerName: 'job#23' }), description)
+  // 静默任务太多时合成的整库事件：标题不是任务格式，原样当作任务名
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'XXL_JOB_TASK', loggerName: '整库任务' }), `整库任务 · ${description}`)
+  // ELK 等其他来源的标题与改动前一致
+  assert.equal(config.incidentTitle({ ...base, sourceCode: 'ELK' }), description)
+  assert.equal(config.incidentTitle({ ...base, sourceCode: null }), description)
+  assert.equal(config.taskName('job#23 日终对账'), '日终对账')
+  assert.equal(config.taskName(' job#23   '), '')
+  assert.equal(config.taskName('cn.demo.PayService'), 'cn.demo.PayService')
+  assert.equal(config.taskName(null), '')
+  assert.equal(config.isTaskFailureIncident({ sourceCode: 'XXL_JOB_TASK' }), true)
+  assert.equal(config.isTaskFailureIncident({ sourceCode: 'XXL_JOB' }), false)
+  assert.equal(config.isTaskFailureIncident(null), false)
+})
+
 test('事件标题：正文里的 Cause: 与 ### 不动，只有 MyBatis 包装头才拆', () => {
   assert.equal(config.headlineText('下单失败，Cause: 余额不足'), '下单失败，Cause: 余额不足')
   assert.equal(config.headlineText('### 绑卡申请异常,{}'), '绑卡申请异常')
@@ -84,8 +121,8 @@ test('来源引用与等待状态', () => {
   assert.equal(config.dutyGeneration('SIGNAL:BL000012:PROD'), '')
   assert.equal(config.dutyGeneration(null), '')
   const incident = { status: 'ACTIVE', pendingDispatch: true, nextDispatchAt: null }
-  assert.equal(config.waitingText(incident), '攒批中')
-  assert.match(config.waitingText({ ...incident, nextDispatchAt: '2026-12-19T03:00:00' }), /^等重派，.+ 后$/)
+  assert.equal(config.waitingText(incident), '等待安排核实')
+  assert.match(config.waitingText({ ...incident, nextDispatchAt: '2026-12-19T03:00:00' }), /^.+ 后可再次安排核实$/)
   assert.equal(config.waitingText(incident, { status: 'QUEUED' }), '排队等巡检员工')
   assert.equal(config.waitingText(incident, { status: 'RUNNING' }), '巡检员工核实中')
   assert.equal(config.waitingText({ ...incident, status: 'STOPPED' }), '')
@@ -158,7 +195,7 @@ test('信号源表单：编码、名称、形态、采集方式与周期', () =>
   assert.equal(config.validateSourceForm('NEW', { ...form, defaultIntervalSeconds: null }), '定时采集的信号源必须填写采集周期（秒）')
   assert.equal(config.validateSourceForm('NEW', { ...form, collectMode: 'PUSH', defaultIntervalSeconds: null }), '')
   assert.equal(config.validateSourceForm('NEW', { ...form, collectMode: 'PUSH', defaultIntervalSeconds: -1 }), '采集周期须是正整数（秒）')
-  assert.deepEqual(config.BUILT_IN_SOURCES, ['ELK', 'ELK_SLOW_SQL', 'XXL_JOB'])
+  assert.deepEqual(config.BUILT_IN_SOURCES, ['ELK', 'ELK_SLOW_SQL', 'XXL_JOB', 'XXL_JOB_TASK'], 'xxl-job 任务失败也是平台已有来源：不能删除，只能停用')
 })
 
 test('归并特例：追加替换的 JSON 形态与正则可编译', () => {
@@ -180,4 +217,28 @@ test('巡检任务的范围文案', () => {
   assert.equal(config.taskScopeText({ batchId: 7, windowStart: null, windowEnd: null, serviceName: null }), '批次 #7')
   assert.match(config.taskScopeText({ batchId: null, windowStart: '2026-12-19T01:00:00', windowEnd: '2026-12-19T02:00:00', serviceName: null }), / 至 /)
   assert.equal(config.taskScopeText({ batchId: null, windowStart: null, windowEnd: null, serviceName: 'demo-pay' }), 'demo-pay')
+})
+
+test('事件阶段由服务端返回，激增和回落属于活跃，复现不需要安静期', () => {
+  assert.equal(config.incidentStatusLabel('DISCOVERED'), '新增')
+  assert.equal(config.incidentStatusLabel('SPIKE'), '激增')
+  assert.equal(config.incidentStatusLabel('FALLING'), '回落')
+  assert.equal(config.incidentStatusLabel('RECURRENT'), '复现')
+  assert.equal(config.SIGNAL_PARAM_FIELDS.some(item => item.key === 'recurrentQuietDays'), false)
+  assert.equal(config.canResolveSignal({ status: 'ACTIVE', sourceCode: 'ELK' }), true)
+  assert.equal(config.canResolveSignal({ status: 'STOPPED', sourceCode: 'ELK' }), false)
+  assert.equal(config.canResolveSignal({ status: 'ACTIVE', sourceCode: 'XXL_JOB_TASK' }), false)
+  assert.match(config.stopCondition({ status: 'ACTIVE', sourceCode: 'ELK' }), /确认已解决/)
+  assert.match(config.stopCondition({ status: 'ACTIVE', sourceCode: 'XXL_JOB_TASK', representativeMessage: '调度失败：失败' }), /后续调度成功/)
+})
+
+test('事件编号跨轮次不变，历史含并入记录，兼容原接口，已并入不作为处置阶段', () => {
+  const incident = { id: 25, summary: { eventId: 3, latestIncidentId: 25, roundCount: 20, mergedCount: 2 } }
+  assert.equal(config.signalEventId(incident), 3)
+  assert.equal(config.signalEventId({ id: 25 }), 25)
+  assert.equal(config.signalHistoryTotal({ incident, historyTotal: 21, history: [] }), 21)
+  assert.equal(config.signalHistoryTotal({ incident: { id: 25 }, history: [{ id: 1 }] }), 1)
+  assert.equal(config.incidentStatusLabel('MERGED'), '已并入')
+  assert.equal(config.INCIDENT_FILTERS.some(row => row.code === 'MERGED'), false)
+  assert.equal(config.canResolveSignal({ status: 'MERGED', sourceCode: 'ELK' }), false)
 })

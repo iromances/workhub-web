@@ -11,7 +11,7 @@ export const eventLabels: Record<string, string> = {
   CHAT_ACTIVITY: '过程活动', CHAT_THINKING: '模型思考', CHAT_USAGE: '模型用量',
   REPORT_SUBMITTED: '提交正式报告', BUSINESS_MONITOR_SUBMITTED: '已提交业务监测场景', BUSINESS_MONITOR_RESULT: '业务监测规则结果',
   DELIVERY_VERIFIED: '代码交付核验', TICKET_DEV_SETTLED: '迭代工单开发交付结论',
-  CANCEL_REQUESTED: '请求停止', RECOVERY: '失联恢复检查', ...statusLabels,
+  CANCEL_REQUESTED: '请求停止', RECOVERY: '失联恢复检查', AI_KEY_RESOLVED: '确定本轮密钥', ...statusLabels,
 }
 /** 后端时间为 UTC 且不带时区标记（LocalDateTime）；带偏移的原样解析。 */
 export function localTime(value: string | null | undefined): string {

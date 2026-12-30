@@ -127,6 +127,8 @@ export interface IterationTicket {
   sourceReportId: string | null
   signature: string | null
   problemSummary: string | null
+  /** 巡检详情从当前关联报告读取，旧接口或无法核实时可缺省。 */
+  readonly impactSummary?: string | null
   evidenceSummary: string | null
   rootCause: string | null
   fixSuggestion: string | null
@@ -239,6 +241,8 @@ export interface IterationTicketQuery {
   devOwner?: string
   /** 只看未指派研发负责人的工单。 */
   devUnassigned?: boolean
+  /** 按工单编号精确筛选（信号事件等入口跳转时带入）。 */
+  ticketId?: number
   page?: number
   pageSize?: number
 }
@@ -288,6 +292,7 @@ export interface IterationTicketUpdatePayload {
 }
 
 export interface IterationTicketTransitionPayload {
+  resolveSignal?: boolean
   expectedVersion: number
   action: IterationTicketAction
   targetStatus?: string

@@ -3,6 +3,7 @@ import test from 'node:test'
 import { ref } from 'vue'
 
 import { useMcpSession } from '../src/stores/mcpSession.ts'
+import { buildMcpInstallInstruction } from '../src/views/system/mcpInstallInstruction.ts'
 import { creationBlockedReason, preferredClientTier } from '../src/views/system/mcpPersonalToken.ts'
 
 const context = {
@@ -13,18 +14,18 @@ const context = {
   mcpEndpoint: 'https://workhub.example.com/api/mcp/runtime',
 }
 
-test('个人令牌首选已授权的内网等级，不给仅云端或无授权用户补等级', () => {
+test('MCP 令牌首选已授权的内网等级，不给仅云端或无授权用户补等级', () => {
   assert.equal(preferredClientTier(context.clientTiers), 'INTERNAL_CLIENT')
   assert.equal(preferredClientTier(['EXTERNAL_CLOUD_AI']), 'EXTERNAL_CLOUD_AI')
   assert.equal(preferredClientTier([]), '')
 })
 
-test('创建需要双开关和至少一个有效等级，已有记录不改变创建资格', () => {
+test('创建只需要双开关：没有客户端授权也允许创建，使用时由服务端提示（2026-12-26 用户结论）', () => {
   assert.equal(creationBlockedReason(context), '')
   assert.equal(creationBlockedReason({ ...context, hasTokens: false }), '')
   assert.match(creationBlockedReason({ ...context, externalMcpEnabled: false }), /外部 MCP/)
   assert.match(creationBlockedReason({ ...context, patEnabled: false }), /已关闭/)
-  assert.match(creationBlockedReason({ ...context, clientTiers: [] }), /授权/)
+  assert.equal(creationBlockedReason({ ...context, clientTiers: [] }), '')
 })
 
 test('仅自助账号无需资源查看权限，关闭功能后仍能管理本人历史记录', async () => {
@@ -82,4 +83,17 @@ test('本人状态请求失败不授予资源权限，可重试且局部刷新�
   await mcp.refresh()
   assert.equal(mcp.context, context)
   assert.equal(mcp.canViewResources, false)
+})
+
+test('MCP 安装指令带上地址和令牌，并交代 AI 只写进本机配置', () => {
+  const text = buildMcpInstallInstruction('http://10.0.0.8:8080/api/mcp/runtime', 'wh_pat_example')
+  assert.match(text, /地址：http:\/\/10\.0\.0\.8:8080\/api\/mcp\/runtime/)
+  assert.match(text, /Authorization: Bearer wh_pat_example/)
+  assert.match(text, /不要写进任何项目仓库/)
+})
+
+test('令牌明文拿不到时，安装指令里放占位符', () => {
+  const text = buildMcpInstallInstruction('http://10.0.0.8:8080/api/mcp/runtime', null)
+  assert.match(text, /Authorization: Bearer <你的 MCP 令牌>/)
+  assert.doesNotMatch(text, /null|undefined/)
 })

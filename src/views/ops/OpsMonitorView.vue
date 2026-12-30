@@ -423,11 +423,6 @@ async function loadLogs() {
   }
 }
 
-async function searchLogs() {
-  logFilters.page = 1
-  await loadLogs()
-}
-
 async function handleLogPageChange(page: number) {
   logFilters.page = page
   await loadLogs()
@@ -699,11 +694,6 @@ async function loadMqDetail() {
   } finally {
     mqDetailLoading.value = false
   }
-}
-
-async function searchMqMessages() {
-  mqMessageFilters.page = 1
-  await loadMqDetail()
 }
 
 async function handleMqPageChange(page: number) {
@@ -980,7 +970,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <el-form inline class="log-filter-form" @submit.prevent="searchLogs">
+    <el-form inline class="log-filter-form" @submit.prevent="loadLogs">
       <el-form-item label="执行日期">
         <el-date-picker
           v-model="logFilters.dateRange"
@@ -1015,7 +1005,7 @@ onMounted(async () => {
         <el-input v-model="logFilters.executorAppName" clearable placeholder="appName" style="width: 150px" />
       </el-form-item>
       <el-form-item>
-        <el-button type="primary" :loading="detailLoading" @click="searchLogs">查询</el-button>
+        <el-button type="primary" :loading="detailLoading" @click="loadLogs">查询</el-button>
       </el-form-item>
     </el-form>
 
@@ -1159,7 +1149,7 @@ onMounted(async () => {
       </el-table-column>
     </el-table>
 
-    <el-form inline class="log-filter-form" @submit.prevent="searchMqMessages">
+    <el-form inline class="log-filter-form" @submit.prevent="loadMqDetail">
       <el-form-item label="日期">
         <el-date-picker
           v-model="mqMessageFilters.dateRange"
@@ -1185,7 +1175,7 @@ onMounted(async () => {
         <el-input v-model="mqMessageFilters.queueKeyword" clearable placeholder="queue" style="width: 160px" />
       </el-form-item>
       <el-form-item>
-        <el-button type="primary" :loading="mqDetailLoading" @click="searchMqMessages">查询</el-button>
+        <el-button type="primary" :loading="mqDetailLoading" @click="loadMqDetail">查询</el-button>
       </el-form-item>
     </el-form>
 

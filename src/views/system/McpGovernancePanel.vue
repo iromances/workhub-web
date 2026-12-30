@@ -371,7 +371,7 @@ onMounted(loadAll)
             </el-form-item>
           </el-col>
           <el-col :xs="12" :sm="12" :md="6">
-            <el-form-item label="个人令牌(PAT)兜底">
+            <el-form-item label="MCP 令牌(PAT)">
               <el-switch v-model="configForm.patEnabled" active-text="允许" inactive-text="关闭" />
             </el-form-item>
           </el-col>

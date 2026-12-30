@@ -168,7 +168,7 @@ onMounted(load)
 
 <template>
   <div class="checklist-panel">
-    <el-form inline class="filter-form" @submit.prevent>
+    <el-form inline class="filter-form" @submit.prevent="load">
       <el-form-item label="业务线">
         <el-select v-model="query.businessLineCode" placeholder="不限业务线" clearable filterable class="line-select" @change="query.environmentCode = ''">
           <el-option v-for="line in scopeLines" :key="line.code" :label="businessLineLabel(line.code, line.name)" :value="line.code" />
@@ -184,7 +184,7 @@ onMounted(load)
         <span v-if="pendingCount > 0" class="field-hint">{{ pendingCount }} 条</span>
       </el-form-item>
       <el-form-item>
-        <el-button @click="load">刷新</el-button>
+        <el-button type="primary" @click="load">查询</el-button>
         <el-button v-if="canCreate" type="primary" @click="openCreate">新增检查项</el-button>
       </el-form-item>
     </el-form>

@@ -70,7 +70,8 @@ test('切换审批人沿用上一次的模板、时间和收录状态，按账�
   assert.equal(requests[2].approverUserid, undefined)
   assert.equal(requests[2].mineOnly, undefined)
   assert.equal(picker.approver.value, '')
-  assert.deepEqual(Object.keys(requests[2]).sort(), ['cursor', 'endTime', 'startTime', 'templateType'])
+  // REQ-84c3c058：清除申请时间后不带时间字段，由后端按不限时间返回。
+  assert.deepEqual(Object.keys(requests[2]).sort(), ['cursor', 'templateType'])
 })
 
 test('立即同步执行后按当前条件重新查询，跳过时只返回说明', async () => {

@@ -1,6 +1,5 @@
 import type { ApiResponse, PageResponse } from '@/types/http'
 import type {
-  McpAccess,
   McpApprovalItem,
   McpAuditEntry,
   McpBastion,
@@ -9,6 +8,13 @@ import type {
   McpBastionSaveRequest,
   McpCapabilityGroupSummary,
   McpCatalog,
+  McpK8sCluster,
+  McpK8sClusterConnectionTestRequest,
+  McpK8sClusterSaveRequest,
+  McpK8sConnectionTestResult,
+  McpK8sTarget,
+  McpK8sTargetConnectionTestRequest,
+  McpK8sTargetSaveRequest,
   McpDatabaseConnectionTestRequest,
   McpDatabaseConnectionTestResult,
   McpGovernanceConfig,
@@ -19,7 +25,6 @@ import type {
   McpPersonalToken,
   McpPersonalTokenContext,
   McpPersonalTokenCreateResponse,
-  McpPluginBundle,
   McpResource,
   McpResourceSaveRequest,
   McpResourceType,
@@ -92,6 +97,63 @@ export async function testMcpServerConnection(
   return response.data.data
 }
 
+export async function fetchMcpK8sClusters(): Promise<McpK8sCluster[]> {
+  const response = await http.get<ApiResponse<PageResponse<McpK8sCluster>>>('/mcp/k8s/clusters')
+  return response.data.data.items
+}
+
+export async function createMcpK8sCluster(request: McpK8sClusterSaveRequest): Promise<McpK8sCluster> {
+  const response = await http.post<ApiResponse<McpK8sCluster>>('/mcp/k8s/clusters', request)
+  return response.data.data
+}
+
+export async function updateMcpK8sCluster(id: number, request: McpK8sClusterSaveRequest): Promise<McpK8sCluster> {
+  const response = await http.put<ApiResponse<McpK8sCluster>>(`/mcp/k8s/clusters/${id}`, request)
+  return response.data.data
+}
+
+export async function deleteMcpK8sCluster(id: number): Promise<void> {
+  await http.delete<ApiResponse<void>>(`/mcp/k8s/clusters/${id}`)
+}
+
+export async function testMcpK8sClusterConnection(
+  request: McpK8sClusterConnectionTestRequest,
+): Promise<McpK8sConnectionTestResult> {
+  const response = await http.post<ApiResponse<McpK8sConnectionTestResult>>('/mcp/k8s/clusters/test-connection', request)
+  return response.data.data
+}
+
+export async function fetchMcpK8sTargets(params?: {
+  businessLineCode?: string
+  environmentCode?: string
+  enabledOnly?: boolean
+}): Promise<McpK8sTarget[]> {
+  const response = await http.get<ApiResponse<PageResponse<McpK8sTarget>>>('/mcp/k8s/targets', { params })
+  return response.data.data.items
+}
+
+export async function createMcpK8sTarget(request: McpK8sTargetSaveRequest): Promise<McpK8sTarget> {
+  const response = await http.post<ApiResponse<McpK8sTarget>>('/mcp/k8s/targets', request)
+  return response.data.data
+}
+
+export async function updateMcpK8sTarget(id: number, request: McpK8sTargetSaveRequest): Promise<McpK8sTarget> {
+  const response = await http.put<ApiResponse<McpK8sTarget>>(`/mcp/k8s/targets/${id}`, request)
+  return response.data.data
+}
+
+export async function deleteMcpK8sTarget(id: number): Promise<void> {
+  await http.delete<ApiResponse<void>>(`/mcp/k8s/targets/${id}`)
+}
+
+/** 已保存目标的只读探测：核对命名空间可读、已登记的工作负载都存在。 */
+export async function testMcpK8sTargetConnection(
+  request: McpK8sTargetConnectionTestRequest,
+): Promise<McpK8sConnectionTestResult> {
+  const response = await http.post<ApiResponse<McpK8sConnectionTestResult>>('/mcp/k8s/targets/test-connection', request)
+  return response.data.data
+}
+
 export async function createMcpResource(request: McpResourceSaveRequest): Promise<McpResource> {
   const response = await http.post<ApiResponse<McpResource>>('/mcp/resources', request)
   return response.data.data
@@ -108,11 +170,6 @@ export async function deleteMcpResource(id: number): Promise<void> {
 
 export async function fetchMcpCatalog(): Promise<McpCatalog> {
   const response = await http.get<ApiResponse<McpCatalog>>('/mcp/catalog')
-  return response.data.data
-}
-
-export async function fetchMcpAccess(): Promise<McpAccess> {
-  const response = await http.get<ApiResponse<McpAccess>>('/mcp/access')
   return response.data.data
 }
 
@@ -204,7 +261,7 @@ export async function revokeMcpOAuthSession(id: number): Promise<void> {
 }
 
 function unwrapPersonalTokenResponse<T>(result: ApiResponse<T>): T {
-  if (result.code !== 0) throw new Error(result.message || '个人访问令牌操作失败')
+  if (result.code !== 0) throw new Error(result.message || 'MCP 令牌操作失败')
   return result.data
 }
 
@@ -230,11 +287,6 @@ export async function createMyMcpPersonalToken(request: {
 export async function revokeMyMcpPersonalToken(id: number): Promise<void> {
   const response = await http.post<ApiResponse<void>>(`/mcp/personal-tokens/${id}/revoke`)
   unwrapPersonalTokenResponse(response.data)
-}
-
-export async function fetchMcpPluginBundle(): Promise<McpPluginBundle> {
-  const response = await http.get<ApiResponse<McpPluginBundle>>('/mcp/access/plugin-bundle')
-  return response.data.data
 }
 
 export async function fetchMcpApprovals(status?: string): Promise<McpApprovalItem[]> {

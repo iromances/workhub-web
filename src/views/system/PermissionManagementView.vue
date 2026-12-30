@@ -423,7 +423,7 @@ function apiMessage(error: unknown, fallback: string) {
   return typeof message === 'string' && message ? message : fallback
 }
 
-// 第一次切到「菜单与按钮」时再加载目录；之后由刷新和每次写入后的重载维护
+// 第一次切到「菜单与按钮」时再加载目录；之后由查询和每次写入后的重载维护
 watch(
   activeTab,
   (value) => {
@@ -442,7 +442,6 @@ onMounted(() => {
 <template>
   <div class="page-card permission-page">
     <div class="page-toolbar">
-      <h2 class="page-title">权限管理</h2>
       <p class="page-subtitle">
         行是目录、菜单、按钮，列是角色。勾选立即生效并写入「权限审计」：勾选按钮会补上它的菜单和目录，取消目录或菜单会一并取消其下全部权限。
       </p>
@@ -472,7 +471,7 @@ onMounted(() => {
             <el-switch v-model="includeDisabled" @change="loadMatrix" />
           </el-form-item>
           <el-form-item>
-            <el-button @click="loadMatrix">刷新</el-button>
+            <el-button type="primary" @click="loadMatrix">查询</el-button>
           </el-form-item>
         </el-form>
 
@@ -574,7 +573,7 @@ onMounted(() => {
             <el-button type="primary" @click="openCreate('DIR')">新增目录</el-button>
             <el-button type="primary" @click="openCreate('MENU')">新增菜单</el-button>
             <el-button type="primary" @click="openCreate('BUTTON')">新增按钮</el-button>
-            <el-button @click="loadCatalog">刷新</el-button>
+            <el-button type="primary" @click="loadCatalog">查询</el-button>
           </el-form-item>
         </el-form>
 

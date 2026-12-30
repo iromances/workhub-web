@@ -214,15 +214,6 @@ async function loadScenarios() {
   }
 }
 
-async function search() {
-  await loadAll()
-}
-
-async function searchConfigRuns() {
-  configRunFilters.page = 1
-  await loadConfigRuns()
-}
-
 async function changeConfigRunPage(page: number) {
   configRunFilters.page = page
   await loadConfigRuns()
@@ -852,15 +843,14 @@ onMounted(() => {
 <template>
   <div class="accounting-page">
     <section class="page-card">
-      <el-form inline class="filter-form" @submit.prevent="search">
+      <el-form inline class="filter-form" @submit.prevent="loadAll">
         <el-form-item label="业务线">
           <el-select v-model="filters.businessLineCode" clearable placeholder="全部业务线" style="width: 220px">
             <el-option v-for="item in businessLineOptions" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="search">查询</el-button>
-          <el-button :loading="loading" @click="loadAll">刷新</el-button>
+          <el-button type="primary" :loading="loading" @click="loadAll">查询</el-button>
           <el-button v-if="canManage" @click="openCreateConfig">新增配置</el-button>
           <el-button v-if="canRun" type="primary" @click="openManual()">手动核对</el-button>
         </el-form-item>
@@ -1202,7 +1192,7 @@ onMounted(() => {
           </el-table>
         </el-tab-pane>
       <el-tab-pane label="核对批次" name="runs">
-        <el-form inline class="filter-form" @submit.prevent="searchConfigRuns">
+        <el-form inline class="filter-form" @submit.prevent="loadConfigRuns">
           <el-form-item label="批次状态">
             <el-select v-model="configRunFilters.status" clearable placeholder="全部状态" style="width: 150px">
               <el-option label="等待执行" value="PENDING" />
@@ -1214,7 +1204,7 @@ onMounted(() => {
             </el-select>
           </el-form-item>
           <el-form-item>
-            <el-button type="primary" @click="searchConfigRuns">查询</el-button>
+            <el-button type="primary" @click="loadConfigRuns">查询</el-button>
           </el-form-item>
         </el-form>
         <el-table v-loading="configRunLoading" :data="configRuns" row-key="id" empty-text="暂无核对批次">

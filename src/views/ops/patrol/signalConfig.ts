@@ -7,6 +7,7 @@ import type {
   SignalConfigOptions,
   SignalConfigPayload,
   SignalIncident,
+  SignalIncidentPhase,
   SignalIncidentReason,
   SignalIncidentStatus,
   SignalMergeRulePayload,
@@ -22,24 +23,59 @@ import { ALL_BUSINESS_LINES, environmentLabel, scopeLabel } from './patrolConfig
  * 分流判定、攒批与去重全部在后端，这里不重复实现。
  */
 
-export const INCIDENT_STATUSES: { code: SignalIncidentStatus; label: string; tone: 'success' | 'info' | 'warning' }[] = [
+export const INCIDENT_STATUSES: { code: SignalIncidentPhase; label: string; tone: 'success' | 'info' | 'warning' | 'danger' | 'primary' }[] = [
+  { code: 'DISCOVERED', label: '新增', tone: 'primary' },
+  { code: 'RECURRENT', label: '复现', tone: 'danger' },
   { code: 'ACTIVE', label: '活跃', tone: 'warning' },
-  { code: 'STOPPED', label: '已停止', tone: 'info' },
-  { code: 'DISMISSED', label: '已标噪声', tone: 'success' },
+  { code: 'SPIKE', label: '激增', tone: 'danger' },
+  { code: 'FALLING', label: '回落', tone: 'primary' },
+  { code: 'STOPPED', label: '已处理', tone: 'info' },
 ]
 
-/** 待核实可以包含已停止的物理信号，不改变事件本身的状态。 */
-export const INCIDENT_FILTERS = [...INCIDENT_STATUSES, { code: 'UNVERIFIED', label: '待核实' }]
+const DISPOSITIONS: Record<string, string> = {
+  NOISE: '已标噪声', MANUAL: '手动解决', TICKET: '工单解决',
+  AUTO: '自动恢复', VERIFIED: '核实通过', SILENCE: '静默结束',
+}
+
+export function dispositionLabel(value: string | null): string {
+  return value && DISPOSITIONS[value] || '未记录'
+}
+
+export const INCIDENT_FILTERS = INCIDENT_STATUSES.map(({ code, label }) => ({
+  code: code === 'ACTIVE' ? 'LIVE' : code,
+  label,
+}))
+
+export function defaultIncidentStatuses(): string[] {
+  return INCIDENT_FILTERS.filter(item => item.code !== 'STOPPED').map(item => item.code)
+}
+
+export function canResolveSignal(incident: Pick<SignalIncident, 'status' | 'sourceCode'>): boolean {
+  return incident.status === 'ACTIVE' && (incident.sourceCode === 'ELK' || incident.sourceCode === 'ELK_SLOW_SQL')
+}
+
+export function stopCondition(incident: SignalIncident): string {
+  if (incident.status !== 'ACTIVE') return ''
+  if (canResolveSignal(incident)) return '在事件上确认已解决，或由工单确认解决、上线后原环境复查通过。没有新日志也会保留本轮事件。'
+  if (incident.signalType === 'STATE') return '同一监测对象连续两次检查正常后自动停止。'
+  if (incident.sourceCode !== 'XXL_JOB_TASK') return '按该来源配置的静默时间或核实结果停止。'
+  if (incident.loggerName === '采集通道不可用') return '同一环境全部受影响的采集目标连续两轮成功后自动停止。'
+  const message = incident.representativeMessage || ''
+  if (message.startsWith('卡死')) return '原卡死执行已有最终结果，且同任务没有其他卡死实例。失败结果另行跟进。'
+  if (message.startsWith('调度停摆')) return '任务重新触发且不再静默后自动停止。停用或查不到任务不算恢复。'
+  if (message.startsWith('调度失败')) return '同一任务后续调度成功后自动停止。执行失败单独跟进。'
+  return '同一任务后续执行成功后自动停止。仅调度成功仍需等待执行结果。'
+}
 
 /** 分流原因：平台为什么派人（或不派）。 */
 export const INCIDENT_REASONS: { code: SignalIncidentReason; label: string; description: string }[] = [
-  { code: 'HARD_SIGNAL', label: '硬信号', description: 'xxljob 任务执行失败等，立即通报并派人核实' },
+  { code: 'HARD_SIGNAL', label: '硬信号', description: '白名单里的监测类型翻转为失败：立刻派人核实，开了直通通报还会立即通报值班人' },
   { code: 'SPIKE', label: '激增', description: '短时间内次数超过激增阈值' },
   { code: 'NEW', label: '新问题', description: '窗口内第一次出现的指纹' },
-  { code: 'RECURRENT', label: '复发', description: '已知指纹安静一段时间后再次出现' },
+  { code: 'RECURRENT', label: '复现', description: '同一环境、同一问题在前一轮停止后再次出现' },
   { code: 'KNOWN', label: '已知问题', description: '已有未关闭的工单或归为已知问题，不派人' },
   { code: 'STEADY', label: '慢性', description: '连续多天出现且数量稳定，不派人' },
-  { code: 'NONE', label: '不派人', description: '核实过且没有激增，不再派' },
+  { code: 'NONE', label: '无需派人', description: '核实过且没有激增，也没有其他要派人的理由' },
 ]
 
 export const VERIFICATION_RESULTS: { code: SignalVerificationResult; label: string; tone: 'success' | 'warning' | 'info' }[] = [
@@ -86,7 +122,16 @@ function tone<T extends string>(list: { code: T; tone: string }[], code: T | str
   return list.find(item => item.code === code)?.tone || 'info'
 }
 
-export const incidentStatusLabel = (status: SignalIncidentStatus | string | null | undefined) => label(INCIDENT_STATUSES, status)
+/** 已并入仅出现在证据或旧批次里，不作为事件阶段参与筛选。 */
+export const incidentStatusLabel = (status: SignalIncidentStatus | string | null | undefined) =>
+  status === 'MERGED' ? '已并入' : label(INCIDENT_STATUSES, status)
+
+export const signalEventId = (row: Pick<SignalIncident, 'id' | 'summary'>) => row.summary?.eventId ?? row.id
+
+export function signalHistoryTotal(detail: { historyTotal?: number; history: unknown[] }): number {
+  return detail.historyTotal ?? detail.history.length
+}
+
 export const incidentStatusTone = (status: SignalIncidentStatus | string | null | undefined) => tone(INCIDENT_STATUSES, status)
 export const incidentReasonLabel = (reason: SignalIncidentReason | string | null | undefined) => label(INCIDENT_REASONS, reason)
 export const incidentReasonDescription = (reason: SignalIncidentReason | string | null | undefined) =>
@@ -102,18 +147,45 @@ export const signalTypeLabel = (type: SignalSourceType | string | null | undefin
 export const collectModeLabel = (mode: SignalCollectMode | string | null | undefined) => label(COLLECT_MODES, mode)
 export const triggerTypeLabel = (type: string | null | undefined) => label(TRIGGER_TYPES, type)
 
+type IncidentTitleSource = Pick<SignalIncident, 'signalType' | 'monitorType' | 'objectKey' | 'sourceCode' | 'exceptionClass' | 'messageTemplate' | 'representativeMessage' | 'loggerName'>
+
 /**
- * 事件的标题：状态类是「监测类型 对象」；日志类先用能说明问题的那句话，也就是消息模板，其次代表日志的第一行，
- * 都没有才退到异常类与 logger。异常类常常是 BizException 这种看不出内容的，放在副行与详情里。
+ * 事件的标题：状态类是「监测类型 对象」；xxl-job 任务失败（REQ-c7c6b289）是「任务名 · 事件描述」，任务名取 logger 位的任务、
+ * 不带编号；其余日志类先用能说明问题的那句话，也就是消息模板，其次代表日志的第一行，都没有才退到异常类与 logger。
+ * 异常类常常是 BizException 这种看不出内容的，放在副行与详情里。
  */
-export function incidentTitle(incident: Pick<SignalIncident, 'signalType' | 'monitorType' | 'objectKey' | 'exceptionClass' | 'messageTemplate' | 'representativeMessage' | 'loggerName'> | null | undefined): string {
+export function incidentTitle(incident: IncidentTitleSource | null | undefined): string {
   if (!incident) return '—'
   if (incident.signalType === 'STATE') return `${incident.monitorType || '监测'} ${incident.objectKey || ''}`.trim()
+  if (isTaskFailureIncident(incident)) {
+    const task = taskName(incident.loggerName)
+    const description = task ? logHeadline({ ...incident, loggerName: null }) : ''
+    return task && description !== task && description !== '—' ? `${task} · ${description}` : task || logHeadline(incident)
+  }
+  return logHeadline(incident)
+}
+
+/** 日志类事件的描述：消息模板的首句，其次代表日志的第一行，都没有才退到异常类与 logger。 */
+function logHeadline(incident: IncidentTitleSource): string {
   return headlineText(incident.messageTemplate)
     || headlineText(incident.representativeMessage)
     || exceptionShortName(incident.exceptionClass)
     || incident.loggerName
     || '—'
+}
+
+/** xxl-job 任务失败的来源：这类事件的 logger 位放的是任务 `job#ID 中文名`。 */
+export const TASK_FAILURE_SOURCE = 'XXL_JOB_TASK'
+
+export function isTaskFailureIncident(incident: Pick<SignalIncident, 'sourceCode'> | null | undefined): boolean {
+  return incident?.sourceCode === TASK_FAILURE_SOURCE
+}
+
+/** 任务标题里的中文名；不是任务标题时原样返回。列表里只显示它，编号在详情里。 */
+export function taskName(loggerName: string | null | undefined): string {
+  const value = (loggerName || '').trim()
+  const matched = /^job#\d+(?:\s+(.*))?$/.exec(value)
+  return matched ? (matched[1] || '').trim() : value
 }
 
 /** 异常类的简名：`java.lang.IllegalStateException` 取 `IllegalStateException`。 */
@@ -146,11 +218,15 @@ export function firstLine(value: string | null | undefined): string {
   return (value.split(/\r?\n/).find(line => line.trim()) || '').trim()
 }
 
-/** 后端返回的 UTC 时间（不带时区）按浏览器时区显示；空值或无法解析返回空串。 */
+/** 接口默认返回无时区的 UTC 时间。显式时区按原偏移解析，图表与文本使用相同的时间。 */
+export function utcMillis(value: string | null | undefined): number {
+  if (!value) return NaN
+  return Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value}Z`)
+}
+
+/** 按浏览器时区显示，空值或无法解析时返回空串。 */
 export function formatUtc(value: string | null | undefined): string {
-  if (!value) return ''
-  const normalized = /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value}Z`
-  const date = new Date(normalized)
+  const date = new Date(utcMillis(value))
   if (Number.isNaN(date.getTime())) return ''
   const pad = (part: number) => String(part).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
@@ -173,8 +249,8 @@ export function waitingText(incident: SignalIncident, batch?: SignalBatch | null
   if (batch && (batch.status === 'QUEUED' || batch.status === 'RUNNING')) {
     return batch.status === 'RUNNING' ? '巡检员工核实中' : '排队等巡检员工'
   }
-  if (incident.pendingDispatch && incident.nextDispatchAt) return `等重派，${formatUtc(incident.nextDispatchAt)} 后`
-  if (incident.pendingDispatch) return '攒批中'
+  if (incident.pendingDispatch && incident.nextDispatchAt) return `${formatUtc(incident.nextDispatchAt)} 后可再次安排核实`
+  if (incident.pendingDispatch) return '等待安排核实'
   return ''
 }
 
@@ -193,11 +269,10 @@ export interface SignalParamField {
 export const SIGNAL_PARAM_FIELDS: SignalParamField[] = [
   { key: 'newWindowHours', label: '新指纹窗口', unit: '小时', min: 1, max: 720, hint: '指纹首次出现在这段时间内才算新问题' },
   { key: 'spikeWindowMinutes', label: '激增统计窗口', unit: '分钟', min: 1, max: 1440, hint: '统计最近多长时间内的次数' },
-  { key: 'spikeThreshold', label: '激增阈值', unit: '次', min: 1, max: 100000, hint: '窗口内次数超过它就算激增' },
-  { key: 'recurrentQuietDays', label: '复发安静期', unit: '天', min: 1, max: 365, hint: '已知指纹安静超过这段时间再出现算复发' },
+  { key: 'spikeThreshold', label: '激增阈值', unit: '次', min: 1, max: 100000, hint: '超过阈值进入激增，降至阈值一半及以下满 5 分钟转为回落，仍属活跃' },
   { key: 'chronicDays', label: '慢性判定天数', unit: '天', min: 1, max: 90, hint: '连续这么多天出现才算慢性' },
   { key: 'chronicStableRatio', label: '慢性稳定倍数', unit: '%', min: 100, max: 1000, hint: '各天次数里最多的是最少的不超过它才算数量稳定' },
-  { key: 'stopMinutes', label: '事件停止时间', unit: '分钟', min: 1, max: 1440, hint: '连续这么久没有新信号，事件转为已停止' },
+  { key: 'stopMinutes', label: '第三方日志静默时间', unit: '分钟', min: 1, max: 1440, hint: '只用于其他日志来源。ELK、XXL-JOB 和服务状态按各自的停止条件处理' },
   { key: 'batchWindowSeconds', label: '攒批窗口', unit: '秒', min: 10, max: 3600, hint: '凑不满一批时等这么久再发' },
   { key: 'batchSize', label: '批大小上限', unit: '个', min: 1, max: 20, hint: '一批最多的事件数，凑满立即发' },
   { key: 'lineSlots', label: '每线会话位', unit: '个', min: 1, max: 3, hint: '这条业务线同时进行的批次数' },
@@ -303,8 +378,11 @@ export function validateSignalConfigForm(form: SignalConfigPayload, options: { b
 // ---- 信号源 ----
 
 export const SOURCE_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,31}$/
-/** 平台已有采集器的来源，不能删除，只能停用。ELK_SLOW_SQL 是系统预警归入「慢 SQL」的日志，默认停用：慢 SQL 只留在系统预警，不参与巡检（REQ-8537152e v1.9）。 */
-export const BUILT_IN_SOURCES = ['ELK', 'ELK_SLOW_SQL', 'XXL_JOB']
+/**
+ * 平台已有采集器的来源，不能删除，只能停用。ELK_SLOW_SQL 是系统预警归入「慢 SQL」的日志，默认停用：慢 SQL 只留在系统预警，
+ * 不参与巡检（REQ-8537152e v1.9）。XXL_JOB_TASK 是 xxl-job 任务失败，按任务、按异常归并成事件（REQ-c7c6b289）。
+ */
+export const BUILT_IN_SOURCES = ['ELK', 'ELK_SLOW_SQL', 'XXL_JOB', TASK_FAILURE_SOURCE]
 
 export function emptySourceForm(): SignalSourcePayload {
   return { sourceName: '', signalType: 'LOG', collectMode: 'SCHEDULED', defaultIntervalSeconds: 60, enabled: true, description: '' }

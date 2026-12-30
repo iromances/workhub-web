@@ -340,12 +340,12 @@ watch([()=>route.fullPath,()=>auth.userName,()=>auth.token],()=> {
 
 <template>
   <section class="collab" v-loading="loading">
-    <header><h2>协作工作台</h2><el-button @click="load">刷新</el-button></header>
+    <header><el-button @click="load">刷新</el-button></header>
     <el-alert v-if="error" :title="error" type="warning" :closable="false" />
     <el-empty v-else-if="!cap.enabled && !loading" description="暂无协作权限或功能未启用" />
     <template v-if="cap.enabled">
       <nav><router-link v-for="[path,title] in tabs" :key="path" :class="{active:section===path}" :to="home+'/'+path">{{ title }}</router-link></nav>
-      <CollaborationControls v-if="((section==='inbox' && cap.assistance) || ['governance','peers'].includes(section))" :section="section" :teams="teams" :operate="!!cap.operate" @saved="load"/>
+      <CollaborationControls v-if="((section==='inbox' && cap.assistance) || ['governance','peers'].includes(section))" :section="section" :teams="teams" :operate="!!cap.operate" :cap="cap" @saved="load"/>
       <el-button v-if="moreTeams" :loading="fetchingTeams" @click="options(epoch,true)">加载其余授权团队</el-button>
       <CollaborationSetup v-if="!detail" :teams="teams" :cap="cap" :section="section" @saved="load"/>
       <template v-if="detail">
@@ -521,7 +521,7 @@ summary{cursor:pointer;color:var(--el-color-primary)}
 
 .collab{padding:20px;background:var(--el-bg-color);min-height:340px;border-radius:10px}
 header,nav,.filters{display:flex;gap:16px;align-items:center;margin-bottom:16px}
-header{justify-content:space-between}h2{margin:0;font-size:20px}
+header{justify-content:flex-end}
 a{color:var(--el-color-primary);text-decoration:none}
 nav{border-bottom:1px solid var(--el-border-color);flex-wrap:wrap}nav a{color:var(--el-text-color-regular);padding:10px 0}
 nav .active{color:var(--el-color-primary);border-bottom:2px solid currentColor}

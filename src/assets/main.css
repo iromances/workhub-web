@@ -37,6 +37,12 @@ body,
   box-shadow: 0 16px 40px rgba(15, 23, 42, 0.06);
 }
 
+/* .page-card 只画边框、圆角和底色，不留内边距。卡片里直接是面板（页签、筛选、表格）的外壳页加上它，
+   内容从内边距起排，不贴卡片边线；自己有根类样式的页面在根类里写 padding */
+.page-card--padded {
+  padding: 24px;
+}
+
 .page-header {
   display: flex;
   align-items: center;

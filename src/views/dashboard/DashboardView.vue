@@ -153,11 +153,7 @@ watch(businessLineDemandType, () => {
 
 <template>
   <div class="dashboard-page">
-    <div class="page-header">
-      <div>
-        <!-- 页标题只在枢纽风格下显示 -->
-        <h1 v-if="uiStyle.isHub" class="ui-page-title">工作台</h1>
-      </div>
+    <div class="page-header page-header-end">
       <el-button
         type="primary"
         :icon="Download"

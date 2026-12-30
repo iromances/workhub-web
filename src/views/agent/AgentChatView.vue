@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
+import { computed, reactive, inject, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowUp, Check, Close, Expand, Fold, Loading, MoreFilled, Plus, Refresh } from '@element-plus/icons-vue'
@@ -22,10 +22,10 @@ import {
   type AgentConversationStreamSession,
 } from '@/api/agent'
 import { useAuthStore } from '@/stores/auth'
-import type { AgentChatActivity, AgentConversation, AgentConversationDetail, AgentConversationInfo, AgentConversationMessage, AgentDefinition, AgentDeliverable, AgentEvent, AgentModelOptions, AgentOptions, AgentRun } from '@/types/agent'
+import type { AgentChatActivity, AgentConversation, AgentConversationDetail, AgentConversationInfo, AgentConversationMessage, AgentDefinition, AgentDeliverable, AgentEvent, AgentModelOptions, AgentOptions, AgentRun, AgentRunAiKey } from '@/types/agent'
 import AgentConversationList from './AgentConversationList.vue'
 import AgentChatMessages from './AgentChatMessages.vue'
-import { catchUp, denied, mergeStep, newProcess, responseStatus, type ProcessState } from './agentProcess'
+import { catchUp, denied, mergeFeedback, mergeStep, newProcess, responseStatus, type ProcessState } from './agentProcess'
 import { watchAgentTurn } from './agentTurnStream'
 import {
   ascendingMessages,
@@ -64,6 +64,8 @@ const boundProvider = computed(() => providers.value.find(item => item.id === ag
 /** 仅 CLI 接入且具备操作权时支持按会话切换模型与推理强度（REQ-a94537c5）。 */
 const isCliAgent = computed(() => boundProvider.value?.channelType === 'CLI' && boundProvider.value?.enabled !== false)
 const canSelectModel = computed(() => canOperate.value && isCliAgent.value)
+/** 有定时任务的平台数字员工大家共用执行名额，页面给出提示（REQ-d3447596）。 */
+const sharedQueue = computed(() => agent.value?.employeeType === 'PLATFORM' && agent.value?.scheduleEnabled === true)
 const modelOptions = ref<AgentModelOptions | null>(null)
 const modelOptionsLoading = ref(false)
 const modelOptionsError = ref('')
@@ -140,9 +142,23 @@ const loadingMessages = ref(false)
 const loadingEarlier = ref(false)
 const messageError = ref('')
 
-const draft = ref('')
+// 切换会话时，草稿、发送状态和重试键均留在原会话。仅在本组件存活期间保留。
+function newComposer() {
+  return reactive({ draft: '', sending: false, submitting: '', identity: '', key: '', retryKey: requestKey() })
+}
+const composers = new Map<string, ReturnType<typeof newComposer>>()
+const composer = computed(() => {
+  const id = JSON.stringify([agentId.value, conversationId.value])
+  let state = composers.get(id)
+  if (!state) {
+    state = newComposer()
+    composers.set(id, state)
+  }
+  return state
+})
+const draft = computed({ get: () => composer.value.draft, set: value => { composer.value.draft = value } })
 const editingHint = ref(false)
-const sending = ref(false)
+const sending = computed(() => composer.value.sending)
 const stopping = ref(false)
 const cancellingRunIds = ref<Record<string, boolean>>({})
 const turnError = ref('')
@@ -155,6 +171,8 @@ const streamThinkingDurationMs = ref(0)
 const streamStatus = ref<string | null>(null)
 const activities = ref<AgentChatActivity[]>([])
 const processEvents = ref<Record<string, AgentEvent[]>>({})
+/** 各轮次实际使用的密钥来源，随过程明细一并取回（REQ-d3447596）。 */
+const processKeys = ref<Record<string, AgentRunAiKey | null>>({})
 const processLoading = ref<Record<string, boolean>>({})
 const processes = ref<Record<string, ProcessState>>({})
 const hasProgress = computed(() => !!(activeRun.value && processes.value[activeRun.value.id]))
@@ -172,8 +190,9 @@ const providers = ref<AgentOptions['providers']>([])
 const scrollBox = ref<HTMLElement | null>(null)
 const composerInput = ref<HTMLTextAreaElement | null>(null)
 let streamSession: AgentConversationStreamSession | null = null
-let sendKey = requestKey()
-let retryKey = requestKey()
+const submitting = computed(() => composer.value.submitting)
+const steering = computed(() => !!streamingMessageId.value && conversation.value?.source === 'USER')
+const sendTitle = computed(() => steering.value ? '补充到当前任务' : streamingMessageId.value ? '排队发送' : '发送')
 let messageEpoch = 0
 let conversationEpoch = 0
 let active = true
@@ -390,6 +409,7 @@ function clearConversation() {
   hasMore.value = false
   processes.value = {}
   processEvents.value = {}
+  processKeys.value = {}
   processLoading.value = {}
   reports.value = {}
   reportErrors.value = {}
@@ -399,6 +419,8 @@ function clearConversation() {
 }
 
 function accessLost() {
+  composer.value.draft = ''
+  composers.clear()
   messageEpoch++
   cleanupTurn()
   clearConversation()
@@ -460,6 +482,9 @@ function openStream(runId: string, messageId: string) {
         }
         if (event.text || !isReplyingStatus(event.status)) streamText.value = event.text
         if (event.processVersion !== 2) streamStatus.value = event.status
+      } else if (event.type === 'feedback') {
+        const message = messages.value.find(item => item.id === messageId && item.runId === runId)
+        if (message) message.feedback = mergeFeedback(message.feedback, event.feedback)
       } else if (event.type === 'phase') {
         processOf(runId, messageId).phase = event.label
       } else if (event.type === 'step') {
@@ -586,23 +611,43 @@ async function send() {
   if (content.length > 12000) { ElMessage.warning('消息不能超过 12000 字符'); return }
   const cid = conversationId.value
   if (!cid) return
-  sending.value = true
+  const target = steering.value ? activeRun.value?.id : undefined
+  if (steering.value && (!target || streamStatus.value === 'CANCELLING')) {
+    ElMessage.warning('本轮正在结束，请稍后发送')
+    return
+  }
+  const identity = JSON.stringify([cid, target, content])
+  const state = composer.value
+  if (identity !== state.identity) state.key = requestKey()
+  state.identity = identity
+  state.submitting = content
+  state.sending = true
   turnError.value = ''
   const epoch = messageEpoch
+  void scrollToEnd(true)
   try {
-    const turn = await sendAgentConversationMessage(agentId.value, cid, content, sendKey)
-    sendKey = requestKey()
-    if (epoch !== messageEpoch || conversationId.value !== cid) return
-    draft.value = ''
+    const turn = await sendAgentConversationMessage(agentId.value, cid, content, state.key, target)
+    state.identity = ''
+    if (state.draft.trim() === content) state.draft = ''
+    if (epoch !== messageEpoch || conversationId.value !== cid) {
+      if (active && composer.value === state) void loadConversation()
+      return
+    }
     editingHint.value = false
-    if (turn.userMessage) upsertMessage(turn.userMessage)
-    upsertMessage(turn.assistantMessage)
+    if (target) {
+      const message = messages.value.find(item => item.runId === target && item.id === turn.assistantMessage.id)
+      if (message && turn.assistantMessage.feedback)
+        message.feedback = mergeFeedback(message.feedback, turn.assistantMessage.feedback)
+    } else {
+      if (turn.userMessage) upsertMessage(turn.userMessage)
+      upsertMessage(turn.assistantMessage)
+      if (!streamingMessageId.value && isReplyingStatus(turn.run.status)) startTurn(turn.run, turn.assistantMessage)
+    }
     void scrollToEnd(true)
     void loadConversations(true)
-    // 空闲时立刻跟踪本轮；若当前已有进行中轮次则保留当前流，新消息进入排队并在当前轮结束后自动接续。
-    if (!streamingMessageId.value) startTurn(turn.run, turn.assistantMessage)
-  } catch (cause) { turnError.value = errorText(cause) }
-  finally { sending.value = false }
+  } catch (cause) {
+    if (epoch === messageEpoch && conversationId.value === cid) turnError.value = errorText(cause)
+  } finally { state.submitting = ''; state.sending = false }
 }
 
 /** 输入框高度随内容增长（1–8 行），超过后在框内滚动。 */
@@ -716,18 +761,20 @@ async function cancelWithLatestVersion(run: AgentRun, attempts = 3): Promise<voi
 async function retryMessage(message: AgentConversationMessage) {
   const cid = conversationId.value
   if (!cid || !canOperate.value) return
-  sending.value = true
+  const state = composer.value
+  if (state.sending) return
+  state.sending = true
   turnError.value = ''
   const epoch = messageEpoch
   try {
-    const turn = await retryAgentConversationMessage(agentId.value, cid, message.id, retryKey)
-    retryKey = requestKey()
+    const turn = await retryAgentConversationMessage(agentId.value, cid, message.id, state.retryKey)
+    state.retryKey = requestKey()
     if (epoch !== messageEpoch || conversationId.value !== cid) return
     upsertMessage(turn.assistantMessage)
     void loadConversations(true)
-    startTurn(turn.run, turn.assistantMessage)
-  } catch (cause) { turnError.value = errorText(cause) }
-  finally { sending.value = false }
+    if (isReplyingStatus(turn.run.status)) startTurn(turn.run, turn.assistantMessage)
+  } catch (cause) { if (epoch === messageEpoch) turnError.value = errorText(cause) }
+  finally { state.sending = false }
 }
 
 async function createConversation() {
@@ -822,6 +869,7 @@ async function loadProcess(message: AgentConversationMessage) {
     if (active && epoch === messageEpoch && detail.run.id === runId) {
       processEvents.value[runId] = message.process
         ? detail.events.filter(event => event.kind === 'BUSINESS_MONITOR_RESULT') : detail.events
+      processKeys.value[runId] = detail.aiKey
     }
   } catch (cause) {
     if (active && epoch === messageEpoch && denied(cause)) accessLost()
@@ -953,9 +1001,10 @@ onUnmounted(() => { active = false; cleanupTurn() })
           <el-icon><Expand v-if="sideCollapsed" /><Fold v-else /></el-icon>
         </button>
       </header>
-      <div v-if="convError || convCreateError" class="chat-notices">
+      <div v-if="convError || convCreateError || sharedQueue" class="chat-notices">
         <p v-if="convError" class="chat-notice">会话列表读取失败：{{ convError }}</p>
         <p v-if="convCreateError" class="chat-notice">新建会话失败：{{ convCreateError }}</p>
+        <p v-if="sharedQueue" class="chat-hint" role="status">该数字员工对全员开放，所有人共用它的执行名额，同时进行的对话多了需要排队</p>
       </div>
 
       <template v-if="conversationId">
@@ -971,13 +1020,14 @@ onUnmounted(() => { active = false; cleanupTurn() })
               :streaming-message-id="streamingMessageId" :stream-text="streamText"
               :stream-thinking="streamThinking" :stream-thinking-duration-ms="streamThinkingDurationMs"
               :stream-status="streamStatus"
-              :activities="activities" :events="processEvents" :events-loading="processLoading"
+              :activities="activities" :events="processEvents" :events-loading="processLoading" :ai-keys="processKeys"
               :processes="processes" :elapsed-text="elapsedText" @load-steps="loadSteps" @inspect="measureReadingPosition"
               :reports="reports" :report-loading="reportLoading" :report-errors="reportErrors" :business-lines="businessLines"
               :can-operate="canOperate" :cancelling-run-ids="cancellingRunIds"
               @retry="retryMessage" @edit="editUserMessage" @cancel-queued="cancelQueuedMessage"
               @export-message="exportMessage" @load-process="loadProcess" @download-deliverable="downloadDeliverable"
             />
+            <p v-if="submitting" class="pending-send" role="status">{{ submitting }} <small>发送中…</small></p>
             <div v-if="streamingMessageId && !hasProgress" class="working-row" role="status">
               <el-icon class="chat-spin"><Loading /></el-icon>
               <span>{{ streamStatus === 'CANCELLING' ? '正在停止' : streamText ? '工作中' : '正在组织回复' }}</span>
@@ -1003,11 +1053,11 @@ onUnmounted(() => { active = false; cleanupTurn() })
             <textarea
               ref="composerInput" v-model="draft" class="composer-input" rows="1" maxlength="12000"
               :disabled="!canOperate"
-              :placeholder="!canOperate ? '当前账号仅可查看会话' : streamingMessageId ? '回复中，可继续输入并按 Enter 排队发送…' : '输入消息…'"
+              :placeholder="!canOperate ? '当前账号仅可查看会话' : steering ? '补充要求或调整当前任务…' : streamingMessageId ? '回复中，可继续输入并按 Enter 排队发送…' : '输入消息…'"
               aria-label="消息内容" @input="resizeComposer" @keydown="onKeydown"
             />
             <div class="composer-bar">
-              <span class="composer-hint">{{ !canOperate ? '当前账号无发送权限' : streamingMessageId ? '回复中 · Enter 排队发送 · Shift+Enter 换行' : 'Enter 发送 · Shift+Enter 换行' }}</span>
+              <span class="composer-hint">{{ !canOperate ? '当前账号无发送权限' : steering ? 'Enter 补充到当前任务 · Shift+Enter 换行' : streamingMessageId ? '回复中 · Enter 排队发送 · Shift+Enter 换行' : 'Enter 发送 · Shift+Enter 换行' }}</span>
               <span v-if="draft.length >= 11000" class="composer-count">{{ draft.length }}/12000</span>
               <el-popover
                 v-if="canSelectModel"
@@ -1107,8 +1157,8 @@ onUnmounted(() => { active = false; cleanupTurn() })
               <button
                 type="button" class="send-btn"
                 :disabled="!canOperate || sending || !draft.trim()"
-                :title="streamingMessageId ? '排队发送' : '发送'"
-                :aria-label="streamingMessageId ? '排队发送' : '发送'"
+                :title="sendTitle"
+                :aria-label="sendTitle"
                 @click="send"
               >
                 <el-icon><ArrowUp /></el-icon>
@@ -1230,4 +1280,9 @@ onUnmounted(() => { active = false; cleanupTurn() })
 .compact .chat-composer { padding: 0 10px 10px; }
 .compact .composer-box { padding: 10px 12px; }
 .compact .model-chip, .compact .model-trigger { max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+
+<style scoped>
+.pending-send { margin: 8px 0 8px auto; width: fit-content; max-width: 85%; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 14px; background: var(--chat-panel-bg); border-radius: 12px; }
+.pending-send small { color: var(--chat-text-2); }
 </style>

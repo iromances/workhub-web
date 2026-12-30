@@ -8,7 +8,8 @@ import type { AgentScope } from './agent'
 /** 日志类（错误日志）或状态类（监测状态翻转）。 */
 export type SignalType = 'LOG' | 'STATE'
 
-export type SignalIncidentStatus = 'ACTIVE' | 'STOPPED' | 'DISMISSED'
+export type SignalIncidentStatus = 'ACTIVE' | 'STOPPED'
+export type SignalIncidentPhase = SignalIncidentStatus | 'DISCOVERED' | 'RECURRENT' | 'SPIKE' | 'FALLING'
 
 /** 分流判定的原因：为什么派人或为什么不派。 */
 export type SignalIncidentReason = 'HARD_SIGNAL' | 'SPIKE' | 'KNOWN' | 'NEW' | 'RECURRENT' | 'STEADY' | 'NONE'
@@ -19,8 +20,26 @@ export type SignalCategory = 'UNKNOWN' | 'NOISE' | 'KNOWN_ISSUE'
 
 export type SignalBatchStatus = 'QUEUED' | 'RUNNING' | 'REPORTED' | 'FAILED' | 'CANCELLED'
 
-export interface SignalIncident {
+/** 相同业务线、环境、指纹的汇总。各轮次操作始终使用自身的 id。 */
+export interface SignalEventSummary {
+  eventId: number
+  latestIncidentId: number
+  roundCount: number
+  mergedCount: number
+  totalSignalCount: number
+  ticketCount: number
+  firstSeenAt: string
+}
+
+/** 已并入记录只供历史和批次查看，不作为事件状态供用户筛选。 */
+interface SignalRecordState {
+  status: SignalIncidentStatus | 'MERGED'
+  phase: SignalIncidentPhase | 'MERGED'
+}
+
+export interface SignalIncident extends SignalRecordState {
   id: number
+  summary?: SignalEventSummary | null
   signalType: SignalType
   sourceCode: string | null
   monitorType: string | null
@@ -29,8 +48,15 @@ export interface SignalIncident {
   businessLineCode: string
   environmentCode: string
   serviceName: string
-  status: SignalIncidentStatus
   reason: SignalIncidentReason
+  recurrenceCount: number
+  spikeCount: number
+  spikedAt: string | null
+  fellAt: string | null
+  stoppedAt: string | null
+  stoppedBy: string | null
+  stopReason: string | null
+  disposition: string | null
   firstSeenAt: string
   lastSeenAt: string
   signalCount: number
@@ -75,14 +101,13 @@ export interface SignalRow {
   requestId: string | null
 }
 
-export interface SignalBatchItem {
+export interface SignalBatchItem extends SignalRecordState {
   id: number
   incidentId: number
   position: number
   findingKey: string | null
   fingerprint: string
   serviceName: string
-  status: SignalIncidentStatus
   verificationResult: SignalVerificationResult | null
   summary: string | null
 }
@@ -114,6 +139,7 @@ export interface SignalIncidentDetail {
   incident: SignalIncident
   signals: SignalRow[]
   history: SignalIncident[]
+  historyTotal?: number
   otherLines: SignalIncident[]
   currentBatch: SignalBatch | null
 }

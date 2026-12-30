@@ -5,15 +5,27 @@
  */
 
 /* ---------- 筛选区 ---------- */
-html[data-style='hub'] .intake-list-page .filter-form .el-form-item {
-  margin: 0 24px 16px 0;
-}
-
+/* 项之间的间距由页面内 .filter-row 的 gap 给出（行尾的外边距会让折行提前），这里不再给筛选项加外边距。 */
 html[data-style='hub'] .intake-list-page .filter-form .el-form-item__label {
   color: var(--wh-text-3);
   font-weight: 500;
   letter-spacing: 0.02em;
   line-height: 32px;
+}
+
+/* 点「搜索」展开的条件区：卡片内再嵌一层浅底面板，和常显行区分开 */
+html[data-style='hub'] .intake-list-page .search-panel {
+  border-color: var(--wh-card-line);
+  border-radius: var(--wh-card-radius);
+  background: var(--wh-canvas-bg);
+}
+
+html[data-style='hub'] .intake-list-page .search-condition__label {
+  color: var(--wh-text-1);
+}
+
+html[data-style='hub'] .intake-list-page .search-join {
+  color: var(--wh-text-3);
 }
 
 /* ---------- 表格：表头灰字、行间细线 ---------- */

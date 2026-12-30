@@ -1,4 +1,4 @@
-import type { AgentProcessPage, AgentProcessStep } from '@/types/agent'
+import type { AgentChatFeedback, AgentChatInput, AgentProcessPage, AgentProcessStep } from '@/types/agent'
 
 /** 仅存这一轮已应用的公开投影。快照的 through 不是已收到的位置。 */
 export interface ProcessState {
@@ -101,4 +101,39 @@ export async function catchUp(
     }
     after = page.nextAfter
   }
+}
+
+/** 发送响应可能晚于 SSE 回执到达，旧状态不能覆盖已确认的投递。 */
+export function mergeFeedback(old: AgentChatFeedback | null | undefined, next: AgentChatFeedback): AgentChatFeedback {
+  const rank = { RECEIVED: 0, SENDING: 1, ACCEPTED: 2, UNCONFIRMED: 3, DELIVERED: 4 }
+  const inputs = new Map((old?.inputs ?? []).map(input => [input.id, input]))
+  for (const input of next.inputs) {
+    const prior = inputs.get(input.id)
+    if (!prior || rank[prior.status] < rank[input.status]) inputs.set(input.id, input)
+  }
+  const result = old?.outcome === 'BLOCKED' || old?.outcome && !next.outcome ? old : next
+  return { ...result, inputs: [...inputs.values()].sort((a, b) => a.ordinal - b.ordinal) }
+}
+
+export function inputLabel(status: AgentChatInput['status'], toolRunning = false) {
+  return {
+    RECEIVED: '已收到，等待本轮接收',
+    SENDING: '正在送达本轮',
+    ACCEPTED: toolRunning ? '执行器已收到，等待当前工具返回' : '执行器已收到，等待交给模型',
+    DELIVERED: '本轮已接收',
+    UNCONFIRMED: '未确认送达，请核对回复',
+  }[status]
+}
+
+export function timeline(steps: AgentProcessStep[], inputs: AgentChatInput[]) {
+  const rows: Array<{ key: string; step?: AgentProcessStep; input?: AgentChatInput }> = []
+  let cursor = 0
+  const add = (input: AgentChatInput) => rows.push({ key: 'input-' + input.id, input })
+  for (const step of steps) {
+    const time = Date.parse(step.startedAt ?? '')
+    while (cursor < inputs.length && Date.parse(inputs[cursor].createdAt.replace(/Z?$/, 'Z')) <= time) add(inputs[cursor++])
+    rows.push({ key: step.stepId, step })
+  }
+  while (cursor < inputs.length) add(inputs[cursor++])
+  return rows
 }

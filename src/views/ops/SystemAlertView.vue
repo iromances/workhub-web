@@ -568,11 +568,6 @@ function handlePageSizeChange(size: number) {
   void loadDashboard()
 }
 
-function searchDashboard() {
-  filters.page = 1
-  void loadDashboard()
-}
-
 function renderCleanupTaskNotification(state: CleanupTaskNotificationState) {
   const rows = [
     h('div', { style: { fontWeight: '600', marginBottom: '6px' } }, `${state.taskName} ${state.taskNo}`),
@@ -896,7 +891,7 @@ onBeforeUnmount(() => {
       v-if="activeTab === 'systemError' || activeTab === 'slowSql'"
       inline
       class="filter-form"
-      @submit.prevent="searchDashboard"
+      @submit.prevent="loadDashboard"
     >
       <el-form-item label="业务线">
         <el-select v-model="filters.businessLineCode" placeholder="全部业务线" clearable filterable>
@@ -1322,6 +1317,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .system-alert-page {
+  padding: 24px;
   display: flex;
   flex-direction: column;
   gap: 18px;

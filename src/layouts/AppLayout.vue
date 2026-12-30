@@ -30,10 +30,10 @@ const userInitials = computed(() => (authStore.userName || 'WH').slice(0, 2).toU
 const activeMenu = computed(() => String(route.meta.activeMenu || route.path))
 // 缓存键按布局下第一层路由的路径模式区分：同一菜单下的不同页面组件（如数字员工列表与工位）不能共用缓存项。
 const viewKey = computed(() => layoutViewKey(route.matched, activeMenu.value))
-// 侧边栏由后端下发的菜单树驱动：前端没有对应路由的菜单不显示，MCP 自助入口按 canEnter 补充。
+// 侧边栏由后端下发的菜单树驱动：前端没有对应路由的菜单不显示。
 const routePaths = new Set(router.getRoutes().map((record) => record.path))
 const visibleMenuItems = computed(() =>
-  buildSidebarMenus(authStore.menus, (path) => routePaths.has(path), authStore.mcp.canEnter),
+  buildSidebarMenus(authStore.menus, (path) => routePaths.has(path)),
 )
 const defaultOpeneds = computed(() =>
   visibleMenuItems.value
@@ -367,6 +367,7 @@ async function copyTextToClipboard(text: string) {
 
 watch(activeMenu, rememberActiveMenu, { immediate: true })
 onMounted(() => {
+  if (authStore.mustChangePassword) openPasswordDialog()
   void loadNotifications()
   const mcp = authStore.mcp
   if (!mcp.canViewResources && !mcp.context && !mcp.failed) void mcp.refresh()
@@ -609,7 +610,7 @@ onMounted(() => {
     <el-dialog
       v-model="passwordDialogVisible"
       class="ui-shell-dialog"
-      title="修改密码"
+      :title="authStore.mustChangePassword ? '请修改初始密码' : '修改密码'"
       width="420px"
     >
       <el-form ref="passwordFormRef" label-position="top">

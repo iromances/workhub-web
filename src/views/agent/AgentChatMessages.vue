@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ArrowRight, DocumentCopy, Download, EditPen, Loading } from '@element-plus/icons-vue'
-import type { AgentChatActivity, AgentConversationMessage, AgentDeliverable, AgentEvent, AgentOptions } from '@/types/agent'
+import type { AgentChatActivity, AgentConversationMessage, AgentDeliverable, AgentEvent, AgentOptions, AgentRunAiKey } from '@/types/agent'
 import { fetchAgentDeliverableObjectUrl } from '@/api/agent'
 import AgentChatActivityPanel from './AgentChatActivityPanel.vue'
 import AgentChatProcess from './AgentChatProcess.vue'
@@ -32,6 +32,8 @@ const props = defineProps<{
   activities: AgentChatActivity[]
   events: Record<string, AgentEvent[]>
   eventsLoading: Record<string, boolean>
+  /** 各轮次实际使用的密钥来源，随过程明细取回后才有（REQ-d3447596）。 */
+  aiKeys?: Record<string, AgentRunAiKey | null>
   processes: Record<string, ProcessState>
   elapsedText: string
   canOperate: boolean
@@ -185,15 +187,19 @@ function closePreview() {
     <div v-for="message in messages" :key="message.id" class="message-row" :class="message.role === 'USER' ? 'is-user' : 'is-agent'">
       <template v-if="message.role === 'ASSISTANT'">
         <div class="agent-body">
-          <p v-if="statusNote(message) && (!hasSteps(message) || interrupted(message))" class="status-note" :class="`is-${statusTone(statusOf(message))}`">
+          <div v-if="message.feedback?.notice" class="feedback-notice" role="status">
+            <strong>{{ message.feedback.outcome === 'BLOCKED' ? '执行受阻' : '部分完成' }}</strong>
+            <p>{{ message.feedback.notice }}</p>
+          </div>
+          <p v-else-if="statusNote(message) && (!hasSteps(message) || interrupted(message))" class="status-note" :class="`is-${statusTone(statusOf(message))}`">
             <span>{{ statusNote(message) }}</span>
             <button v-if="interrupted(message)" type="button" class="chat-text-btn is-accent" @click="inspect(message)">查看运行详情</button>
           </p>
-          <p v-if="message.errorMessage" class="error-text">{{ message.errorMessage }}</p>
+          <p v-if="message.errorMessage && !message.feedback?.notice" class="error-text">{{ message.errorMessage }}</p>
           <AgentChatProcess
-            v-if="message.runId && !isQueued(message) && hasSteps(message)"
-            :key="message.runId" :state="processes[message.runId]" :summary="message.process"
-            :status="statusOf(message)" :elapsed-text="elapsedText" :force-open="!!inspected[message.runId]"
+            v-if="message.runId && !isQueued(message) && (hasSteps(message) || message.feedback?.inputs.length)"
+            :key="message.runId" :has-reply="!!contentOf(message)" :state="processes[message.runId]" :summary="message.process"
+            :feedback="message.feedback" :status="statusOf(message)" :elapsed-text="elapsedText" :force-open="!!inspected[message.runId]"
             @load="emit('load-steps', message)" @inspect="emit('inspect')"
           />
           <div v-else-if="!hasSteps(message) && thinkingOf(message)" class="thinking-block">
@@ -204,7 +210,7 @@ function closePreview() {
             </button>
             <div v-if="isThinkingOpen(message)" class="thinking-body">{{ thinkingOf(message) }}</div>
           </div>
-          <article v-if="contentOf(message)" class="agent-report" v-html="rendered(message)" />
+          <article v-if="contentOf(message) && message.feedback?.outcome !== 'BLOCKED'" class="agent-report" v-html="rendered(message)" />
           <p v-else-if="isQueued(message)" class="queued-row">
             <el-icon class="chat-spin"><Loading /></el-icon>
             <span>排队中，等待前一条回复完成…</span>
@@ -217,7 +223,7 @@ function closePreview() {
               {{ cancellingRunIds?.[message.runId] ? '取消中…' : '取消排队' }}
             </button>
           </p>
-          <p v-else-if="!isReplyingStatus(statusOf(message))" class="pending-hint">本轮未产生回复内容。</p>
+          <p v-else-if="!message.feedback?.notice && !isReplyingStatus(statusOf(message))" class="pending-hint">本轮未产生回复内容。</p>
           <template v-if="message.reportAvailable && message.runId">
             <p v-if="reportLoading[message.runId]" class="pending-hint report-note">正在读取本轮提交的正式报告…</p>
             <p v-else-if="reportErrors[message.runId]" class="error-text">正式报告读取失败：{{ reportErrors[message.runId] }}</p>
@@ -242,6 +248,7 @@ function closePreview() {
             :monitor-only="hasSteps(message)"
             :activities="message.id === streamingMessageId ? activities : []"
             :events="message.runId ? (events[message.runId] ?? null) : null"
+            :ai-key="message.runId ? (aiKeys?.[message.runId] ?? null) : null"
             :loading="!!(message.runId && eventsLoading[message.runId])"
             :force-open="!!inspected[message.runId || message.id]"
             @load="emit('load-process', message)"
@@ -324,4 +331,10 @@ function closePreview() {
 /* 交付物预览是独立的文档窗口 */
 .deliverable-preview-frame { width: 100%; height: calc(100vh - 140px); border: 1px solid #e4eaee; border-radius: 8px; background: #fff; }
 :global(.deliverable-preview-dialog .el-dialog__body) { padding: 12px 16px; }
+</style>
+
+<style scoped>
+.feedback-notice { margin: 6px 0 10px; padding: 4px 0 4px 14px; border-left: 3px solid var(--chat-warning); line-height: 1.65; }
+.feedback-notice strong { font-size: 14px; color: var(--chat-warning); }
+.feedback-notice p { margin: 4px 0 0; overflow-wrap: anywhere; }
 </style>

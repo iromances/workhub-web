@@ -3,7 +3,7 @@
  * 信号配置（REQ-8537152e）：按业务线（或全部业务线）与环境（或全部环境）决定平台要不要把事件派给巡检员工、派给谁，
  * 以及分流与分发用到的全部参数；没单独设置的参数先取更宽的配置行，再取全局默认值（随下拉选项下发）。
  * 下面还有信号源登记：哪些来源参与归并、以什么方式采集。
- * v1.4 起是「Agent团队」下的独立菜单（AgentSignalConfigView）；读接口另接受菜单的权限码，增改删仍用系统预警的权限码。
+ * 「运维」下的独立菜单（AgentSignalConfigView）；读接口另接受菜单的权限码，增改删仍用系统预警的权限码。
  * 判定与分发都在后端。
  */
 import { computed, onMounted, ref } from 'vue'
@@ -94,8 +94,8 @@ function paramSummary(config: SignalConfig): string {
     `批 ${effective.batchSize} 个 / 攒 ${effective.batchWindowSeconds} 秒`,
     `${effective.lineSlots} 个会话位`,
     `重派 ${effective.redispatchMinutes} 分钟`,
-    `激增 ${effective.spikeThreshold} 次 / ${effective.spikeWindowMinutes} 分钟`,
-    `停止 ${effective.stopMinutes} 分钟`,
+    `激增需在 ${effective.spikeWindowMinutes} 分钟内超过 ${effective.spikeThreshold} 次`,
+    `第三方日志静默 ${effective.stopMinutes} 分钟`,
   ]
   const overridden = SIGNAL_PARAM_FIELDS.filter(field => config[field.key] != null).map(field => field.label)
   return overridden.length ? `${parts.join('；')}（单独设置了：${overridden.join('、')}）` : parts.join('；')

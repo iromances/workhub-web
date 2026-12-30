@@ -200,7 +200,6 @@ onDeactivated(() => { active = false })
     <section class="page-card organization-card">
       <div class="page-header">
         <div class="header-main">
-          <h2>组织关系</h2>
           <p class="description">
             说明员工之间的责任分工：上级可以读取直接下属的巡检报告、向下属派发任务并收到结果回报，下属可以向上级汇报。关系不改变员工自身的业务线；
             跨归属人的关系由持 agent:manage 的管理员配置。
@@ -321,7 +320,6 @@ onDeactivated(() => { active = false })
 .header-actions { display: flex; flex-shrink: 0; gap: 8px; }
 .header-actions .el-button + .el-button { margin-left: 0; }
 .agent-select { width: 240px; }
-h2 { margin: 0; }
 .description { margin: 8px 0 0; color: #6b7280; font-size: 13px; }
 .section-hint { margin: 6px 0 0; color: #6b7280; font-size: 12px; }
 .feedback { margin: 0 0 12px; }

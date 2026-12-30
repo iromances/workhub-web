@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 值班与责任表（REQ-8537152e）：每条业务线（或全部业务线）可按环境（或全部环境）配置主值班、备值班、开发负责人、业务负责人。
- * v1.4 起是「Agent团队」下的独立菜单（AgentOncallView）；读接口另接受菜单的权限码，增改删仍用系统预警的权限码。
+ * 「运维」下的独立菜单（AgentOncallView）；读接口另接受菜单的权限码，增改删仍用系统预警的权限码。
  * 通报时的路由、超时后的升级都在后端：业务线自己配了某个角色就用它的，没配的退到全部业务线的。
  */
 import { computed, onMounted, ref } from 'vue'
@@ -191,7 +191,7 @@ onMounted(async () => {
         </el-select>
       </el-form-item>
       <el-form-item>
-        <el-button @click="load">刷新</el-button>
+        <el-button type="primary" @click="load">查询</el-button>
         <el-button v-if="canCreate" type="primary" @click="openCreate">新增值班人</el-button>
       </el-form-item>
     </el-form>

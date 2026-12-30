@@ -1,5 +1,6 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, RouterView } from 'vue-router'
 
+import { directoryLandingPath } from '@/layouts/menuTree'
 import { useAuthStore } from '@/stores/auth'
 
 const router = createRouter({
@@ -63,8 +64,8 @@ const router = createRouter({
           component: () => import('@/views/agent/AgentOrganizationView.vue'),
           meta: { title: '组织关系', activeMenu: '/agents/organization', permission: 'agent:org:view' },
         },
-        // REQ-8537152e v1.4：数字员工巡检团队的四项配置从「系统预警」的页签移到「Agent团队」下的独立菜单。
-        // 四条都写在 agents/:agentId 之前，否则会被它当成员工 ID。
+        // 运维下五个巡检页面保留 /agents/ 地址，兼容历史通知和收藏。
+        // 写在 agents/:agentId 之前，否则会被它当成员工 ID。
         {
           path: 'agents/oncall',
           name: 'agent-oncall',
@@ -89,20 +90,20 @@ const router = createRouter({
           component: () => import('@/views/agent/AgentSignalConfigView.vue'),
           meta: { title: '信号配置', activeMenu: '/agents/signal-config', permission: 'agent:signal-config:view' },
         },
-        // REQ-8537152e v1.16：巡检中心是「Agent团队」下的独立菜单，三个级别的当前问题数与历史趋势，点卡片下钻到工单中心。
+        // REQ-8537152e v1.16：巡检中心是「运维」下的独立菜单，三个级别的当前问题数与历史趋势，点卡片下钻到工单中心。
         {
           path: 'agents/patrol-center',
           name: 'agent-patrol-center',
           component: () => import('@/views/intake/PatrolDashboardView.vue'),
           meta: { title: '巡检中心', activeMenu: '/agents/patrol-center', permission: 'agent:patrol-center:view' },
         },
-        // REQ-f28567e3：IM 接入管理（全部绑定、IM 账号与 WorkHub 账号的对应、试点期手工绑定），「Agent团队」下的独立菜单；
+        // REQ-f28567e3：Agent 接入管理（全部绑定、平台用户与 WorkHub 账号的对应、试点期手工绑定），「Agent团队」下的独立菜单；
         // 菜单节点由后端迁移写入，这里只加路由。同样写在 agents/:agentId 之前。
         {
-          path: 'agents/im-admin',
-          name: 'agent-im-admin',
-          component: () => import('@/views/agent/AgentImAdminView.vue'),
-          meta: { title: 'IM 接入管理', activeMenu: '/agents/im-admin', permission: 'agent:im:manage' },
+          path: 'agents/integration',
+          name: 'agent-integration',
+          component: () => import('@/views/agent/AgentIntegrationAdminView.vue'),
+          meta: { title: 'Agent 接入管理', activeMenu: '/agents/integration', permission: 'agent:integration:manage' },
         },
         {
           path: 'agents/:agentId',
@@ -132,6 +133,13 @@ const router = createRouter({
         {
           path: 'agent-issues',
           redirect: '/demands/tickets',
+        },
+        {
+          // REQ-e28a2785：技能中心。公开技能和私人技能，AI 场景和数字员工引用技能
+          path: 'skills',
+          name: 'skills',
+          component: () => import('@/views/skill/SkillCenterView.vue'),
+          meta: { title: '技能中心', activeMenu: '/skills', permission: 'skill:view' },
         },
         {
           path: 'projects',
@@ -172,6 +180,13 @@ const router = createRouter({
           name: 'system-config',
           component: () => import('@/views/system/SystemConfigView.vue'),
           meta: { title: '系统配置', activeMenu: '/system-config', permission: 'system:config:view' },
+        },
+        {
+          // REQ-d3447596：「我的」与「系统配置」平级，放个人 AI 密钥与 MCP 个人访问令牌；所有登录用户都有，系统配置只有管理员有。
+          path: 'personal',
+          name: 'personal',
+          component: () => import('@/views/system/PersonalView.vue'),
+          meta: { title: '我的', activeMenu: '/personal', permission: 'system:personal-config:view' },
         },
         {
           path: 'system/ai-config',
@@ -236,7 +251,8 @@ const router = createRouter({
         },
         {
           path: 'ops',
-          redirect: '/ops/monitors',
+          component: RouterView,
+          meta: { directory: 'ops:view' },
         },
         {
           path: 'ops/monitors',
@@ -274,7 +290,8 @@ const router = createRouter({
         },
         {
           path: 'demands',
-          redirect: '/demands/list',
+          component: RouterView,
+          meta: { directory: 'intake:view' },
         },
         {
           path: 'demands/list',
@@ -308,6 +325,20 @@ const router = createRouter({
           name: 'demands-tickets',
           component: () => import('@/views/intake/IterationTicketListView.vue'),
           meta: { title: '工单中心', activeMenu: '/demands/tickets', permission: 'demand:ticket:view' },
+        },
+        {
+          // REQ-e28a2785：用例库，挂在「需求管理」目录下（左边业务线 → 系统 → 模块树，右边用例）
+          path: 'demands/cases',
+          name: 'demands-cases',
+          component: () => import('@/views/test/TestCaseLibraryView.vue'),
+          meta: { title: '用例库', activeMenu: '/demands/cases', permission: 'test:case:view' },
+        },
+        {
+          // REQ-e28a2785：测试轮次详情，从需求「测试」页签的轮次列表进入
+          path: 'demands/test-rounds/:id',
+          name: 'demands-test-round',
+          component: () => import('@/views/test/TestRoundView.vue'),
+          meta: { title: '测试轮次', activeMenu: '/demands/list', permission: 'test:round:view' },
         },
         {
           // REQ-8537152e v1.16：巡检中心原来的地址（入口曾在工单中心页头），现在跳到 /agents/patrol-center
@@ -345,16 +376,24 @@ router.beforeEach(async (to) => {
   if (!authStore.profileLoaded) {
     await authStore.loadProfile()
   }
+  if (typeof to.meta.directory === 'string') {
+    const routes = router.getRoutes()
+    const path = directoryLandingPath(authStore.menus, to.meta.directory, (candidate) =>
+      routes.some((route) => route.path === candidate && !route.meta.directory && !route.redirect
+        && authStore.hasPermission(route.meta.permission as string | undefined)),
+    )
+    return path === '/403' ? path : { path, query: to.query, hash: to.hash, replace: true }
+  }
   if (to.name === 'system-mcp-resources') {
     const mcp = authStore.mcp
     if (mcp.canViewResources) return true
     await mcp.refresh()
-    // 状态不可用时仅显示自助重试入口，绝不以资源管理页兜底。
-    return mcp.canEnter || mcp.failed ? true : '/403'
+    // REQ-d3447596：个人访问令牌只在「我的」里配置。没有资源查看权限的账号进 MCP 页时带到「我的」，
+    // 状态不可用时也在那里重试，绝不以资源管理页兜底。
+    return { path: '/personal' }
   }
   const permission = to.meta.permission as string | undefined
   if (!authStore.hasPermission(permission)) {
-    if (to.name === 'dashboard') return { name: 'system-mcp-resources' }
     return '/403'
   }
   return true

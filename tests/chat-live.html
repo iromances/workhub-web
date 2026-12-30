@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8"><title>数字员工普通会话 · 本地合成样本</title>
+<style>body { margin: 0; } #app { height: 98vh; display: grid; } #metric { position:fixed; top:4px; right:20px; font-size:12px; z-index:20; }</style>
+<div id="app"></div><output id="metric">本地模拟会话</output>
+<script type="module">
+import 'element-plus/dist/index.css'
+import '/src/assets/main.css'
+import { createApp, h, ref, nextTick } from 'vue'
+import { createPinia } from 'pinia'
+import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
+import ElementPlus from 'element-plus'
+import { useAuthStore } from '/src/stores/auth'
+import http from '/src/api/http'
+import AgentChatView from '/src/views/agent/AgentChatView.vue'
+const agent = { id: 'demo', enabled: true, configuration: { name: '小助理', scopes: [], model: '模拟模型' } }
+const now = new Date().toISOString()
+const chat = id => ({ id, agentId: 'demo', source: 'USER', title: id === 'a' ? '调整检查范围' : id === 'b' ? '权限预检' : '可选步骤', createdAt: now, updatedAt: now, createdBy: 'owner', version: 0 })
+const msg = (role,id,ordinal,content) => ({ id, agentId: 'demo', role, ordinal, content, createdAt: now, deliverables: [] })
+const reply = { ...msg('ASSISTANT','reply',2,''), runId:'demo-run', status:'REPLYING', conversationId:'a' }
+const chats = {
+  a: [reply, { ...msg('USER','u1',1,'请检查第一项和第二项。'), conversationId:'a' }],
+  c: [{ ...msg('ASSISTANT','partial',2,'已核对日志。'), conversationId:'c', runId:'partial', status:'COMPLETED',
+    feedback: { outcome:'PARTIAL', notice:'可选读取未通过校验，已跳过。仅继续独立的只读步骤。', inputs:[] } },
+    { ...msg('USER','u3',1,'查日志，可选：查库'), conversationId:'c' }],
+  b: [{ ...msg('ASSISTANT','blocked',2,''), conversationId:'b', runId:'blocked', status:'FAILED',
+    feedback: { outcome:'BLOCKED', notice:'业务数据查询未通过访问校验。请核对业务线、环境和只读数据源授权。', inputs:[] } },
+    { ...msg('USER','u2',1,'查询业务数据'), conversationId:'b' }]
+}
+const binding = { runId: 'demo-run', messageId:'reply' }
+let send, seq = 0
+http.defaults.adapter = async config => {
+  let data
+  if (config.url.endsWith('/options')) data = { scopes:[],providers:[] }
+  else if (config.url.endsWith('/conversations')) data = { items:[chat('a'),chat('b'),chat('c')],total:3 }
+  else if (config.url.endsWith('/messages')) {
+    const payload = JSON.parse(config.data)
+    if (payload.targetRunId !== binding.runId || payload.intent !== 'STEER') throw Error('未绑定本轮')
+    const input = { id: crypto.randomUUID(),runId:binding.runId,ordinal:(reply.feedback?.inputs.length || 0) + 1,content:payload.content,createdAt:new Date().toISOString(),status:'RECEIVED' }
+    reply.feedback = {inputs:[...(reply.feedback?.inputs || []),input]}
+    data = { assistantMessage:reply, run: {id:binding.runId,status:'RUNNING'} }
+    setTimeout(() => {
+      input.status = 'DELIVERED'
+      send('feedback',{feedback:reply.feedback})
+      step('已收到补充。我会跳过第二项，继续检查第三项。')
+    }, 400)
+  } else {
+    const id = config.url.split('/').pop()
+    data = {...chat(id),messages:{items:chats[id],hasMore:false}}
+  }
+  return { config, data:{code:0,data},headers:{},status:200,statusText:'OK' }
+}
+const step = label => send('step',{stepId:'s'+(++seq),order:seq,seq,source:'MODEL',kind:'SUMMARY',
+  status:'SUCCEEDED',label,startedAt:new Date().toISOString()})
+window.fetch = async (url,options) => {
+  const stream = new ReadableStream({start(controller) {
+    const emit = (name,obj) => { if (!options.signal.aborted) controller.enqueue(new TextEncoder().encode(
+      'event: '+name+'\ndata: '+JSON.stringify({...binding,...obj})+'\n\n')) }
+    send = emit
+    emit('snapshot',{processVersion:2,status:'REPLYING',runStatus:'RUNNING',through:0})
+    step('我会先核对第一项，再检查第二项。')
+    const heart = setInterval(() => emit('heartbeat',{through:seq}),5000)
+    options.signal.addEventListener('abort',()=> clearInterval(heart))
+    if (location.search.includes('measure')) setTimeout(async () => {
+      const times=[]
+      for(let n=1;n<=100 && !options.signal.aborted;n++) {
+        const label='模拟进展 '+n+'。'
+        const start=performance.now()
+        step(label)
+        while(!document.body.innerText.includes(label) && performance.now()-start<2000) await new Promise(r=>requestAnimationFrame(r))
+        if (!document.body.innerText.includes(label)) throw Error('步骤未显示')
+        times.push(performance.now()-start)
+      }
+      document.querySelector('#metric').textContent=times.length+' 个合成步骤 · 浏览器 P95 '+Math.round(times.sort((a,b)=>a-b)[94])+' ms'
+    },300)
+  }})
+  return new Response(stream,{headers:{'Content-Type':'text/event-stream'}})
+}
+const router = createRouter({history:createMemoryHistory(),routes:[{path:'/:agentId/:conversationId',name:'agent-conversations',component:AgentChatView}]})
+const app = createApp({render:()=>h(RouterView)})
+app.use(createPinia()).use(ElementPlus).use(router)
+const auth = useAuthStore()
+auth.permissions=['agent:task:operate']
+auth.token='synthetic'
+app.provide('workspaceAgent',ref(agent))
+await router.push('/demo/a')
+app.mount('#app')
+</script></html>

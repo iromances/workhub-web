@@ -165,16 +165,100 @@ export interface McpCatalog {
   environments: Array<Record<string, unknown>>
   databaseTargets: Array<Record<string, unknown>>
   serverTargets: Array<Record<string, unknown>>
+  /** 启用的 K8s 目标；没有登记时为空数组。不带集群令牌。 */
+  kubernetesTargets?: Array<Record<string, unknown>>
+}
+
+/** REQ-78c9b901：K8s 只读诊断的集群与目标。令牌只写不读，页面只看得到「已配置」。 */
+export interface McpK8sCluster {
+  id: number
+  name: string
+  apiBaseUrl: string
+  caCertConfigured: boolean
+  tokenConfigured: boolean
+  enabled: boolean
+  targetCount: number
+  remark: string | null
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+export interface McpK8sClusterSaveRequest {
+  name: string
+  apiBaseUrl: string
+  /** 修改时留空表示沿用已保存的证书 */
+  caCertPem?: string
+  /** 修改时改为不校验服务端证书 */
+  clearCaCert?: boolean
+  /** 修改时留空表示沿用已保存的令牌 */
+  token?: string
+  enabled: boolean
+  remark?: string
+}
+
+export interface McpK8sClusterConnectionTestRequest {
+  id?: number
+  apiBaseUrl: string
+  caCertPem?: string
+  token?: string
+}
+
+export interface McpK8sConnectionTestResult {
+  success: boolean
+  durationMs: number
+  message: string
+  observations: string[]
+  testedAt: string
+}
+
+export interface McpK8sTargetConnectionTestRequest {
+  targetId: number
+}
+
+/** 目标的读取限额；缺省值与上限由服务端收敛。 */
+export interface McpK8sProfile {
+  key: string
+  maxLines?: number | null
+  timeoutSeconds?: number | null
+  maxBytes?: number | null
+  maxEvents?: number | null
+}
+
+/** 一个命名空间里登记的工作负载（Deployment），绑定到业务线和环境。 */
+export interface McpK8sTarget {
+  id: number
+  targetKey: string
+  clusterId: number
+  clusterName: string | null
+  name: string
+  businessLineCodes: string[]
+  businessLineLabels: string[]
+  environmentCode: string
+  namespace: string
+  workloads: string[]
+  profiles: McpK8sProfile[]
+  enabled: boolean
+  remark: string | null
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+export interface McpK8sTargetSaveRequest {
+  /** 留空时按业务线、环境、命名空间生成 */
+  targetKey?: string
+  clusterId: number
+  /** 留空时自动生成 */
+  name?: string
+  businessLineCodes: string[]
+  environmentCode: string
+  namespace: string
+  workloads: string[]
+  profiles?: McpK8sProfile[]
+  enabled: boolean
+  remark?: string
 }
 
 /** AI 客户端接入信息；token 仅对持 MCP 资源管理权限的操作人返回明文。 */
-export interface McpAccess {
-  path: string
-  publicBaseUrl: string | null
-  tokenConfigured: boolean
-  token: string | null
-}
-
 export interface McpAuditEntry {
   fields: Record<string, unknown>
 }
@@ -395,27 +479,6 @@ export interface McpApprovalItem {
   createdAt: string
   canApprove: boolean
   approvalUrl: string
-}
-
-export interface McpPluginBundle {
-  baseUrl: string
-  mcpEndpoint: string
-  protectedResourceMetadataUrl: string
-  authorizationServerMetadataUrl: string
-  externalMcpEnabled: boolean
-  externalWriteEnabled: boolean
-  patEnabled: boolean
-  forceMaskExternal: boolean
-  identityProvider: string
-  approvalChannel: string
-  httpsEndpoint: boolean
-  networkNotice: string
-  cursorDeeplink: string
-  vscodeDeeplink: string
-  claudeCodeCommand: string
-  codexCommand: string
-  marketplaceFiles: Record<string, string>
-  capabilityGroups: McpCapabilityGroupSummary[]
 }
 
 export interface McpOAuthAuthorizeContext {

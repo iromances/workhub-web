@@ -4,6 +4,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 
 import {
   createSystemUser,
+  fetchLinkedWecomProfiles,
   fetchSystemRoles,
   fetchSystemUserHistory,
   fetchSystemUserRoleIds,
@@ -28,6 +29,8 @@ import type {
 } from '@/types/system'
 import {
   candidateText,
+  enrichLinkedUsers,
+  needsWecomProfile,
   copyTextToClipboard,
   formatDateTime,
   passwordChangeError,
@@ -120,6 +123,18 @@ const canResetPassword = computed(() => authStore.hasAnyPermission(['system:user
 const canAssignRole = computed(() => authStore.hasAnyPermission(['system:user:assign-role', 'system:user:manage']))
 const canManage = computed(() => authStore.hasPermission('system:user:manage'))
 
+/** 慢请求不阻塞账号列表。切页或刷新后不再把上一次请求的资料写到当前页。 */
+async function loadLinkedProfiles(current: SysUser[]) {
+  const ids = current.filter(needsWecomProfile).map((user) => user.id)
+  if (!ids.length) return
+  try {
+    const profiles = await fetchLinkedWecomProfiles(ids)
+    if (users.value === current && profiles.length) users.value = enrichLinkedUsers(current, profiles)
+  } catch {
+    // 企微暂不可用或后端尚未升级时保留已关联标识，在职与否保持未知。
+  }
+}
+
 async function loadUsers() {
   loading.value = true
   try {
@@ -132,18 +147,13 @@ async function loadUsers() {
     })
     users.value = page.items
     total.value = page.total
+    void loadLinkedProfiles(users.value)
   } catch (error) {
     ElMessage.error('加载账号失败')
     console.error(error)
   } finally {
     loading.value = false
   }
-}
-
-/** 改查询条件后回到第 1 页 */
-function searchUsers() {
-  pagination.page = 1
-  loadUsers()
 }
 
 function handlePageChange(page: number) {
@@ -470,21 +480,21 @@ onMounted(async () => {
 
 <template>
   <div class="page-card table-card">
-    <el-form inline class="filter-form" @submit.prevent="searchUsers">
+    <el-form inline class="filter-form" @submit.prevent="loadUsers">
       <el-form-item label="关键字">
-        <el-input v-model="filters.keyword" clearable placeholder="用户名 / 昵称" @keyup.enter="searchUsers" @clear="searchUsers" />
+        <el-input v-model="filters.keyword" clearable placeholder="用户名 / 昵称" @keydown.enter.prevent="loadUsers" @clear="loadUsers" />
       </el-form-item>
       <el-form-item label="状态">
-        <el-select v-model="filters.status" clearable style="width: 140px" @change="searchUsers">
+        <el-select v-model="filters.status" clearable style="width: 140px" @change="loadUsers">
           <el-option label="启用" value="ACTIVE" />
           <el-option label="停用" value="DISABLED" />
         </el-select>
       </el-form-item>
       <el-form-item>
-        <el-checkbox v-model="wecomUnlinked" @change="searchUsers">仅看未关联企微</el-checkbox>
+        <el-checkbox v-model="wecomUnlinked" @change="loadUsers">仅看未关联企微</el-checkbox>
       </el-form-item>
       <el-form-item>
-        <el-button type="primary" @click="searchUsers">查询</el-button>
+        <el-button type="primary" @click="loadUsers">查询</el-button>
         <el-button v-if="canCreate" type="primary" @click="openCreate">新增账号</el-button>
         <el-button v-if="canManage" :loading="syncLoading" @click="openSyncPreview">同步企微通讯录</el-button>
       </el-form-item>
@@ -514,7 +524,7 @@ onMounted(async () => {
         <template #default="{ row }">
           <el-tag v-if="row.wecomActive === 'ACTIVE'" size="small" type="success">{{ wecomActiveLabel(row.wecomActive) }}</el-tag>
           <el-tag v-else-if="row.wecomActive === 'LEFT'" size="small" type="danger">{{ wecomActiveLabel(row.wecomActive) }}</el-tag>
-          <span v-else>-</span>
+          <span v-else>{{ wecomActiveLabel(row.wecomActive, row.wecomUserid) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="最后登录" width="160">

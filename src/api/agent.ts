@@ -2,8 +2,9 @@ import type { AxiosResponse } from 'axios'
 import http from './http'
 import { useAuthStore } from '@/stores/auth'
 import type { ApiResponse, PageResponse } from '@/types/http'
-import type { AgentProcessPage, AgentProcessStep } from '@/types/agent'
-import type { AgentChatActivity, AgentConfigurationInput, AgentConfigurationModels, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentImBindingView, AgentImBindings, AgentImIdentities, AgentImIdentity, AgentImIdentityRequest, AgentImManualBindRequest, AgentImTask, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentOrganization, AgentRelationView, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView, AgentSubordinateRequest } from '@/types/agent'
+import type { AgentChatFeedback, AgentProcessPage, AgentProcessStep } from '@/types/agent'
+import type { AgentChatActivity, AgentConfigurationInput, AgentConfigurationModels, AgentConversation, AgentConversationDetail, AgentConversationModelUpdate, AgentConversationTurn, AgentDefinition, AgentDeliverable, AgentIntegrationBindingView, AgentIntegrationBindings, AgentIntegrationIdentities, AgentIntegrationIdentity, AgentIntegrationIdentityRequest, AgentIntegrationManualBindRequest, AgentIntegrationTask, AgentMemoryEntry, AgentMemorySaveRequest, AgentModelOptions, AgentOptions, AgentOrganization, AgentRelationView, AgentRun, AgentRunDetail, AgentScheduleUpdateRequest, AgentScheduleView, AgentSubordinateRequest } from '@/types/agent'
+import type { A2aCredentialCreated, A2aCredentialCreateRequest, A2aCredentialView, A2aServiceSaveRequest, A2aServiceView, A2aSkillCreateRequest, A2aSkillUpdateRequest, A2aSkillView, A2aTaskPage, A2aVersionRequest } from '@/types/agentA2a'
 
 async function data<T>(call: Promise<AxiosResponse<ApiResponse<T>>>): Promise<T> {
   const response = await call
@@ -26,9 +27,11 @@ export const fetchAgentModelOptions = (agentId: string, forceRefresh = false) =>
 export const fetchAgents = (page: number, pageSize = 20) => data(http.get<ApiResponse<PageResponse<AgentDefinition>>>('/agents', { params: { page, pageSize } }))
 export const fetchAgent = (id: string) => data(http.get<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`))
 /** 保存员工配置：请求体只有配置版本与配置本身（REQ-33693caf 起没有预警机器人地址）。 */
-export const saveAgent = (id: string | null, expectedVersion: number | null, configuration: AgentConfigurationInput) => id
-  ? data(http.put<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`, { expectedVersion, configuration }))
-  : data(http.post<ApiResponse<AgentDefinition>>('/agents', { expectedVersion, configuration }))
+/** REQ-d3447596：employeeType 不传时创建即私有员工、保存时保持原值；设为平台数字员工仅管理员可用。 */
+export const saveAgent = (id: string | null, expectedVersion: number | null, configuration: AgentConfigurationInput,
+  employeeType?: AgentDefinition['employeeType']) => id
+  ? data(http.put<ApiResponse<AgentDefinition>>(`/agents/${segment(id)}`, { expectedVersion, configuration, employeeType }))
+  : data(http.post<ApiResponse<AgentDefinition>>('/agents', { expectedVersion, configuration, employeeType }))
 export const setAgentEnabled = (agent: AgentDefinition, enabled: boolean) => data(http.post<ApiResponse<AgentDefinition>>(`/agents/${segment(agent.id)}/${enabled ? 'enable' : 'disable'}`, { expectedVersion: agent.version }))
 export const deleteAgent = (agent: AgentDefinition) =>
   data(http.delete<ApiResponse<null>>(`/agents/${segment(agent.id)}`, { params: { expectedVersion: agent.version } }))
@@ -48,29 +51,29 @@ export const addAgentSubordinate = (agentId: string, request: AgentSubordinateRe
 export const removeAgentRelation = (agentId: string, relationId: string) =>
   data(http.delete<ApiResponse<null>>(`/agents/${segment(agentId)}/organization/${segment(relationId)}`))
 
-/** ===== IM 接入（REQ-f28567e3 一期，Design §3.4）===== */
-/** 员工的 IM 接入状态：绑定详情、所在群与是否开放到 IM；可见性为归属人或 agent:manage（服务端校验）。 */
-export const fetchAgentImBinding = (agentId: string) => data(http.get<ApiResponse<AgentImBindingView>>(`/agents/${segment(agentId)}/im`))
-/** 开放或关闭到 IM：请求体只有 shared；归属人或 agent:im:manage 可改（服务端校验）。 */
-export const setAgentImShared = (agentId: string, shared: boolean) =>
-  data(http.put<ApiResponse<AgentImBindingView>>(`/agents/${segment(agentId)}/im/shared`, { shared }))
-/** 该员工的 IM 任务，新的在前；page 从 1 起，每页 size 条。 */
-export const fetchAgentImTasks = (agentId: string, page: number, size: number) =>
-  data(http.get<ApiResponse<PageResponse<AgentImTask>>>(`/agents/${segment(agentId)}/im/tasks`, { params: { page, size } }))
-/** 全部绑定；需要 agent:im:manage（服务端校验）。 */
-export const fetchAgentImBindings = () => data(http.get<ApiResponse<AgentImBindings>>('/agents/im/bindings'))
+/** ===== Agent 接入（REQ-f28567e3 一期，Design §3.4）===== */
+/** 员工的 Agent 接入状态：绑定详情、所在群与是否开放给接入平台；可见性为归属人或 agent:manage（服务端校验）。 */
+export const fetchAgentIntegrationBinding = (agentId: string) => data(http.get<ApiResponse<AgentIntegrationBindingView>>(`/agents/${segment(agentId)}/integration`))
+/** 开放或取消开放给接入平台：请求体只有 shared；归属人或 agent:integration:manage 可改（服务端校验）。 */
+export const setAgentIntegrationShared = (agentId: string, shared: boolean) =>
+  data(http.put<ApiResponse<AgentIntegrationBindingView>>(`/agents/${segment(agentId)}/integration/shared`, { shared }))
+/** 该员工的平台任务，新的在前；page 从 1 起，每页 size 条。 */
+export const fetchAgentIntegrationTasks = (agentId: string, page: number, size: number) =>
+  data(http.get<ApiResponse<PageResponse<AgentIntegrationTask>>>(`/agents/${segment(agentId)}/integration/tasks`, { params: { page, size } }))
+/** 全部绑定；需要 agent:integration:manage（服务端校验）。 */
+export const fetchAgentIntegrationBindings = () => data(http.get<ApiResponse<AgentIntegrationBindings>>('/agents/integration/bindings'))
 /** 试点期手工绑定：接入地址与分身密钥只随请求提交，服务端不回显密钥。 */
-export const bindAgentImManually = (agentId: string, request: AgentImManualBindRequest) =>
-  data(http.post<ApiResponse<AgentImBindingView>>(`/agents/${segment(agentId)}/im/bind-manual`, request))
-/** 已对应和待对应的 IM 用户；unmapped 为 true 时带出待对应列表。 */
-export const fetchAgentImIdentities = (unmapped = true) =>
-  data(http.get<ApiResponse<AgentImIdentities>>('/agents/im/identities', { params: { unmapped } }))
-/** 把 IM 用户对应到 WorkHub 账号；该 IM 用户或该账号已经对应过时返回 409。 */
-export const bindAgentImIdentity = (imUserId: string, request: AgentImIdentityRequest) =>
-  data(http.put<ApiResponse<AgentImIdentity>>(`/agents/im/identities/${segment(imUserId)}`, request))
+export const bindAgentIntegrationManually = (agentId: string, request: AgentIntegrationManualBindRequest) =>
+  data(http.post<ApiResponse<AgentIntegrationBindingView>>(`/agents/${segment(agentId)}/integration/bind-manual`, request))
+/** 已对应和待对应的平台用户；unmapped 为 true 时带出待对应列表。 */
+export const fetchAgentIntegrationIdentities = (unmapped = true) =>
+  data(http.get<ApiResponse<AgentIntegrationIdentities>>('/agents/integration/identities', { params: { unmapped } }))
+/** 把平台用户对应到 WorkHub 账号；该平台用户或该账号已经对应过时返回 409。 */
+export const bindAgentIntegrationIdentity = (userId: string, request: AgentIntegrationIdentityRequest) =>
+  data(http.put<ApiResponse<AgentIntegrationIdentity>>(`/agents/integration/identities/${segment(userId)}`, request))
 /** 取消对应。 */
-export const unbindAgentImIdentity = (imUserId: string) =>
-  data(http.delete<ApiResponse<{ removed: boolean }>>(`/agents/im/identities/${segment(imUserId)}`))
+export const unbindAgentIntegrationIdentity = (userId: string) =>
+  data(http.delete<ApiResponse<{ removed: boolean }>>(`/agents/integration/identities/${segment(userId)}`))
 
 /** 轮次详情（过程明细）与停止：轮次属于某个员工，路径带员工标识。 */
 export const fetchAgentRun = (agentId: string, runId: string) => data(http.get<ApiResponse<AgentRunDetail>>(`/agents/${segment(agentId)}/runs/${segment(runId)}`))
@@ -103,8 +106,8 @@ export const fetchAgentConversation = (agentId: string, conversationId: string, 
 export const deleteAgentConversation = (agentId: string, conversationId: string, expectedVersion: number) =>
   data(http.delete<ApiResponse<null>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}`, { params: { expectedVersion } }))
 /** 发送消息：1–12000 字符；返回用户消息、空的员工消息和排队中的轮次。 */
-export const sendAgentConversationMessage = (agentId: string, conversationId: string, content: string, requestKey: string) =>
-  data(http.post<ApiResponse<AgentConversationTurn>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}/messages`, { content, requestKey }))
+export const sendAgentConversationMessage = (agentId: string, conversationId: string, content: string, requestKey: string, targetRunId?: string) =>
+  data(http.post<ApiResponse<AgentConversationTurn>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}/messages`, { content, requestKey, intent: targetRunId ? 'STEER' : 'START', targetRunId }))
 /** 重发：只对最后一条已失败或已停止的员工消息生效，原消息换新轮次。 */
 export const retryAgentConversationMessage = (agentId: string, conversationId: string, messageId: string, requestKey: string) =>
   data(http.post<ApiResponse<AgentConversationTurn>>(`/agents/${segment(agentId)}/conversations/${segment(conversationId)}/messages/${segment(messageId)}/retry`, { requestKey }))
@@ -117,6 +120,33 @@ export const updateAgentMemoryEntry = (agentId: string, name: string, entry: Age
   data(http.put<ApiResponse<AgentMemoryEntry>>(`/agents/${segment(agentId)}/memory/${segment(name)}`, entry))
 export const deleteAgentMemoryEntry = (agentId: string, name: string) =>
   data(http.delete<ApiResponse<null>>(`/agents/${segment(agentId)}/memory/${segment(name)}`))
+
+/** ===== A2A 服务（REQ-79894896，路径前缀 /api/agents/{agentId}/a2a，契约 §7）===== */
+/** 服务设置、服务地址与卡片预览；未建立服务时只有 enabled=false 和可配置项。可见性同员工详情（服务端校验）。 */
+export const fetchAgentA2aService = (agentId: string) => data(http.get<ApiResponse<A2aServiceView>>(`/agents/${segment(agentId)}/a2a`))
+/** 保存服务设置；首次保存不带版本，由服务端生成服务码。 */
+export const saveAgentA2aService = (agentId: string, request: A2aServiceSaveRequest) =>
+  data(http.put<ApiResponse<A2aServiceView>>(`/agents/${segment(agentId)}/a2a`, request))
+/** 开启或停用；开启的条件由服务端逐项校验，原因在 message 里。 */
+export const setAgentA2aServiceEnabled = (agentId: string, enabled: boolean, request: A2aVersionRequest) =>
+  data(http.post<ApiResponse<A2aServiceView>>(`/agents/${segment(agentId)}/a2a/${enabled ? 'enable' : 'disable'}`, request))
+export const fetchAgentA2aSkills = (agentId: string) => data(http.get<ApiResponse<A2aSkillView[]>>(`/agents/${segment(agentId)}/a2a/skills`))
+/** 技能的增删改都返回最新的技能清单。 */
+export const createAgentA2aSkill = (agentId: string, request: A2aSkillCreateRequest) =>
+  data(http.post<ApiResponse<A2aSkillView[]>>(`/agents/${segment(agentId)}/a2a/skills`, request))
+export const updateAgentA2aSkill = (agentId: string, skillId: string, request: A2aSkillUpdateRequest) =>
+  data(http.put<ApiResponse<A2aSkillView[]>>(`/agents/${segment(agentId)}/a2a/skills/${segment(skillId)}`, request))
+export const deleteAgentA2aSkill = (agentId: string, skillId: string, request: A2aVersionRequest) =>
+  data(http.delete<ApiResponse<A2aSkillView[]>>(`/agents/${segment(agentId)}/a2a/skills/${segment(skillId)}`, { data: request }))
+/** 凭据清单只含前缀；创建响应里的 token 是唯一一次出现的明文。 */
+export const fetchAgentA2aCredentials = (agentId: string) => data(http.get<ApiResponse<A2aCredentialView[]>>(`/agents/${segment(agentId)}/a2a/credentials`))
+export const createAgentA2aCredential = (agentId: string, request: A2aCredentialCreateRequest) =>
+  data(http.post<ApiResponse<A2aCredentialCreated>>(`/agents/${segment(agentId)}/a2a/credentials`, request))
+export const revokeAgentA2aCredential = (agentId: string, credentialId: string, request: { requestKey: string }) =>
+  data(http.post<ApiResponse<A2aCredentialView[]>>(`/agents/${segment(agentId)}/a2a/credentials/${segment(credentialId)}/revoke`, request))
+/** 入站任务，按最近更新倒序分页；近期任务取第 1 页 10 条。 */
+export const fetchAgentA2aTasks = (agentId: string, query: { page?: number; size?: number } = {}) =>
+  data(http.get<ApiResponse<A2aTaskPage>>(`/agents/${segment(agentId)}/a2a/tasks`, { params: { page: query.page ?? 1, size: query.size ?? 10 } }))
 
 /** HTML 交付物预览：取回内容生成对象 URL，由调用方在 sandbox iframe 中展示并负责 revoke。 */
 export async function fetchAgentDeliverableObjectUrl(agentId: string, runId: string, deliverableId: string): Promise<string> {
@@ -180,6 +210,7 @@ interface ProcessFrame {
 export type AgentConversationStreamEvent =
   | (ProcessFrame & { type: 'snapshot'; processVersion: number; runStatus: string; text: string; thinking: string; thinkingDurationMs: number; activities: AgentChatActivity[] })
   | { type: 'delta'; runId: string; messageId: string; text: string }
+  | { type: 'feedback'; runId: string; messageId: string; feedback: AgentChatFeedback }
   | { type: 'step'; step: AgentProcessStep }
   | { type: 'phase'; runId: string; messageId: string; label: string }
   | { type: 'heartbeat'; runId: string; through: number }
@@ -243,6 +274,10 @@ export function subscribeAgentConversationStream(
             thinkingDurationMs: numberOf(payload.thinkingDurationMs),
             activities: activities(payload.activities),
           })
+        } else if (frame.event === 'feedback') {
+          const feedback = payload.feedback as AgentChatFeedback
+          if (!Array.isArray(feedback?.inputs) || feedback.inputs.some(i => i.runId !== runId)) throw new Error('补充消息与轮次不匹配')
+          listener.onEvent({ type: 'feedback', runId, messageId: state.messageId, feedback })
         } else if (frame.event === 'step') {
           listener.onEvent({ type: 'step', step: payload as unknown as AgentProcessStep })
         } else if (frame.event === 'phase') {

@@ -8,6 +8,7 @@ import type {
   IterationTicketTransitionPayload,
 } from '@/types/iteration-ticket'
 import { businessLineLabel } from '../../constants/businessLine'
+import { ticketAnalysisText } from './ticketAnalysisText'
 
 export const TICKET_STATUS_META: { code: IterationTicketStatus; label: string; tagType: 'info' | 'primary' | 'warning' | 'success' | 'danger' }[] = [
   { code: 'PENDING_DEV', label: '待开发', tagType: 'info' },
@@ -152,6 +153,7 @@ export function reconcileSystemName(
 }
 
 export interface TransitionDraft {
+  resolveSignal: boolean
   action: IterationTicketAction
   targetStatus: string
   note: string
@@ -199,6 +201,7 @@ export function createDefaultTransitionDraft(
     action,
     targetStatus: action === 'ACCEPT_REJECT' ? 'DEVELOPING' : '',
     note: '',
+    resolveSignal: false,
     devOwner: ticket.devOwner || '',
     testOwner: ticket.testOwner || '',
     acceptanceOwner: ticket.acceptanceOwner || '',
@@ -252,6 +255,7 @@ export function buildTransitionPayload(expectedVersion: number, draft: Transitio
   return {
     expectedVersion,
     action: draft.action,
+    resolveSignal: draft.action === 'CLOSE' && draft.resolveSignal ? true : undefined,
     targetStatus: draft.targetStatus || undefined,
     note: draft.note.trim() || undefined,
     devOwner: draft.devOwner || undefined,
@@ -287,6 +291,41 @@ export const TICKET_SOURCE_LABELS: Record<IterationTicket['sourceType'], string>
   AGENT_CHAT: '数字员工会话',
   AGENT_PATROL: '巡检',
   MANUAL: '手工新建',
+}
+
+type TicketAnalysis = Pick<IterationTicket, 'sourceType' | 'title' | 'problemSummary' | 'impactSummary' | 'rootCause' | 'fixSuggestion' | 'evidenceSummary'>
+
+// 旧影响说明有时带编号。过滤预测后不保留断号，保留金额、小数和负号。
+const impactBullet = /^[ \t]*(?:[（(]\d+[）)]|(?:\d+|[一二三四五六七八九十]+)[.．、)）](?!\d)|[-*•](?!\d))[ \t]*/u
+
+function patrolImpactText(value: TicketAnalysis['impactSummary']) {
+  // 旧报告有时混写预测和事实。按句去掉明确的预测，保留否定和「仍待核实」等限定。
+  const text = ticketAnalysisText(value).split(/(?<=[。！？；\n])/u)
+    .map(part => part.replace(impactBullet, '').replace(/^\s*(?:实际(?:业务)?|业务)影响\s*[：:]\s*/, ''))
+    .filter(part => !/^\s*(?:潜在影响|潜在风险|可能|预计|若未|如不及时)/.test(part))
+    .join('').trim()
+  return !text || /^(?:未知|不详|暂无|无数据|未提供|[尚暂]?未(?:核实|确认)|待确认|N\/A|null|[-—]+)[。.]?$/i.test(text)
+    ? '待核实' : text
+}
+
+/** 只整理阅读态。先清理再回退、去重，编辑表单仍读取工单原值。 */
+export function ticketAnalysisItems(ticket: TicketAnalysis) {
+  const impact = ticket.sourceType === 'AGENT_PATROL' ? patrolImpactText(ticket.impactSummary) : ''
+  const problem = [ticketAnalysisText(ticket.problemSummary), ticketAnalysisText(ticket.title)]
+    .find(text => text && text !== impact)
+  const fields = [
+    ['问题现象', problem],
+    ['实际影响', impact],
+    ['根因分析', ticketAnalysisText(ticket.rootCause)],
+    ['修复建议', ticketAnalysisText(ticket.fixSuggestion)],
+    ['关键证据', ticketAnalysisText(ticket.evidenceSummary)],
+  ] as const
+  const seen = new Set<string>()
+  return fields.flatMap(([label, body]) => {
+    if (!body || seen.has(body)) return []
+    seen.add(body)
+    return [{ label, body }]
+  })
 }
 
 // 巡检处置既可能自动建单，也可能由有权操作的人转单。保留统一筛选来源，按实际记录展示建单人。

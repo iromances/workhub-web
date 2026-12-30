@@ -50,14 +50,6 @@ function stageHandlerRoleName(stageActions: IntakeStageActions): string {
   return stageActions.handlerRoleName?.trim() || ROLE_NAMES[stageActions.handlerRole ?? ''] || '处理人'
 }
 
-/** 行内显示的当前处理人，例如「研发负责人：石浩、李四」；角色不限、没有角色或没有姓名时为空串，不显示。 */
-export function formatStageHandler(stageActions: IntakeStageActions | null | undefined): string {
-  if (!stageActions || !stageHandlerNames(stageActions).length) {
-    return ''
-  }
-  return `${stageHandlerRoleName(stageActions)}：${stageHandlerNames(stageActions).join('、')}`
-}
-
 /**
  * 非处理人悬停置灰按钮时的提示，例如「当前由研发负责人（石浩、李四）处理」；拼不出处理人时为空串，由调用方给兜底文案。
  * 传了动作码且后端给了这个动作的处理人时按它说（回退、暂停、关闭的处理人可能与下一步不同），

@@ -145,11 +145,6 @@ async function loadProjects() {
   }
 }
 
-function handleSearch() {
-  pagination.page = 1
-  loadProjects()
-}
-
 function handlePageChange(page: number) {
   pagination.page = page
   loadProjects()
@@ -611,13 +606,13 @@ onMounted(async () => {
       </div>
     </div>
 
-    <el-form inline @submit.prevent="handleSearch">
+    <el-form inline @submit.prevent="loadProjects">
       <el-form-item label="关键字">
         <el-input
           v-model="filters.keyword"
           placeholder="按项目名称或编码搜索"
           clearable
-          @keyup.enter="handleSearch"
+          @keydown.enter.prevent="loadProjects"
         />
       </el-form-item>
       <el-form-item label="业务线">
@@ -638,7 +633,7 @@ onMounted(async () => {
         </el-select>
       </el-form-item>
       <el-form-item>
-        <el-button type="primary" @click="handleSearch">查询</el-button>
+        <el-button type="primary" @click="loadProjects">查询</el-button>
       </el-form-item>
     </el-form>
 

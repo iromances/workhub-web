@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { isAxiosError } from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 
@@ -7,7 +6,6 @@ import {
   createMcpBastion,
   createMcpResource,
   deleteMcpResource,
-  fetchMcpAccess,
   fetchMcpAudits,
   fetchMcpBastions,
   fetchMcpCatalog,
@@ -23,7 +21,6 @@ import { businessLineLabel as lineLabel } from '@/constants/businessLine'
 import { toEnvironmentOptions } from '@/constants/environment'
 import { useAuthStore } from '@/stores/auth'
 import type {
-  McpAccess,
   McpAuditEntry,
   McpBastion,
   McpBastionConnectionTestResult,
@@ -37,18 +34,9 @@ import type {
   McpServerConnectionTestResult,
 } from '@/types/mcp'
 import type { ProjectGroup, ProjectInvolvedSystem } from '@/types/work-item'
-import {
-  ACCESS_CLIENTS,
-  buildAccessEndpoint,
-  buildClientSnippet,
-  type AccessClientKey,
-  type AccessClientVerification,
-} from './mcpClientAccess'
-import { copyTextToClipboard } from './userManagement'
 import McpApprovalPanel from './McpApprovalPanel.vue'
 import McpGovernancePanel from './McpGovernancePanel.vue'
-import McpPluginAccessPanel from './McpPluginAccessPanel.vue'
-import McpPersonalTokenTab from './McpPersonalTokenTab.vue'
+import McpK8sPanel from './McpK8sPanel.vue'
 
 const authStore = useAuthStore()
 const loading = ref(false)
@@ -77,21 +65,14 @@ const catalogVisible = ref(false)
 const editingId = ref<number | null>(null)
 const originalReadPaths = ref<string[]>([])
 const editingBastionId = ref<number | null>(null)
-const activeTab = ref<'DATABASE' | 'BASTION' | 'SERVER' | 'AUDIT' | 'ACCESS' | 'PERSONAL' | 'GOVERNANCE' | 'APPROVAL'>('DATABASE')
-const legacyTokenExpanded = ref<string[]>([])
+const activeTab = ref<'DATABASE' | 'BASTION' | 'SERVER' | 'KUBERNETES' | 'AUDIT' | 'GOVERNANCE' | 'APPROVAL'>('DATABASE')
+/** 这些页签自带工具栏，不显示页面顶部的筛选与新增。 */
+const selfContainedTabs = ['KUBERNETES']
 const resources = ref<McpResource[]>([])
 const bastions = ref<McpBastion[]>([])
 const bastionOptions = ref<McpBastion[]>([])
 const audits = ref<McpAuditEntry[]>([])
 const catalog = ref<McpCatalog | null>(null)
-// Token 只放在页面内存里，切走页签即清空，不写入本地存储
-const access = ref<McpAccess | null>(null)
-const accessLoading = ref(false)
-const accessError = ref('')
-const accessClient = ref<AccessClientKey>('zcode')
-const tokenVisible = ref(false)
-// 后端没有接入信息接口（404）时隐藏页签
-const accessUnsupported = ref(false)
 const businessLines = ref<ProjectGroup[]>([])
 const systemOptions = ref<ProjectInvolvedSystem[]>([])
 const editingPasswordConfigured = ref(false)
@@ -190,23 +171,6 @@ const canDelete = computed(() => authStore.hasAnyPermission(['ops:mcp-resource:d
 const canTestBastion = computed(() => canCreate.value || canUpdate.value)
 const canTestDatabase = computed(() => canCreate.value || canUpdate.value)
 const canTestServer = computed(() => canCreate.value || canUpdate.value)
-const currentAccessClient = computed(() => (
-  ACCESS_CLIENTS.find((item) => item.key === accessClient.value) ?? ACCESS_CLIENTS[0]
-))
-const accessEndpoint = computed(() => (access.value ? buildAccessEndpoint(access.value, window.location.origin) : ''))
-const accessSnippet = computed(() => (
-  access.value ? buildClientSnippet(currentAccessClient.value, accessEndpoint.value, access.value.token) : ''
-))
-const ACCESS_VERIFICATION_LABELS: Record<AccessClientVerification, string> = {
-  verified: '已对照资料核对',
-  version: '只核对过本机 CLI 版本',
-  unverified: '未经官方文档核对',
-}
-const ACCESS_VERIFICATION_TAG_TYPES: Record<AccessClientVerification, 'success' | 'warning' | 'danger'> = {
-  verified: 'success',
-  version: 'warning',
-  unverified: 'danger',
-}
 const resourceConnectionTesting = computed(() => databaseTesting.value || serverTesting.value)
 
 async function loadBusinessLines() {
@@ -258,7 +222,7 @@ async function loadBastions() {
       enabledOnly: bastionFilters.enabledOnly,
     })
   } catch (error) {
-    ElMessage.error('加载堡垒机失败')
+    ElMessage.error('加载 SSH 隧道失败')
     console.error(error)
   } finally {
     loading.value = false
@@ -269,19 +233,13 @@ async function loadBastionOptions() {
   try {
     bastionOptions.value = await fetchMcpBastions({ enabledOnly: true })
   } catch (error) {
-    ElMessage.error('加载可选堡垒机失败')
+    ElMessage.error('加载可选 SSH 隧道失败')
     console.error(error)
   }
 }
 
 async function loadActiveTab() {
-  if (activeTab.value === 'ACCESS') {
-    await loadAccess()
-    return
-  }
-  access.value = null
-  tokenVisible.value = false
-  if (activeTab.value === 'GOVERNANCE' || activeTab.value === 'APPROVAL' || activeTab.value === 'PERSONAL') {
+  if (activeTab.value === 'GOVERNANCE' || activeTab.value === 'APPROVAL' || activeTab.value === 'KUBERNETES') {
     return
   }
   if (activeTab.value === 'AUDIT') {
@@ -293,39 +251,6 @@ async function loadActiveTab() {
     return
   }
   await loadResources()
-}
-
-async function loadAccess() {
-  accessLoading.value = true
-  accessError.value = ''
-  tokenVisible.value = false
-  try {
-    access.value = await fetchMcpAccess()
-  } catch (error) {
-    access.value = null
-    if (isAxiosError(error) && error.response?.status === 404) {
-      // 后端还没有这个接口：隐藏页签，页面其余部分照常使用
-      accessUnsupported.value = true
-      activeTab.value = 'DATABASE'
-      ElMessage.info('当前后端版本未提供 AI 客户端接入')
-      await loadResources()
-    } else {
-      accessError.value = '加载接入信息失败'
-    }
-    console.error(error)
-  } finally {
-    accessLoading.value = false
-  }
-}
-
-async function copyText(text: string, message: string) {
-  try {
-    await copyTextToClipboard(text)
-    ElMessage.success(message)
-  } catch (error) {
-    ElMessage.error('复制失败，请手动选择文本复制')
-    console.error(error)
-  }
 }
 
 async function loadAudits() {
@@ -546,20 +471,20 @@ function validateForm() {
     }
   }
   if (form.resourceType === 'DATABASE' && form.sshBastionEnabled && !form.bastionId) {
-    ElMessage.warning('选择走堡垒机时需选择已配置的堡垒机')
+    ElMessage.warning('选择走 SSH 隧道时需选择已配置的 SSH 隧道')
     return false
   }
   if (form.resourceType === 'SERVER' && form.sshBastionEnabled) {
     if (!form.sshBastionUser?.trim()) {
-      ElMessage.warning('选择走堡垒机时需填写堡垒机用户')
+      ElMessage.warning('选择走 SSH 隧道时需填写 SSH 隧道用户')
       return false
     }
     if (!form.sshBastionHost?.trim()) {
-      ElMessage.warning('选择走堡垒机时需填写堡垒机主机')
+      ElMessage.warning('选择走 SSH 隧道时需填写 SSH 隧道主机')
       return false
     }
     if (!form.sshBastionPassword?.trim() && !editingSshBastionPasswordConfigured.value && !form.sshIdentityFile?.trim()) {
-      ElMessage.warning('选择走堡垒机时需填写堡垒机密码或私钥文件')
+      ElMessage.warning('选择走 SSH 隧道时需填写 SSH 隧道密码或私钥文件')
       return false
     }
   }
@@ -617,7 +542,7 @@ function validateDatabaseConnectionForm() {
     return false
   }
   if (form.sshBastionEnabled && !form.bastionId) {
-    databaseTestResult.value = { status: 'error', message: '请选择已配置的堡垒机' }
+    databaseTestResult.value = { status: 'error', message: '请选择已配置的 SSH 隧道' }
     return false
   }
   return true
@@ -631,7 +556,7 @@ async function testDatabaseConnection() {
   databaseTesting.value = true
   databaseTestResult.value = {
     status: 'testing',
-    message: form.sshBastionEnabled ? '正在通过堡垒机测试数据库连接…' : '正在测试数据库直连…',
+    message: form.sshBastionEnabled ? '正在通过 SSH 隧道测试数据库连接…' : '正在测试数据库直连…',
   }
   try {
     const result: McpDatabaseConnectionTestResult = await testMcpDatabaseConnection({
@@ -679,17 +604,17 @@ function validateServerConnectionForm() {
   }
   if (form.sshBastionEnabled) {
     if (!form.sshBastionHost?.trim() || !form.sshBastionUser?.trim()) {
-      serverTestResult.value = { status: 'error', message: '请填写堡垒机主机和用户' }
+      serverTestResult.value = { status: 'error', message: '请填写 SSH 隧道主机和用户' }
       return false
     }
     if (!form.sshBastionPort || form.sshBastionPort <= 0 || form.sshBastionPort > 65535) {
-      serverTestResult.value = { status: 'error', message: '堡垒机端口必须在 1-65535 之间' }
+      serverTestResult.value = { status: 'error', message: 'SSH 隧道端口必须在 1-65535 之间' }
       return false
     }
     if (!form.sshBastionPassword?.trim()
       && !editingSshBastionPasswordConfigured.value
       && !form.sshIdentityFile?.trim()) {
-      serverTestResult.value = { status: 'error', message: '请填写堡垒机密码或私钥文件' }
+      serverTestResult.value = { status: 'error', message: '请填写 SSH 隧道密码或私钥文件' }
       return false
     }
   }
@@ -704,7 +629,7 @@ async function testServerConnection() {
   serverTesting.value = true
   serverTestResult.value = {
     status: 'testing',
-    message: form.sshBastionEnabled ? '正在通过堡垒机测试服务器连接…' : '正在测试服务器 SSH 直连…',
+    message: form.sshBastionEnabled ? '正在通过 SSH 隧道测试服务器连接…' : '正在测试服务器 SSH 直连…',
   }
   try {
     const result: McpServerConnectionTestResult = await testMcpServerConnection({
@@ -742,18 +667,18 @@ async function testServerConnection() {
 
 function validateBastionForm() {
   if (!bastionForm.name.trim() || !bastionForm.host.trim() || !bastionForm.username.trim()) {
-    ElMessage.warning('请填写堡垒机名称、主机和用户')
+    ElMessage.warning('请填写 SSH 隧道名称、主机和用户')
     return false
   }
   if (!bastionForm.port || bastionForm.port <= 0 || bastionForm.port > 65535) {
-    ElMessage.warning('堡垒机端口必须在 1-65535 之间')
+    ElMessage.warning('SSH 隧道端口必须在 1-65535 之间')
     return false
   }
   const existing = editingBastionId.value
     ? bastions.value.find((item) => item.id === editingBastionId.value)
     : undefined
   if (!bastionForm.password?.trim() && !bastionForm.identityFile?.trim() && !existing?.passwordConfigured) {
-    ElMessage.warning('请填写堡垒机密码或私钥文件')
+    ElMessage.warning('请填写 SSH 隧道密码或私钥文件')
     return false
   }
   return true
@@ -761,7 +686,7 @@ function validateBastionForm() {
 
 function validateBastionConnectionForm() {
   if (!bastionForm.host.trim() || !bastionForm.username.trim()) {
-    bastionTestResult.value = { status: 'error', message: '请填写堡垒机主机和用户' }
+    bastionTestResult.value = { status: 'error', message: '请填写 SSH 隧道主机和用户' }
     return false
   }
   if (!bastionForm.port || bastionForm.port <= 0 || bastionForm.port > 65535) {
@@ -799,11 +724,11 @@ async function submitBastion() {
     } else {
       await createMcpBastion(request)
     }
-    ElMessage.success('堡垒机已保存')
+    ElMessage.success('SSH 隧道已保存')
     bastionDrawerVisible.value = false
     await Promise.all([loadBastions(), loadBastionOptions()])
   } catch (error) {
-    ElMessage.error('保存堡垒机失败')
+    ElMessage.error('保存 SSH 隧道失败')
     console.error(error)
   } finally {
     bastionSubmitting.value = false
@@ -1036,7 +961,7 @@ watch(
 
 <template>
   <div class="page-card mcp-page">
-    <div v-if="activeTab !== 'PERSONAL'" class="mcp-toolbar">
+    <div v-if="!selfContainedTabs.includes(activeTab)" class="mcp-toolbar">
       <el-form
         v-if="activeTab === 'DATABASE' || activeTab === 'SERVER'"
         inline
@@ -1106,7 +1031,7 @@ watch(
           type="primary"
           @click="activeTab === 'BASTION' ? openBastionCreate() : openCreate(activeTab === 'SERVER' ? 'SERVER' : 'DATABASE')"
         >
-          {{ activeTab === 'BASTION' ? '新增堡垒机' : '新增目标' }}
+          {{ activeTab === 'BASTION' ? '新增 SSH 隧道' : '新增目标' }}
         </el-button>
       </div>
     </div>
@@ -1155,7 +1080,7 @@ watch(
           <el-table-column prop="databaseSchema" label="Schema" width="140" />
           <el-table-column label="连接方式" min-width="150" show-overflow-tooltip>
             <template #default="{ row }">
-              {{ row.sshBastionEnabled ? row.bastionName || '堡垒机未配置' : '直连目标' }}
+              {{ row.sshBastionEnabled ? row.bastionName || 'SSH 隧道未配置' : '直连目标' }}
             </template>
           </el-table-column>
           <el-table-column label="Profile" min-width="160">
@@ -1179,7 +1104,7 @@ watch(
         </el-table>
       </el-tab-pane>
 
-      <el-tab-pane label="堡垒机" name="BASTION">
+      <el-tab-pane label="SSH 隧道" name="BASTION">
         <el-table v-loading="loading" :data="bastions">
           <el-table-column prop="name" label="名称" min-width="180" show-overflow-tooltip />
           <el-table-column prop="host" label="主机" min-width="180" show-overflow-tooltip />
@@ -1281,6 +1206,10 @@ watch(
         </el-table>
       </el-tab-pane>
 
+      <el-tab-pane label="K8s 只读诊断" name="KUBERNETES">
+        <McpK8sPanel v-if="activeTab === 'KUBERNETES'" />
+      </el-tab-pane>
+
       <el-tab-pane label="审计记录" name="AUDIT">
         <el-table v-loading="loading" :data="audits">
           <el-table-column label="时间" width="145">
@@ -1346,62 +1275,6 @@ watch(
             @size-change="handleAuditPageSizeChange"
           />
         </div>
-      </el-tab-pane>
-
-      <el-tab-pane v-if="!accessUnsupported" label="AI 插件与一键接入" name="ACCESS">
-        <McpPluginAccessPanel v-if="activeTab === 'ACCESS'" />
-
-        <el-collapse v-model="legacyTokenExpanded" style="margin-top: 16px">
-          <el-collapse-item title="内部共享 Token 兼容接入（仅供管理员与数字员工内部通道使用）" name="legacy">
-            <div v-loading="accessLoading" class="access-panel">
-              <el-alert v-if="accessError" :title="accessError" type="error" :closable="false" show-icon />
-              <template v-else-if="access">
-                <el-descriptions :column="1" border>
-                  <el-descriptions-item label="接入地址">
-                    <span class="access-value">{{ accessEndpoint }}</span>
-                    <el-button link type="primary" @click="copyText(accessEndpoint, '接入地址已复制')">复制</el-button>
-                  </el-descriptions-item>
-                  <el-descriptions-item label="内部共享 Token">
-                    <template v-if="access.token">
-                      <span class="access-value">{{ tokenVisible ? access.token : '••••••••••••••••' }}</span>
-                      <el-button link type="primary" @click="tokenVisible = !tokenVisible">{{ tokenVisible ? '隐藏' : '显示' }}</el-button>
-                      <el-button link type="primary" @click="copyText(access.token, 'Token 已复制')">复制</el-button>
-                    </template>
-                    <span v-else-if="!access.tokenConfigured" class="access-hint">未配置 workhub.mcp.access-token</span>
-                    <span v-else class="access-hint">需要 MCP 资源管理权限才能查看内部共享 Token</span>
-                  </el-descriptions-item>
-                </el-descriptions>
-                <p class="access-hint">内部共享 Token 拥有全量平台工具权限，请勿分发给普通员工；普通员工请使用上方 OAuth 2.1 免密钥一键接入。</p>
-
-                <div class="access-section-title">选择 AI 客户端（静态 Token 兼容片段）</div>
-                <el-radio-group v-model="accessClient">
-                  <el-radio-button v-for="client in ACCESS_CLIENTS" :key="client.key" :label="client.key">
-                    {{ client.label }}
-                  </el-radio-button>
-                </el-radio-group>
-                <div class="access-client-meta">
-                  <span>{{ currentAccessClient.target }}</span>
-                  <el-tag :type="ACCESS_VERIFICATION_TAG_TYPES[currentAccessClient.verification]">
-                    {{ ACCESS_VERIFICATION_LABELS[currentAccessClient.verification] }}
-                  </el-tag>
-                  <a
-                    v-if="currentAccessClient.sourceUrl"
-                    :href="currentAccessClient.sourceUrl"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >资料来源：{{ currentAccessClient.source }}</a>
-                  <span v-else>资料来源：{{ currentAccessClient.source }}</span>
-                </div>
-                <pre class="access-snippet">{{ accessSnippet }}</pre>
-                <el-button type="primary" @click="copyText(accessSnippet, '配置已复制')">复制配置</el-button>
-              </template>
-            </div>
-          </el-collapse-item>
-        </el-collapse>
-      </el-tab-pane>
-
-      <el-tab-pane label="个人访问令牌" name="PERSONAL">
-        <McpPersonalTokenTab v-if="activeTab === 'PERSONAL'" />
       </el-tab-pane>
 
       <el-tab-pane label="开放治理与风控" name="GOVERNANCE">
@@ -1571,14 +1444,14 @@ watch(
 
       <el-divider content-position="left">连接方式</el-divider>
       <el-form-item label="连接方式">
-        <el-switch v-model="form.sshBastionEnabled" active-text="走堡垒机" inactive-text="直连目标" />
+        <el-switch v-model="form.sshBastionEnabled" active-text="走 SSH 隧道" inactive-text="直连目标" />
       </el-form-item>
       <template v-if="form.resourceType === 'DATABASE'">
-        <el-form-item v-if="form.sshBastionEnabled" label="堡垒机" required>
+        <el-form-item v-if="form.sshBastionEnabled" label="SSH 隧道" required>
           <el-select
             v-model="form.bastionId"
             filterable
-            placeholder="请选择已启用的堡垒机"
+            placeholder="请选择已启用的 SSH 隧道"
             style="width: 100%"
           >
             <el-option
@@ -1593,29 +1466,29 @@ watch(
       <template v-else-if="form.sshBastionEnabled">
         <el-row :gutter="12">
           <el-col :span="16">
-            <el-form-item label="堡垒机主机" required>
-              <el-input v-model="form.sshBastionHost" placeholder="堡垒机地址" />
+            <el-form-item label="SSH 隧道主机" required>
+              <el-input v-model="form.sshBastionHost" placeholder="SSH 隧道地址" />
             </el-form-item>
           </el-col>
           <el-col :span="8">
-            <el-form-item label="堡垒机端口">
+            <el-form-item label="SSH 隧道端口">
               <el-input-number v-model="form.sshBastionPort" :min="1" :max="65535" style="width: 100%" />
             </el-form-item>
           </el-col>
         </el-row>
         <el-row :gutter="12">
           <el-col :span="12">
-            <el-form-item label="堡垒机用户" required>
+            <el-form-item label="SSH 隧道用户" required>
               <el-input v-model="form.sshBastionUser" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="堡垒机密码" required>
+            <el-form-item label="SSH 隧道密码" required>
               <el-input
                 v-model="form.sshBastionPassword"
                 type="password"
                 show-password
-                :placeholder="editingSshBastionPasswordConfigured ? '已配置，留空则不修改' : '需要堡垒机时填写'"
+                :placeholder="editingSshBastionPasswordConfigured ? '已配置，留空则不修改' : '需要 SSH 隧道时填写'"
               />
             </el-form-item>
           </el-col>
@@ -1690,14 +1563,14 @@ watch(
 
   <el-drawer
     v-model="bastionDrawerVisible"
-    :title="editingBastionId ? '编辑堡垒机' : '新增堡垒机'"
+    :title="editingBastionId ? '编辑 SSH 隧道' : '新增 SSH 隧道'"
     size="560px"
   >
     <el-form label-position="top" class="drawer-form" :hide-required-asterisk="false">
       <el-row :gutter="12">
         <el-col :span="16">
           <el-form-item label="名称" required>
-            <el-input v-model="bastionForm.name" placeholder="例如：生产堡垒机" />
+            <el-input v-model="bastionForm.name" placeholder="例如：生产 SSH 隧道" />
           </el-form-item>
         </el-col>
         <el-col :span="8">
@@ -1709,7 +1582,7 @@ watch(
       <el-row :gutter="12">
         <el-col :span="16">
           <el-form-item label="主机" required>
-            <el-input v-model="bastionForm.host" placeholder="堡垒机地址" />
+            <el-input v-model="bastionForm.host" placeholder="SSH 隧道地址" />
           </el-form-item>
         </el-col>
         <el-col :span="8">
@@ -1805,50 +1678,6 @@ watch(
 
 .keyword-filter {
   width: 220px;
-}
-
-.access-panel {
-  max-width: 880px;
-}
-
-.access-value {
-  margin-right: 8px;
-  word-break: break-all;
-}
-
-.access-hint {
-  margin: 8px 0;
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
-}
-
-.access-section-title {
-  margin: 20px 0 10px;
-  font-weight: 600;
-}
-
-.access-client-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-top: 10px;
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
-}
-
-.access-snippet {
-  margin: 12px 0;
-  padding: 12px 16px;
-  max-height: 320px;
-  overflow: auto;
-  background: var(--el-fill-color-light);
-  border-radius: 6px;
-  font-family: Consolas, Monaco, 'Courier New', monospace;
-  font-size: 13px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  word-break: break-all;
 }
 
 .header-actions {

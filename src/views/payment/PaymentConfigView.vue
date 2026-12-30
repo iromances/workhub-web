@@ -482,16 +482,6 @@ async function loadMerchants() {
   }
 }
 
-function searchChannels() {
-  channelPagination.page = 1
-  void loadChannels()
-}
-
-function searchMerchants() {
-  merchantPagination.page = 1
-  void loadMerchants()
-}
-
 function handleMerchantBusinessLineChange() {
   if (!merchantFilters.businessLine || !merchantFilters.projectId) {
     return
@@ -1261,7 +1251,7 @@ onActivated(async () => {
 
     <el-tabs v-model="activeTab">
       <el-tab-pane label="支付渠道" name="channels">
-        <el-form inline @submit.prevent="searchChannels">
+        <el-form inline @submit.prevent="loadChannels">
           <el-form-item label="渠道">
             <el-select v-model="channelFilters.channelId" placeholder="渠道" clearable filterable style="width: 220px">
               <el-option v-for="item in channelOptions" :key="item.id" :label="item.name" :value="item.id" />
@@ -1273,7 +1263,7 @@ onActivated(async () => {
             </el-select>
           </el-form-item>
           <el-form-item>
-            <el-button type="primary" @click="searchChannels">查询</el-button>
+            <el-button type="primary" @click="loadChannels">查询</el-button>
             <el-button v-if="canCreateChannel" type="primary" plain @click="openChannelDialog()">新增渠道</el-button>
           </el-form-item>
         </el-form>
@@ -1313,7 +1303,7 @@ onActivated(async () => {
 
       <el-tab-pane label="支付商户" name="merchants">
         <div class="sub-card">
-          <el-form inline @submit.prevent="searchMerchants">
+          <el-form inline @submit.prevent="loadMerchants">
             <el-form-item label="商户">
               <el-input
                 v-model="merchantFilters.keyword"
@@ -1370,7 +1360,7 @@ onActivated(async () => {
               </el-select>
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="searchMerchants">查询</el-button>
+              <el-button type="primary" @click="loadMerchants">查询</el-button>
               <el-button v-if="canCreateMerchant" type="primary" plain @click="openMerchantDialog()">新增商户</el-button>
             </el-form-item>
           </el-form>

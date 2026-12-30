@@ -98,8 +98,8 @@ test('会话来源文案：系统发起的会话标出来源，人工对话与�
   assert.equal(conversation.conversationSourceLabel('SIGNAL'), '信号核实')
   assert.equal(conversation.conversationSourceLabel('TICKET_RECHECK'), '工单复查')
   assert.equal(conversation.conversationSourceLabel('ORG_TASK'), '上级派发')
-  // REQ-f28567e3：群成员在 IM 里 @ 数字员工的分身
-  assert.equal(conversation.conversationSourceLabel('IM_TASK'), 'IM 群聊')
+  // REQ-f28567e3：会话成员在接入平台里 @ 数字员工的分身
+  assert.equal(conversation.conversationSourceLabel('AGENT_TASK'), '平台任务')
   assert.equal(conversation.ticketCollaborationLabel('TICKET_RECHECK', 'AGENT_PATROL'), '阶段待核对', '工单复查不是工单流转的交接阶段')
   assert.equal(conversation.ticketCollaborationLabel('TICKET_VERIFY', 'AGENT_PATROL'), '上线后核查')
   assert.equal(conversation.conversationSourceLabel('USER'), '对话')

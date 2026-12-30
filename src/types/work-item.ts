@@ -655,6 +655,8 @@ export interface IntakeStageActionRequest {
   aiClarificationEnabled?: boolean
   aiDevelopmentEnabled?: boolean
   closeReason?: string
+  /** REQ-e28a2785：「测试通过」被测试门禁拦下时填的放行理由（至少 5 个字） */
+  testWaiverReason?: string
 }
 
 export interface IntakeHistory {

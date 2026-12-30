@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -135,12 +134,9 @@ onMounted(loadBoard)
 <template>
   <div class="board-page" v-loading="loading">
     <div class="board-toolbar">
-      <div class="board-toolbar-title">
-        <h2>需求看板</h2>
-        <span class="board-toolbar-summary">
-          {{ people.length }} 人 · {{ requirementTotal }} 个需求
-        </span>
-      </div>
+      <span class="board-toolbar-summary">
+        {{ people.length }} 人 · {{ requirementTotal }} 个需求
+      </span>
       <div class="board-toolbar-actions">
         <el-radio-group v-model="groupBy" @change="loadBoard">
           <el-radio-button
@@ -155,6 +151,7 @@ onMounted(loadBoard)
           v-model="keyword"
           class="board-keyword-input"
           placeholder="搜索人员、需求名称、审批编号"
+          @keyup.enter="loadBoard"
           clearable
         />
         <el-switch
@@ -162,7 +159,7 @@ onMounted(loadBoard)
           active-text="含已完成/终止"
           @change="toggleIncludeClosed"
         />
-        <el-button :icon="Refresh" :loading="loading" @click="loadBoard">刷新</el-button>
+        <el-button type="primary" :loading="loading" @click="loadBoard">查询</el-button>
       </div>
     </div>
 
@@ -276,17 +273,6 @@ onMounted(loadBoard)
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-}
-
-.board-toolbar-title {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-}
-
-.board-toolbar-title h2 {
-  margin: 0;
-  font-size: 18px;
 }
 
 .board-toolbar-summary {

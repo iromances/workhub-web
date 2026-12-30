@@ -756,7 +756,7 @@ watch(() => route.fullPath, openLinkedSystem)
               placeholder="资源组（全部）"
               size="small"
               style="width: 240px"
-              @change="loadApis(1)"
+              @change="loadApis()"
             >
               <el-option
                 v-for="group in apiCatalog?.resourceGroups ?? []"
@@ -765,7 +765,7 @@ watch(() => route.fullPath, openLinkedSystem)
                 :value="group.resourceGroup"
               />
             </el-select>
-            <el-select v-model="apiFilter.httpMethod" clearable placeholder="方法（全部）" size="small" style="width: 120px" @change="loadApis(1)">
+            <el-select v-model="apiFilter.httpMethod" clearable placeholder="方法（全部）" size="small" style="width: 120px" @change="loadApis()">
               <el-option v-for="method in ['GET', 'POST', 'PUT', 'DELETE', 'PATCH']" :key="method" :label="method" :value="method" />
             </el-select>
             <el-input
@@ -774,10 +774,10 @@ watch(() => route.fullPath, openLinkedSystem)
               size="small"
               style="width: 220px"
               clearable
-              @keyup.enter="loadApis(1)"
-              @clear="loadApis(1)"
+              @keyup.enter="loadApis()"
+              @clear="loadApis()"
             />
-            <el-button size="small" type="primary" @click="loadApis(1)">查询</el-button>
+            <el-button size="small" type="primary" @click="loadApis()">查询</el-button>
             <el-button size="small" @click="resetApiFilter">重置</el-button>
           </div>
           <el-table :data="apiCatalog?.items ?? []" size="small">

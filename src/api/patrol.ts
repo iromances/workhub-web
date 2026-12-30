@@ -1,6 +1,6 @@
 import type { AxiosResponse } from 'axios'
 import http from './http'
-import type { PatrolActionResult, PatrolDetail, PatrolMetrics, PatrolPage, PatrolPreview, PatrolQuery } from '@/types/patrol-assessment'
+import type { PatrolActionResult, PatrolDetail, PatrolMetrics, PatrolPage, PatrolPreview, PatrolQuery, TicketSeverity } from '@/types/patrol-assessment'
 import type { ApiResponse } from '@/types/http'
 import type {
   NotifyPolicy,
@@ -8,6 +8,7 @@ import type {
   OncallRosterEntry,
   OncallRosterPayload,
   PatrolConfigOptions,
+  PatrolSeverityStandard,
   TicketDashboardOptions,
   TicketDashboardOverview,
   TicketDashboardQuery,
@@ -39,6 +40,14 @@ export const updateOncallRoster = (id: number, payload: OncallRosterPayload) =>
 export const deleteOncallRoster = (id: number) =>
   unwrap(http.delete<ApiResponse<void>>(`/ops/oncall-roster/${id}`))
 
+const standardPath = '/ops/notify-policy/severity-standard'
+
+export const fetchSeverityStandard = () =>
+  unwrap(http.get<ApiResponse<PatrolSeverityStandard>>(standardPath))
+
+export const updateSeverityStandard = (payload: PatrolSeverityStandard) =>
+  unwrap(http.put<ApiResponse<PatrolSeverityStandard>>(standardPath, payload))
+
 export const fetchNotifyPolicies = (businessLineCode?: string) =>
   unwrap(http.get<ApiResponse<NotifyPolicy[]>>('/ops/notify-policy', { params: { businessLineCode } }))
 
@@ -68,6 +77,11 @@ const assessmentPath = '/ops/patrol-assessments'
 
 export const fetchPatrolMetrics = (businessLineCode?: string, environmentCode?: string) =>
   unwrap(http.get<ApiResponse<PatrolMetrics[]>>(`${assessmentPath}/metrics`, { params: { businessLineCode, environmentCode } }))
+
+export const fetchTicketSeverities = (ids: number[]) =>
+  unwrap(http.get<ApiResponse<TicketSeverity[]>>(`${assessmentPath}/ticket-severities`, {
+    params: { ticketIds: [...new Set(ids)].join(',') },
+  }))
 
 export const fetchPatrolAssessments = (query: PatrolQuery) =>
   unwrap(http.get<ApiResponse<PatrolPage>>(assessmentPath, {
