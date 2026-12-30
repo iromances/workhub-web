@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import WecomApprovalFiles from './WecomApprovalFiles.vue'
 import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { previewWecomApproval, searchWecomApprovals, syncWecomApprovals } from '@/api/intake'
@@ -281,10 +282,7 @@ defineExpose({ blocked, count, individual, progress, collect })
             </template>
             <dt>附件（{{ previewAttachments.length }}）</dt>
             <dd v-if="previewAttachments.length">
-              <div v-for="(file, index) in previewAttachments" :key="index">
-                {{ file.fileName }}
-                <div v-if="file.note" class="attachment-notice">{{ file.note }}</div>
-              </div>
+              <WecomApprovalFiles :preview="preview" :files="previewAttachments" :disabled="disabled" />
             </dd>
             <dd v-else>无</dd>
           </dl>
@@ -387,7 +385,6 @@ defineExpose({ blocked, count, individual, progress, collect })
 .preview dl { display: grid; grid-template-columns: minmax(86px, 26%) 1fr; gap: 10px; padding-top: 12px; border-top: 1px solid var(--el-border-color-lighter); }
 .preview dt { color: var(--el-text-color-secondary); }
 .preview dd { min-width: 0; margin: 0; white-space: pre-wrap; }
-.attachment-notice { color: var(--el-text-color-regular); font-size: 12px; margin-bottom: 4px; }
 @media (min-width: 950px) and (max-height: 780px) {
   .approval-picker { gap: 8px; margin-bottom: 10px; }
   .workspace { min-height: 165px; }

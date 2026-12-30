@@ -37,7 +37,7 @@ test('需求状态列只显示状态标签，不在下方重复显示研发负�
   const statusColumn = sliceBetween(page, '<el-table-column label="需求状态" width="150">', '<el-table-column prop="requirementType"')
   assert.match(
     statusColumn,
-    /<span class="demand-status-chip" :class="resolveDemandStatusClass\(row\.demandStatus\)">\s*\{\{ row\.demandStatus \|\| '-' \}\}\s*<\/span>/,
+    /<span class="demand-status-chip" :class="resolveDemandStatusClass\(row\.demandStatus\)">\s*\{\{ analysisLabel\(row\.analysisPhase\) \|\| row\.demandStatus \|\| '-' \}\}\s*<\/span>/,
     '状态列只有一个标签，与其他列一样垂直居中',
   )
   assert.ok(

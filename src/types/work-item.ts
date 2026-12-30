@@ -141,6 +141,8 @@ export interface IntakeStageActions {
   actionHandlers?: Record<string, IntakeStageActionHandler> | null
 }
 
+export type IntakeAnalysisPhase = 'CLARIFICATION' | 'DEVELOPMENT'
+
 export interface IntakeSummary {
   id: number
   sourceType: string
@@ -156,7 +158,6 @@ export interface IntakeSummary {
   priority: string | null
   developmentBranchName: string | null
   zentaoUrl: string | null
-  requirementDigest: string | null
   department: string | null
   requirementName: string | null
   requirementSummary: string | null
@@ -190,6 +191,8 @@ export interface IntakeSummary {
   /** 测试负责人账号；提测确认或收录时写入，没有为空。 */
   testOwnerUserName?: string | null
   /** 当前登录人可做的阶段动作与当前处理人；旧后端或不带当前登录人的接口里为空，页面退回按权限与阶段判断。 */
+  analysisPhase?: IntakeAnalysisPhase | null
+  aiDevelopmentAnalysisEnabled?: boolean
   stageActions?: IntakeStageActions | null
 }
 
@@ -503,7 +506,6 @@ export interface IntakeStructuredData {
   requirementType: string | null
   developmentBranchName: string | null
   zentaoUrl: string | null
-  requirementDigest: string | null
   requirementName: string | null
   requirementSummary: string | null
   department: string | null
@@ -588,6 +590,8 @@ export interface IntakeDetail {
   /** 测试负责人账号；提测确认或收录时写入，没有为空。 */
   testOwnerUserName?: string | null
   /** 当前登录人可做的阶段动作与当前处理人；旧后端里为空，页面退回按权限与阶段判断。 */
+  analysisPhase?: IntakeAnalysisPhase | null
+  aiDevelopmentAnalysisEnabled?: boolean
   stageActions?: IntakeStageActions | null
 }
 
@@ -653,6 +657,7 @@ export interface IntakeStageActionRequest {
   acceptanceTime?: string
   occurredAt?: string
   aiClarificationEnabled?: boolean
+  aiDevelopmentAnalysisEnabled?: boolean
   aiDevelopmentEnabled?: boolean
   closeReason?: string
   /** REQ-e28a2785：「测试通过」被测试门禁拦下时填的放行理由（至少 5 个字） */

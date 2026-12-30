@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { saveAttachment } from './saveAttachment'
+import TestingBetaLabel from './TestingBetaLabel.vue'
 import IntakeTestDeploymentPanel from './IntakeTestDeploymentPanel.vue'
 import IntakeTestPanel from './IntakeTestPanel.vue'
 import { requestTestWaiver } from './intakeTestGate'
@@ -6,7 +8,7 @@ import type { TestDeploymentRequest } from '@/types/test-deployment'
 
 import { ArrowLeft, ArrowRight, CircleCheckFilled, CircleCloseFilled, Clock, Close, DocumentCopy, EditPen, Loading, Picture, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { fetchAgents } from '@/api/agent'
@@ -62,7 +64,8 @@ import { fetchDeveloperOptions } from '@/api/system-config'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStyleStore } from '@/stores/uiStyle'
 import type { WecomApprovalPreview } from '@/types/wecom-approval'
-import type { DevelopmentAnalysisResponse, DevelopmentWorkItemDraft, IntakeAiDevelopment, IntakeAttachment, IntakeClarificationAnalysisResponse, IntakeClarificationItem, IntakeDetail, IntakeStageActions, IntakeSubmitTestReview, IntakeSummary, IntakeTodo, ProjectGroup, ProjectInvolvedSystem, UserOption } from '@/types/work-item'
+import type { DevelopmentAnalysisResponse, DevelopmentWorkItemDraft, IntakeAiDevelopment, IntakeAnalysisPhase, IntakeAttachment, IntakeClarificationAnalysisResponse, IntakeClarificationItem, IntakeDetail, IntakeStageActions, IntakeSubmitTestReview, IntakeSummary, IntakeTodo, ProjectGroup, ProjectInvolvedSystem, UserOption } from '@/types/work-item'
+import { analysisChoicesForStage, analysisLabel, displayTotalEffort, initialAnalysisChoices, intakeTitle } from './intakePresentation'
 import { buildAcceptanceDateDisplay, buildReleaseDateDisplay, buildTestingDateDisplay } from './intakeDateColumns'
 import {
   resolveDevelopmentProjectGroupCandidate,
@@ -124,7 +127,7 @@ const total = ref(0)
 const detailVisible = ref(false)
 const detailActiveTab = ref('basic')
 const createDialogVisible = ref(false)
-/** 录入弹窗的页签：新建需求单、企微审批。没有录入权限的人只有企微审批。 */
+/** 录入弹窗的页签：企微审批、新建需求单。没有录入权限的人只有企微审批。 */
 type CreateSource = 'request' | 'wecom'
 const createSource = ref<CreateSource>('wecom')
 const requestPanel = ref<InstanceType<typeof IntakeRequestCreatePanel> | null>(null)
@@ -230,6 +233,7 @@ const clarificationHistory = ref<IntakeClarificationAnalysisResponse[]>([])
 const developmentConfirmSubmitting = ref(false)
 const developmentZentaoSyncing = ref(false)
 const stageRollingBack = ref(false)
+const manualDevelopmentDraft = computed(() => developmentAnalysis.value?.draft?.generator === 'manual')
 const developmentDraftSaving = ref(false)
 const clarificationAnalysisSubmitting = ref(false)
 const clarificationReplySubmittingKey = ref('')
@@ -409,7 +413,7 @@ const stageActionForm = reactive({
   actualTestingCompletedDate: '',
   acceptanceTime: '',
   occurredAt: '',
-  aiClarificationEnabled: true,
+  ...initialAnalysisChoices(),
   aiDevelopmentEnabled: true,
   projectGroup: '',
 })
@@ -509,8 +513,14 @@ function currentDevelopmentDemandStatus() {
   return selectedDetail.value?.demandStatus || stageActionRow.value?.demandStatus || ''
 }
 
+function developmentBusy() {
+  const row = currentDevelopmentContextRow()
+  const phase = row ? intakeRecords.value.find(item => item.id === row.id)?.analysisPhase || row.analysisPhase : detailPhase.value
+  return Boolean(phase || developmentRoundRetrying.value || isDevelopmentAnalysisInProgress(developmentAnalysis.value))
+}
+
 function canRunDevelopmentAnalysis() {
-  return canOperateAi.value && currentDevelopmentDemandStatus() === '待评估'
+  return canOperateAi.value && !developmentBusy() && currentDevelopmentDemandStatus() === '待评估'
 }
 
 /** 「评估完成」要看的 stageActions：行上打开的评估弹窗看列表行，详情的「研发任务」页签看详情。 */
@@ -531,7 +541,7 @@ function canEditDevelopmentDraft() {
   return Boolean(
     canOperateAi.value
     && currentDevelopmentDemandStatus()
-    && !isDevelopmentAnalysisInProgress(developmentAnalysis.value),
+    && !developmentBusy(),
   )
 }
 
@@ -578,9 +588,18 @@ async function loadProjectGroups() {
   }
 }
 
+let listRequestToken = 0
 async function loadIntakeRecords() {
-  loading.value = true
-  listLoadError.value = false
+  return refreshList(false)
+}
+
+async function refreshList(quiet: boolean) {
+  if (quiet && loading.value) return
+  const token = ++listRequestToken
+  if (!quiet) {
+    loading.value = true
+    listLoadError.value = false
+  }
   try {
     const releasedDateRange = Array.isArray(filters.releasedDateRange) ? filters.releasedDateRange : []
     const response = await fetchIntakeRecords({
@@ -593,9 +612,11 @@ async function loadIntakeRecords() {
       page: pagination.page,
       pageSize: pagination.pageSize,
     })
+    if (token !== listRequestToken) return
     intakeRecords.value = response.items
     total.value = response.total
   } catch (error) {
+    if (quiet || token !== listRequestToken) return
     // 枢纽风格用页内错误面板加重试，经典风格维持消息提示
     if (uiStyle.isHub) {
       listLoadError.value = true
@@ -604,9 +625,78 @@ async function loadIntakeRecords() {
     }
     console.error(error)
   } finally {
-    loading.value = false
+    if (!quiet && token === listRequestToken) loading.value = false
   }
 }
+
+// 列表只在有分析任务时静默刷新。详情只在本单的分析结束时重新读取，保留其他需求未保存的输入。
+const pageActive = ref(true)
+const detailPhase = computed(() => {
+  if (!detailVisible.value || !selectedDetail.value) return null
+  return selectedDetail.value.analysisPhase
+    || intakeRecords.value.find(row => row.id === selectedDetail.value?.id)?.analysisPhase || null
+})
+const pollNeeded = computed(() => pageActive.value && Boolean(
+  detailPhase.value || intakeRecords.value.some(row => row.analysisPhase),
+))
+let pollTimer: number | undefined
+let polling = false
+
+function stopAnalysisPolling() {
+  if (pollTimer !== undefined) window.clearTimeout(pollTimer)
+  pollTimer = undefined
+}
+
+function scheduleAnalysisPoll() {
+  stopAnalysisPolling()
+  if (!pollNeeded.value || polling) return
+  pollTimer = window.setTimeout(pollAnalyses, 4000)
+}
+
+async function pollAnalyses() {
+  if (!pollNeeded.value || polling) return
+  polling = true
+  const detail = selectedDetail.value
+  const phase = detailPhase.value
+  const version = detailRequestToken
+  try {
+    if (intakeRecords.value.some(row => row.analysisPhase)) await refreshList(true)
+    if (!pageActive.value || !detailVisible.value || !phase || !detail || detail !== selectedDetail.value) return
+    if (intakeRecords.value.find(row => row.id === detail.id)?.analysisPhase) return
+    const fresh = normalizeIntakeDetail(await fetchIntakeDetail(detail.id, false))
+    if (!pageActive.value || !detailVisible.value || detail !== selectedDetail.value || version !== detailRequestToken) return
+    if (!fresh.analysisPhase) {
+      const options = { expectedDetailId: detail.id }
+      if (phase === 'CLARIFICATION') await loadClarificationAnalysis(detail.id, options)
+      else await loadDevelopmentAnalysis(detail.id, options)
+    }
+    if (detail === selectedDetail.value && version === detailRequestToken && detailVisible.value) {
+      applyRefreshedDetail(fresh)
+    }
+  } catch (error) {
+    console.warn('刷新需求分析状态失败', error)
+  } finally {
+    polling = false
+    scheduleAnalysisPoll()
+  }
+}
+
+function markAnalysisStarted(id: number, phase: IntakeAnalysisPhase) {
+  const row = intakeRecords.value.find(item => item.id === id)
+  if (row) row.analysisPhase = phase
+  if (selectedDetail.value?.id === id) selectedDetail.value.analysisPhase = phase
+}
+
+watch(pollNeeded, scheduleAnalysisPoll)
+onActivated(() => { pageActive.value = true })
+onDeactivated(() => {
+  pageActive.value = false
+  stopAnalysisPolling()
+})
+onBeforeUnmount(() => {
+  pageActive.value = false
+  stopAnalysisPolling()
+})
 
 /** 枢纽风格下「没有符合条件的需求」时的出口：清空筛选条件，页码回到第一页 */
 function clearFilters() {
@@ -1159,11 +1249,21 @@ async function loadDetail(id: number, recordView = true) {
   }
 }
 
+// 只同步未编辑的字段，切换页签和轮询都不能丢失本地输入。
+function applyRefreshedDetail(detail: IntakeDetail) {
+  const previous = selectedDetail.value?.structuredData
+  if (zentaoForm.url === (previous?.zentaoUrl || '')) zentaoForm.url = detail.structuredData?.zentaoUrl || ''
+  if (developmentBranchForm.name === (previous?.developmentBranchName || '')) {
+    developmentBranchForm.name = detail.structuredData?.developmentBranchName || ''
+  }
+  selectedDetail.value = detail
+}
+
 async function refreshSelectedDetail(intakeId: number) {
+  const previous = selectedDetail.value
   const detail = normalizeIntakeDetail(await fetchIntakeDetail(intakeId, false))
-  if (selectedDetail.value?.id === intakeId) {
-    selectedDetail.value = detail
-    syncDevelopmentForms(detail)
+  if (previous?.id === intakeId && previous === selectedDetail.value) {
+    applyRefreshedDetail(detail)
   }
   return detail
 }
@@ -1179,7 +1279,10 @@ async function handleDetailTabChange(name: string | number) {
     return
   }
   if (name === 'evaluation') {
-    await loadDevelopmentAnalysis(id, { expectedDetailId: id })
+    const analysis = await loadDevelopmentAnalysis(id, { expectedDetailId: id })
+    if (!analysis && selectedDetail.value?.id === id && selectedDetail.value.demandStatus === '待评估') {
+      ensureManualDevelopmentDraft()
+    }
     return
   }
   await refreshSelectedDetail(id)
@@ -1217,9 +1320,9 @@ async function openDetail(id: number) {
     await loadClarificationAnalysis(id, { expectedDetailId: id, clearBeforeLoad: true })
   }
   const analysis = await loadDevelopmentAnalysis(id, { expectedDetailId: id, clearBeforeLoad: true })
-  if (!analysis && isDevelopmentRequirement(detail) && detail.demandStatus === '待评估') {
+  if (openRequestToken === openDetailRequestToken && !analysis && isDevelopmentRequirement(detail)
+    && detail.demandStatus === '待评估') {
     ensureManualDevelopmentDraft()
-    await loadDevelopmentTaskOptions()
   }
 }
 
@@ -1395,7 +1498,7 @@ function ownerDisplay(developmentOwnerUserName: string | null) {
 
 function openCreateDialog() {
   if (createBusy.value) return
-  createSource.value = canCreateRecord.value ? 'request' : 'wecom'
+  createSource.value = 'wecom'
   // 企微页签的默认研发负责人是当前登录人；预览给出表单建议时跟着变，用户手动改过之后不再被覆盖。
   createDefaultOwnerUser.value = authStore.userName || ''
   createForm.developmentOwnerUserName = createDefaultOwnerUser.value
@@ -1598,7 +1701,7 @@ async function submitCreate() {
     const notice = skipped ? `。${skipped} 个附件过大未下载，请到企微审批原单查看` : ''
     // 收录后弹窗不关：已收录的单据从未收录列表移走并取消勾选，表单里的归属配置留着，接着收录下一批。
     if (success === total) {
-      ElMessage.success(`已收录 ${success} 张审批单，AI 将在后台整理${notice}`)
+      ElMessage.success(`已收录 ${success} 张审批单${notice}`)
     } else {
       ElMessage.warning(`已收录 ${success}/${total} 张，剩余单据已保留，请核对后重试${notice}`)
     }
@@ -1788,15 +1891,16 @@ function isDemandActive(record: { demandStatus?: string | null } | null | undefi
 }
 
 /** 阶段动作现在能不能做：后端给了 stageActions 时以 allowedActions 为准（处理人或有代操作权限的人），没给（旧后端）时退回原来的判断。 */
-function stageActionAllowed(record: { stageActions?: IntakeStageActions | null } | null | undefined, action: string | null) {
-  return isStageActionAllowed(record?.stageActions, action)
+function stageActionAllowed(record: { stageActions?: IntakeStageActions | null; analysisPhase?: IntakeAnalysisPhase | null } | null | undefined, action: string | null) {
+  return !record?.analysisPhase && isStageActionAllowed(record?.stageActions, action)
 }
 
 /** 阶段按钮置灰时的悬停提示：没有阶段操作权限，或者当前由别人处理（按动作取处理人，回退、暂停、关闭可能与下一步不同）。 */
 function stageActionBlockHint(
-  record: { stageActions?: IntakeStageActions | null } | null | undefined,
+  record: { stageActions?: IntakeStageActions | null; analysisPhase?: IntakeAnalysisPhase | null } | null | undefined,
   action?: string | null,
 ) {
+  if (record?.analysisPhase) return analysisLabel(record.analysisPhase) + '，请稍后再操作'
   if (!canOperateStage.value) return '没有需求阶段操作权限'
   return formatStageHandlerHint(record?.stageActions, action) || '当前阶段不由你处理'
 }
@@ -1936,7 +2040,7 @@ async function resumeDemandFromRow(row: IntakeSummary) {
 }
 
 function resolveActionForRow(row: IntakeSummary) {
-  if (!canOperateStage.value) {
+  if (!canOperateStage.value || row.analysisPhase) {
     return null
   }
   if (isOperationsDemand(row.requirementType)) {
@@ -2078,7 +2182,7 @@ function resetStageActionForm() {
   stageActionForm.actualTestingCompletedDate = ''
   stageActionForm.acceptanceTime = ''
   stageActionForm.occurredAt = normalizePickerDateValue(new Date().toISOString())
-  stageActionForm.aiClarificationEnabled = true
+  Object.assign(stageActionForm, initialAnalysisChoices())
   stageActionForm.aiDevelopmentEnabled = true
   stageActionForm.projectGroup = ''
 }
@@ -2289,9 +2393,7 @@ async function submitStageAction() {
       actualTestingCompletedDate: stageActionForm.actualTestingCompletedDate || undefined,
       acceptanceTime: stageActionForm.acceptanceTime || undefined,
       occurredAt: stageActionForm.occurredAt || undefined,
-      aiClarificationEnabled: stageActionForm.action === 'START_CLARIFICATION'
-        ? stageActionForm.aiClarificationEnabled
-        : undefined,
+      ...analysisChoicesForStage(stageActionForm.action, stageActionForm),
       aiDevelopmentEnabled: stageActionForm.action === 'CONFIRM_DESIGN'
         ? stageActionForm.aiDevelopmentEnabled
         : undefined,
@@ -2304,6 +2406,7 @@ async function submitStageAction() {
       testWaiverReason = waiver.kind === 'WAIVED' ? waiver.reason : undefined
     }
     const detail = await advanceIntakeStage(stageActionRow.value.id, { ...payload, testWaiverReason })
+    if (detail.analysisPhase) markAnalysisStarted(detail.id, detail.analysisPhase)
     if (selectedDetail.value?.id === detail.id) {
       selectedDetail.value = detail
       if (isDevelopmentRequirement(detail)) {
@@ -2316,7 +2419,7 @@ async function submitStageAction() {
       }
     }
     stageActionVisible.value = false
-    ElMessage.success(`${resolveActionLabel(stageActionForm.action)}已完成`)
+    ElMessage.success(analysisLabel(detail.analysisPhase) || '需求已进入' + detail.demandStatus)
     await loadIntakeRecords()
   } catch (error) {
     ElMessage.error(resolveErrorMessage(error, '推进需求阶段失败'))
@@ -2416,11 +2519,11 @@ function openExternalLink(url: string | null) {
 
 type DevelopmentCollaborationSource = Pick<
   IntakeSummary,
-  'requirementName' | 'requirementDigest' | 'approvalCode' | 'developmentBranchName' | 'zentaoUrl'
+  'requirementName' | 'approvalCode' | 'developmentBranchName' | 'zentaoUrl'
 >
 
 function buildDevelopmentCollaborationInfo(source: DevelopmentCollaborationSource) {
-  const requirementName = cleanBusinessValue(source.requirementName || source.requirementDigest) || '-'
+  const requirementName = cleanBusinessValue(source.requirementName) || '-'
   const approvalCode = cleanBusinessValue(source.approvalCode) || '-'
   const branchName = cleanBusinessValue(source.developmentBranchName) || '-'
   const zentaoUrl = cleanBusinessValue(source.zentaoUrl) || '-'
@@ -2615,15 +2718,14 @@ function formatClarificationTime(value: string | null | undefined) {
 }
 
 function isAnalysisRunInProgress(status: string | null | undefined, retryable?: boolean) {
-  if (retryable === true || retryable === false) {
-    return !retryable
-  }
-  return status === 'PENDING' || status === 'RUNNING'
+  return (status === 'PENDING' || status === 'RUNNING') && retryable !== true
 }
 
 async function loadClarificationHistory(id: number) {
   try {
-    clarificationHistory.value = await fetchClarificationAnalysisHistory(id)
+    const version = clarificationAnalysisRequestToken
+    const history = await fetchClarificationAnalysisHistory(id)
+    if (version === clarificationAnalysisRequestToken && selectedDetail.value?.id === id) clarificationHistory.value = history
   } catch (error) {
     console.error(error)
   }
@@ -2633,11 +2735,17 @@ async function runClarificationAnalysis() {
   if (!selectedDetail.value) {
     return
   }
+  const id = selectedDetail.value.id
+  if (detailPhase.value || clarificationAnalysisSubmitting.value) return
   clarificationAnalysisSubmitting.value = true
   try {
-    clarificationAnalysis.value = await startClarificationAnalysis(selectedDetail.value.id)
+    const run = await startClarificationAnalysis(id)
+    if (isClarificationInProgress(run)) markAnalysisStarted(id, 'CLARIFICATION')
+    if (selectedDetail.value?.id !== id) return
+    clarificationAnalysisRequestToken++
+    clarificationAnalysis.value = run
     ElMessage.success('已提交需求澄清分析')
-    loadClarificationHistory(selectedDetail.value.id)
+    loadClarificationHistory(id)
   } catch (error) {
     ElMessage.error(resolveErrorMessage(error, '提交需求澄清分析失败'))
     console.error(error)
@@ -2675,7 +2783,7 @@ async function saveClarificationReply(item: IntakeClarificationItem) {
 async function handleDelete(row: IntakeSummary) {
   try {
     await ElMessageBox.confirm(
-      `删除后该需求将不再出现在需求管理列表中。是否删除“${row.requirementDigest || row.approvalCode || row.id}”？`,
+      `删除后该需求将不再出现在需求管理列表中。是否删除“${intakeTitle(row)}”？`,
       '删除需求',
       {
         type: 'warning',
@@ -2728,7 +2836,7 @@ async function openDevelopmentPlanFolder(row: IntakeSummary) {
 }
 
 function canGenerateSqlDraft(detail: IntakeDetail | null) {
-  return canOperateAi.value && detail?.structuredData?.requirementType === '数据提取/运维'
+  return canOperateAi.value && !detail?.analysisPhase && detail?.structuredData?.requirementType === '数据提取/运维'
 }
 
 function deliveryDataAttachments(detail: IntakeDetail | null) {
@@ -2736,7 +2844,7 @@ function deliveryDataAttachments(detail: IntakeDetail | null) {
 }
 
 function ensureManualDevelopmentDraft() {
-  if (developmentAnalysis.value?.draft) {
+  if (developmentAnalysis.value?.draft || developmentBusy()) {
     return
   }
   const intakeId = currentDevelopmentContextIntakeId()
@@ -2763,7 +2871,7 @@ function ensureManualDevelopmentDraft() {
       requirementRawPath: null,
       requirementWikiPath: null,
       requirementWikiUrl: null,
-      summary: structuredData?.requirementSummary || structuredData?.requirementDigest || '人工录入研发任务草稿',
+      summary: structuredData?.requirementSummary || structuredData?.requirementName || '人工录入研发任务草稿',
       requirementChangePoints: [],
       impactedModules: [],
       risks: [],
@@ -3138,14 +3246,7 @@ async function saveDevelopmentDraft() {
 async function handleDownload(item: IntakeAttachment) {
   try {
     const blob = await downloadAttachment(item.id)
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = item.fileName
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
+    saveAttachment(blob, item.fileName)
   } catch (error) {
     ElMessage.error('下载附件失败')
     console.error(error)
@@ -3569,7 +3670,7 @@ function isDevelopmentAnalysisInProgress(analysis: DevelopmentAnalysisResponse |
 
 const developmentRounds = computed<DevelopmentAnalysisResponse[]>(() => {
   const rounds: DevelopmentAnalysisResponse[] = []
-  if (developmentAnalysis.value) {
+  if (developmentAnalysis.value?.id) {
     rounds.push(developmentAnalysis.value)
   }
   for (const run of developmentHistory.value) {
@@ -3599,7 +3700,9 @@ const developmentRoundDialogTitle = computed(() => {
 
 async function loadDevelopmentHistory(id: number) {
   try {
-    developmentHistory.value = await fetchDevelopmentAnalysisHistory(id)
+    const version = developmentAnalysisRequestToken
+    const history = await fetchDevelopmentAnalysisHistory(id)
+    if (version === developmentAnalysisRequestToken && currentDevelopmentContextIntakeId() === id) developmentHistory.value = history
   } catch (error) {
     console.error(error)
   }
@@ -3609,11 +3712,17 @@ async function retryDevelopmentRound() {
   if (!selectedDetail.value) {
     return
   }
+  const id = selectedDetail.value.id
+  if (detailPhase.value || developmentRoundRetrying.value) return
   developmentRoundRetrying.value = true
   try {
-    developmentAnalysis.value = await startDevelopmentAnalysis(selectedDetail.value.id)
-    ElMessage.success('已重新提交研发任务评估')
-    loadDevelopmentHistory(selectedDetail.value.id)
+    const run = await startDevelopmentAnalysis(id)
+    if (isDevelopmentAnalysisInProgress(run)) markAnalysisStarted(id, 'DEVELOPMENT')
+    if (selectedDetail.value?.id !== id) return
+    developmentAnalysisRequestToken++
+    developmentAnalysis.value = run
+    ElMessage.success('已提交研发任务评估')
+    loadDevelopmentHistory(id)
   } catch (error) {
     ElMessage.error(resolveErrorMessage(error, '提交研发任务评估失败'))
     console.error(error)
@@ -3640,7 +3749,7 @@ async function refreshDevelopmentData() {
   }
   developmentRefreshing.value = true
   try {
-    await loadDevelopmentAnalysis(selectedDetail.value.id, { expectedDetailId: selectedDetail.value.id })
+    await handleDetailTabChange('evaluation')
   } finally {
     developmentRefreshing.value = false
   }
@@ -4143,7 +4252,7 @@ onMounted(loadBaseData)
           <el-tooltip placement="top-start" effect="light" popper-class="requirement-cell-tooltip" :show-after="200">
             <template #content>
               <div class="requirement-tooltip">
-                <div class="requirement-tooltip-title">{{ row.requirementName || row.requirementDigest || '-' }}</div>
+                <div class="requirement-tooltip-title">{{ intakeTitle(row) }}</div>
                 <div class="requirement-tooltip-row"><span>审批编号</span><strong>{{ row.approvalCode || '-' }}</strong></div>
                 <div class="requirement-tooltip-row"><span>提出人</span><strong>{{ row.proposerName || '-' }}</strong></div>
                 <div class="requirement-tooltip-row"><span>提交时间</span><strong>{{ resolveSubmittedTime(row) }}</strong></div>
@@ -4153,7 +4262,7 @@ onMounted(loadBaseData)
             </template>
             <div class="requirement-cell">
               <div class="requirement-cell-line">
-                <span class="requirement-cell-title">{{ row.requirementName || row.requirementDigest || '-' }}</span>
+                <span class="requirement-cell-title">{{ intakeTitle(row) }}</span>
                 <span v-if="row.activeTodoCount" class="active-todo-badge">
                   {{ formatActiveTodoLabel(row.activeTodoCount) }}
                 </span>
@@ -4200,14 +4309,14 @@ onMounted(loadBaseData)
       <el-table-column label="需求状态" width="150">
         <template #default="{ row }">
           <span class="demand-status-chip" :class="resolveDemandStatusClass(row.demandStatus)">
-            {{ row.demandStatus || '-' }}
+            {{ analysisLabel(row.analysisPhase) || row.demandStatus || '-' }}
           </span>
         </template>
       </el-table-column>
       <el-table-column prop="requirementType" label="需求类型" width="140" />
       <el-table-column label="总工时" width="120">
         <template #default="{ row }">
-          {{ firstDisplayValue(row.totalEstimatedEffort) }}
+          {{ displayTotalEffort(row.totalEstimatedEffort) }}
         </template>
       </el-table-column>
       <el-table-column label="开发日期" width="140">
@@ -4272,7 +4381,7 @@ onMounted(loadBaseData)
         <template #default="{ row }">
           <div class="table-action-buttons">
             <el-button
-              v-if="canRetryEnrichment(row)"
+              v-if="!row.analysisPhase && canRetryEnrichment(row)"
               link
               type="primary"
               :loading="enrichmentRetryingId === row.id"
@@ -4281,7 +4390,7 @@ onMounted(loadBaseData)
               重新识别
             </el-button>
             <el-button v-if="canViewDetail" link type="primary" @click="openDetail(row.id)">详情</el-button>
-            <el-dropdown trigger="hover">
+            <el-dropdown v-if="!row.analysisPhase" trigger="hover">
               <el-button link type="primary">操作</el-button>
             <template #dropdown>
               <el-dropdown-menu>
@@ -4411,14 +4520,6 @@ onMounted(loadBaseData)
   >
     <!-- 两个页签各自在激活时才挂载：企微审批每次进入都重新查询，新建需求单每次打开都是空表单。提交或收录期间不能切页签。 -->
     <el-tabs v-model="createSource" class="create-tabs" :before-leave="canLeaveCreateTab">
-      <el-tab-pane v-if="canCreateRecord" label="新建需求单" name="request">
-        <IntakeRequestCreatePanel
-          v-if="fromRequest && createDialogVisible"
-          ref="requestPanel"
-          :disabled="submitting"
-          @created="onIntakeRequestCreated"
-        />
-      </el-tab-pane>
       <el-tab-pane label="企微审批" name="wecom">
         <template v-if="fromWecom && createDialogVisible">
           <WecomApprovalPicker
@@ -4492,6 +4593,14 @@ onMounted(loadBaseData)
             </el-form-item>
           </el-form>
         </template>
+      </el-tab-pane>
+      <el-tab-pane v-if="canCreateRecord" label="新建需求单" name="request">
+        <IntakeRequestCreatePanel
+          v-if="fromRequest && createDialogVisible"
+          ref="requestPanel"
+          :disabled="submitting"
+          @created="onIntakeRequestCreated"
+        />
       </el-tab-pane>
     </el-tabs>
 
@@ -4567,6 +4676,7 @@ onMounted(loadBaseData)
 	                    <el-input
 	                      v-if="developmentAnalysis?.draft"
 	                      v-model="developmentAnalysis.draft.testingEstimatedEffort"
+	                      :disabled="!canEditDevelopmentDraft()"
 	                      placeholder="例如 4h"
 	                      clearable
 	                      @input="syncDevelopmentTotalEffort"
@@ -4575,9 +4685,9 @@ onMounted(loadBaseData)
 	                  </div>
 		                </div>
                 <div class="task-description-block">
-                  <div class="task-description-title">分析摘要</div>
+                  <div class="task-description-title">{{ manualDevelopmentDraft ? '需求描述' : '分析摘要' }}</div>
                   <div class="task-description-content task-description-content--detail">
-                    {{ developmentAnalysis?.draft?.summary || 'AI 评估完成后会在这里展示整体改动摘要。' }}
+                    {{ developmentAnalysis?.draft?.summary || '—' }}
                   </div>
                 </div>
               </div>
@@ -4590,7 +4700,7 @@ onMounted(loadBaseData)
                   <ol v-if="developmentAnalysis.draft.requirementChangePoints?.length" class="requirement-change-list">
                     <li v-for="point in developmentAnalysis.draft.requirementChangePoints" :key="point">{{ point }}</li>
                   </ol>
-                  <span v-else class="muted-text">AI 评估完成后会先列出需求点。</span>
+                  <span v-else class="muted-text">暂无需求点。</span>
                 </div>
               </div>
 
@@ -4611,6 +4721,7 @@ onMounted(loadBaseData)
                       <template #default="{ row }">
                         <el-input
                           v-model="row.title"
+                          :disabled="!canEditDevelopmentDraft()"
                           type="textarea"
                           :rows="3"
                           placeholder="请输入任务项"
@@ -4619,13 +4730,14 @@ onMounted(loadBaseData)
                     </el-table-column>
                     <el-table-column label="工时（h）" width="140">
                       <template #default="{ row }">
-                        <el-input v-model="row.estimatedEffort" placeholder="例如 8" @input="syncDevelopmentTotalEffort" />
+                        <el-input v-model="row.estimatedEffort" :disabled="!canEditDevelopmentDraft()" placeholder="例如 8" @input="syncDevelopmentTotalEffort" />
                       </template>
                     </el-table-column>
                     <el-table-column label="涉及系统" min-width="260">
                       <template #default="{ row }">
                         <el-select
                           v-model="row.systemTags"
+                          :disabled="!canEditDevelopmentDraft()"
                           multiple
                           filterable
                           collapse-tags
@@ -4647,6 +4759,7 @@ onMounted(loadBaseData)
                       <template #default="{ row }">
                         <el-select
                           v-model="row.ownerUserName"
+                          :disabled="!canEditDevelopmentDraft()"
                           filterable
                           clearable
                           placeholder="选择负责人（仅限账号管理中的活跃账号）"
@@ -4678,7 +4791,7 @@ onMounted(loadBaseData)
               <div class="task-evaluation-save-actions">
                 <el-button type="primary" :loading="developmentDraftSaving" :disabled="!canEditDevelopmentDraft()" @click="saveDevelopmentDraft">保存</el-button>
                 <el-button
-                  v-if="canOperateAi"
+                  v-if="canOperateAi && !developmentBusy()"
                   type="warning"
                   plain
                   :loading="developmentZentaoSyncing"
@@ -4704,7 +4817,7 @@ onMounted(loadBaseData)
           </div>
         </div>
       </template>
-      <template v-if="stageActionForm.action === 'START_CLARIFICATION'">
+      <template v-if="stageActionForm.action === 'START_CLARIFICATION' && stageActionRow?.requirementType === '研发需求'">
         <el-form-item label="AI 辅助澄清">
           <div class="ai-clarification-option">
             <el-switch
@@ -4717,7 +4830,28 @@ onMounted(loadBaseData)
             </span>
           </div>
         </el-form-item>
+        <el-form-item label="AI 辅助分析开发任务">
+          <div class="ai-clarification-option">
+            <el-switch
+              v-model="stageActionForm.aiDevelopmentAnalysisEnabled"
+              active-text="启用"
+              inactive-text="不启用"
+            />
+            <span class="ai-clarification-option__hint">
+              {{ stageActionForm.aiDevelopmentAnalysisEnabled ? '人工确认澄清完成后，自动生成研发任务草稿。' : '澄清完成后由人工拆解研发任务。' }}
+            </span>
+          </div>
+        </el-form-item>
       </template>
+      <el-alert
+        v-if="stageActionForm.action === 'CONFIRM_CLARIFICATION'"
+        :title="stageActionRow?.requirementType === '研发需求'
+          ? (stageActionRow.aiDevelopmentAnalysisEnabled
+            ? '确认后进入待评估，AI 将根据已确认的需求拆解研发任务。分析期间只能查看。'
+            : '确认后进入待评估，由你手动拆解研发任务。')
+          : '确认后进入待处理。'"
+        type="info" show-icon :closable="false"
+      />
       <template v-if="stageActionForm.action === 'CONFIRM_DESIGN' && stageActionRow?.requirementType === '研发需求'">
         <el-form-item label="自动 AI 开发">
           <div class="ai-clarification-option">
@@ -4775,7 +4909,8 @@ onMounted(loadBaseData)
 	        </el-form-item>
 	      </template>
 	      <template v-if="stageActionForm.action === 'SUBMIT_TESTING'">
-        <el-form-item label="AI 提测审核">
+        <el-form-item>
+          <template #label><TestingBetaLabel>AI 提测审核</TestingBetaLabel></template>
           <div class="ai-clarification-option">
             <el-switch
               v-model="submitTestAiReviewEnabled"
@@ -4862,7 +4997,8 @@ onMounted(loadBaseData)
             </span>
           </div>
         </el-form-item>
-        <el-form-item label="触发 Jenkins 构建">
+        <el-form-item>
+          <template #label><TestingBetaLabel>触发 Jenkins 构建</TestingBetaLabel></template>
           <div class="ai-clarification-option">
             <el-switch
               v-model="submitTestJenkinsEnabled"
@@ -4978,6 +5114,8 @@ onMounted(loadBaseData)
 
       <template #default>
         <template v-if="selectedDetail">
+          <el-alert v-if="detailPhase" type="info" show-icon :closable="false"
+                    :title="analysisLabel(detailPhase) + '，当前仅可查看，分析结束后自动恢复编辑。'" />
           <el-tabs v-model="detailActiveTab" class="detail-tabs" @tab-change="handleDetailTabChange">
             <el-tab-pane label="基本信息" name="basic">
               <template v-if="selectedDetail.structuredData">
@@ -4986,7 +5124,7 @@ onMounted(loadBaseData)
                     <el-descriptions :column="2" border>
                       <el-descriptions-item label="需求状态">
                         <span class="demand-status-chip" :class="resolveDemandStatusClass(selectedDetail.demandStatus)">
-                          {{ selectedDetail.demandStatus || '-' }}
+                          {{ analysisLabel(detailPhase) || selectedDetail.demandStatus || '-' }}
                         </span>
                       </el-descriptions-item>
                       <template v-if="selectedDetail.demandStatus === '已暂停'">
@@ -5011,7 +5149,7 @@ onMounted(loadBaseData)
                             title="复制审批编号"
                             @click.stop="copyRequirementValue('审批编号', selectedDetail.structuredData.approvalCode)"
                           />
-                          <el-button v-if="canUpdateMetadata" link size="small" @click.stop="openApprovalCodeDialog">编辑</el-button>
+                          <el-button v-if="!detailPhase && canUpdateMetadata" link size="small" @click.stop="openApprovalCodeDialog">编辑</el-button>
                         </span>
                       </el-descriptions-item>
                       <el-descriptions-item label="提出人">
@@ -5021,29 +5159,29 @@ onMounted(loadBaseData)
                       <el-descriptions-item label="需求类型">
                         <span class="copyable-detail-value">
                           <span>{{ selectedDetail.structuredData.requirementType || '-' }}</span>
-                          <el-button v-if="canUpdateMetadata" link size="small" @click.stop="openRequirementTypeDialog">编辑</el-button>
+                          <el-button v-if="!detailPhase && canUpdateMetadata" link size="small" @click.stop="openRequirementTypeDialog">编辑</el-button>
                         </span>
                       </el-descriptions-item>
                       <el-descriptions-item label="需求名称" :span="2">
                         <span class="copyable-detail-value">
-                          <span>{{ selectedDetail.structuredData.requirementName || selectedDetail.structuredData.requirementDigest || '-' }}</span>
+                          <span>{{ selectedDetail.structuredData.requirementName || '-' }}</span>
                           <el-button
+                            v-if="selectedDetail.structuredData.requirementName"
                             class="requirement-copy-button"
                             :icon="DocumentCopy"
                             link
                             size="small"
                             title="复制需求名称"
-                            @click.stop="copyRequirementValue('需求名称', selectedDetail.structuredData.requirementName || selectedDetail.structuredData.requirementDigest)"
+                            @click.stop="copyRequirementValue('需求名称', selectedDetail.structuredData.requirementName)"
                           />
                         </span>
                       </el-descriptions-item>
-                      <el-descriptions-item label="需求摘要" :span="2">{{ selectedDetail.structuredData.requirementDigest || '-' }}</el-descriptions-item>
                       <el-descriptions-item label="审批标题" :span="2">{{ selectedDetail.structuredData.approvalTitle || '-' }}</el-descriptions-item>
                       <el-descriptions-item label="所在部门">{{ selectedDetail.structuredData.department || '-' }}</el-descriptions-item>
                       <el-descriptions-item label="业务线">
                         <span class="copyable-detail-value">
                           <span>{{ formatIntakeBusinessLine(selectedDetail.structuredData.businessLineCode, selectedDetail.structuredData.businessLine) }}</span>
-                          <el-button v-if="canUpdateMetadata" link size="small" @click.stop="openBusinessLineDialog">编辑</el-button>
+                          <el-button v-if="!detailPhase && canUpdateMetadata" link size="small" @click.stop="openBusinessLineDialog">编辑</el-button>
                         </span>
                       </el-descriptions-item>
                       <el-descriptions-item v-if="isDevelopmentRequirement(selectedDetail)" label="涉及系统" :span="2">
@@ -5089,7 +5227,7 @@ onMounted(loadBaseData)
                       <el-descriptions :column="2" border>
                         <el-descriptions-item label="研发分支" :span="2">
                           <div class="collaboration-field">
-                            <el-input v-model="developmentBranchForm.name" placeholder="feature/..." />
+                            <el-input v-model="developmentBranchForm.name" :readonly="!!detailPhase" placeholder="feature/..." />
                             <el-button
                               type="primary"
                               link
@@ -5098,14 +5236,14 @@ onMounted(loadBaseData)
                             >
                               复制
                             </el-button>
-                            <el-button v-if="canUpdateMetadata" type="primary" :loading="developmentBranchSubmitting" @click="submitDevelopmentBranch">
+                            <el-button v-if="!detailPhase && canUpdateMetadata" type="primary" :loading="developmentBranchSubmitting" @click="submitDevelopmentBranch">
                               保存
                             </el-button>
                           </div>
                         </el-descriptions-item>
                         <el-descriptions-item label="禅道地址" :span="2">
                           <div class="collaboration-field">
-                            <el-input v-model="zentaoForm.url" placeholder="https://zentao.example.com/..." />
+                            <el-input v-model="zentaoForm.url" :readonly="!!detailPhase" placeholder="https://zentao.example.com/..." />
                             <el-button
                               type="primary"
                               link
@@ -5114,7 +5252,7 @@ onMounted(loadBaseData)
                             >
                               打开
                             </el-button>
-                            <el-button v-if="canUpdateMetadata" type="primary" :loading="zentaoSubmitting" @click="submitZentaoLink">
+                            <el-button v-if="!detailPhase && canUpdateMetadata" type="primary" :loading="zentaoSubmitting" @click="submitZentaoLink">
                               保存
                             </el-button>
                           </div>
@@ -5229,8 +5367,9 @@ onMounted(loadBaseData)
                     <el-button
                       type="primary"
                       plain
+                      v-if="canOperateAi && selectedDetail.demandStatus === '待澄清'"
                       :loading="clarificationAnalysisSubmitting"
-                      :disabled="isClarificationInProgress(clarificationAnalysis)"
+                      :disabled="!!detailPhase || isClarificationInProgress(clarificationAnalysis)"
                       @click="runClarificationAnalysis"
                     >
                       {{ clarificationAnalysis ? '重新分析' : '分析澄清项' }}
@@ -5281,7 +5420,7 @@ onMounted(loadBaseData)
                     </el-table-column>
                   </el-table>
                 </div>
-                <el-empty v-else description="开始澄清后会自动生成澄清项，也可以手动触发分析。" />
+                <el-empty v-else description="暂无澄清记录。待澄清阶段可手动发起 AI 分析。" />
 
                 <el-dialog
                   v-model="clarificationRoundDialogVisible"
@@ -5301,7 +5440,7 @@ onMounted(loadBaseData)
                       失败原因：{{ clarificationRoundDialogRun.message }}
                     </div>
 
-                    <template v-if="isClarificationRoundLatest(clarificationRoundDialogRun)">
+                    <template v-if="!detailPhase && canOperateAi && isClarificationRoundLatest(clarificationRoundDialogRun)">
                   <div class="task-evaluation-section">
                     <div class="section-title">待确认项</div>
                     <div v-if="clarificationItems('QUESTION').length" class="clarification-item-list">
@@ -5449,7 +5588,13 @@ onMounted(loadBaseData)
                       :loading="developmentRoundRetrying"
                       @click="retryDevelopmentRound"
                     >
-                      重新分析
+                      {{ manualDevelopmentDraft || !developmentAnalysis ? 'AI 拆解任务' : '重新分析' }}
+                    </el-button>
+                    <el-button
+                      v-if="canRunDevelopmentAnalysis() && developmentAnalysis?.status === 'FAILED' && !developmentAnalysis.draft"
+                      @click="ensureManualDevelopmentDraft"
+                    >
+                      手动拆解
                     </el-button>
                     <el-button
                       circle
@@ -5503,7 +5648,7 @@ onMounted(loadBaseData)
                   </el-table>
                 </div>
 
-                <template v-if="developmentAnalysis?.draft">
+                <template v-if="developmentAnalysis?.draft && !manualDevelopmentDraft">
                   <div class="task-evaluation-section">
                     <div class="task-evaluation-info-card">
                       <div class="mini-title mini-title--actions">
@@ -5571,6 +5716,7 @@ onMounted(loadBaseData)
 	                          <el-input
 	                            v-if="developmentAnalysis?.draft"
 	                            v-model="developmentAnalysis.draft.testingEstimatedEffort"
+	                            :disabled="!canEditDevelopmentDraft()"
 	                            placeholder="例如 4h"
 	                            clearable
 	                            @input="syncDevelopmentTotalEffort"
@@ -5579,9 +5725,9 @@ onMounted(loadBaseData)
 	                        </div>
 		                      </div>
                       <div class="task-description-block">
-                        <div class="task-description-title">分析摘要</div>
+                        <div class="task-description-title">{{ manualDevelopmentDraft ? '需求描述' : '分析摘要' }}</div>
                         <div class="task-description-content task-description-content--detail">
-                          {{ developmentAnalysis?.draft?.summary || 'AI 评估完成后会在这里展示整体改动摘要。' }}
+                          {{ developmentAnalysis?.draft?.summary || '—' }}
                         </div>
                       </div>
                     </div>
@@ -5594,7 +5740,7 @@ onMounted(loadBaseData)
                         <ol v-if="developmentAnalysis.draft.requirementChangePoints?.length" class="requirement-change-list">
                           <li v-for="point in developmentAnalysis.draft.requirementChangePoints" :key="point">{{ point }}</li>
                         </ol>
-                        <span v-else class="muted-text">AI 评估完成后会先列出需求点。</span>
+                        <span v-else class="muted-text">暂无需求点。</span>
                       </div>
                     </div>
 
@@ -5615,6 +5761,7 @@ onMounted(loadBaseData)
                             <template #default="{ row }">
                               <el-input
                                 v-model="row.title"
+                                :disabled="!canEditDevelopmentDraft()"
                                 type="textarea"
                                 :rows="3"
                                 placeholder="请输入任务项"
@@ -5625,6 +5772,7 @@ onMounted(loadBaseData)
                             <template #default="{ row }">
                               <el-input
                                 v-model="row.description"
+                                :disabled="!canEditDevelopmentDraft()"
                                 type="textarea"
                                 :rows="3"
                                 placeholder="简述改动点"
@@ -5633,13 +5781,14 @@ onMounted(loadBaseData)
                           </el-table-column>
                           <el-table-column label="工时（h）" width="140">
                             <template #default="{ row }">
-                              <el-input v-model="row.estimatedEffort" placeholder="例如 8" @input="syncDevelopmentTotalEffort" />
+                              <el-input v-model="row.estimatedEffort" :disabled="!canEditDevelopmentDraft()" placeholder="例如 8" @input="syncDevelopmentTotalEffort" />
                             </template>
                           </el-table-column>
                           <el-table-column label="涉及系统" min-width="260">
                             <template #default="{ row }">
                               <el-select
                                 v-model="row.systemTags"
+                                :disabled="!canEditDevelopmentDraft()"
                                 multiple
                                 filterable
                                 collapse-tags
@@ -5661,6 +5810,7 @@ onMounted(loadBaseData)
                             <template #default="{ row }">
                               <el-select
                                 v-model="row.ownerUserName"
+                                :disabled="!canEditDevelopmentDraft()"
                                 filterable
                                 clearable
                                 placeholder="选择负责人（仅限账号管理中的活跃账号）"
@@ -5697,7 +5847,7 @@ onMounted(loadBaseData)
                     <div class="task-evaluation-save-actions">
                       <el-button type="primary" :loading="developmentDraftSaving" :disabled="!canEditDevelopmentDraft()" @click="saveDevelopmentDraft">保存</el-button>
                       <el-button
-                        v-if="canOperateAi"
+                        v-if="canOperateAi && !developmentBusy()"
                         type="warning"
                         plain
                         :loading="developmentZentaoSyncing"
@@ -5716,15 +5866,17 @@ onMounted(loadBaseData)
                     </div>
                   </template>
 
+                  <el-empty v-else-if="!detailPhase" description="当前还没有任务草稿。" />
+
                 <div v-if="aiDevelopment || aiDevelopmentStartable" class="task-evaluation-section">
                   <div class="section-title section-title--actions">
                     <span>AI 分支开发</span>
                     <el-button
-                      v-if="aiDevelopment && canOperateStage && selectedDetail?.demandStatus === '开发中' && (aiDevelopment.executionStatus === 'FAILED' || (aiDevelopment.executionStatus === 'PENDING' && !aiDevelopment.agentConversationId))"
+                      v-if="!detailPhase && aiDevelopment && canOperateStage && selectedDetail?.demandStatus === '开发中' && (aiDevelopment.executionStatus === 'FAILED' || (aiDevelopment.executionStatus === 'PENDING' && !aiDevelopment.agentConversationId))"
                       size="small" type="primary" plain :loading="retryingAiDevelopment" @click="retryAiDevelopmentAction"
                       >重试</el-button>
                     <el-button
-                      v-else-if="aiDevelopmentStartable"
+                      v-else-if="!detailPhase && aiDevelopmentStartable"
                       size="small" type="primary" plain :loading="retryingAiDevelopment" @click="retryAiDevelopmentAction"
                       >启动 AI 开发</el-button>
                   </div>
@@ -5756,7 +5908,7 @@ onMounted(loadBaseData)
                 </div>
 
                 <IntakeTestDeploymentPanel v-if="selectedDetail" :key="'test-'+selectedDetail.id"
-                  :intake-id="selectedDetail.id" :can-publish="canOperateStage" />
+                  :intake-id="selectedDetail.id" :can-publish="!detailPhase && canOperateStage" />
                 <div v-if="submitTestReview" class="task-evaluation-section">
                   <div class="section-title">提测 AI 审核与回执</div>
                     <div class="task-evaluation-info-card">
@@ -5794,24 +5946,21 @@ onMounted(loadBaseData)
                   </div>
                 </div>
 
-                  <el-empty
-                    v-else
-                    description="当前还没有任务草稿。"
-                  />
                 </div>
               </div>
             </el-tab-pane>
 
             <!-- REQ-e28a2785：测试页签。测试负责人、提测信息、测试点覆盖、关联用例；有「用例库」权限才显示 -->
             <el-tab-pane v-if="isDevelopmentRequirement(selectedDetail) && authStore.hasPermission('test:case:view')" label="测试" name="test">
-              <IntakeTestPanel :key="'test-panel-' + selectedDetail.id" :intake-id="selectedDetail.id" />
+              <IntakeTestPanel :key="'test-panel-' + selectedDetail.id + String(!!detailPhase)"
+                               :intake-id="selectedDetail.id" :read-only="!!detailPhase" />
             </el-tab-pane>
 
             <el-tab-pane :label="formatTodoTabLabel(activeDetailTodoCount)" name="todos">
               <div class="todo-tab">
                 <div class="section-title section-title--actions">
                   <span>需求待办</span>
-                  <el-button v-if="canManageTodo" type="primary" plain size="small" @click="openCreateTodoDialog">
+                  <el-button v-if="!detailPhase && canManageTodo" type="primary" plain size="small" @click="openCreateTodoDialog">
                     新增待办
                   </el-button>
                 </div>
@@ -5890,10 +6039,10 @@ onMounted(loadBaseData)
                   </el-table-column>
                   <el-table-column label="操作" width="192" fixed="right">
                     <template #default="{ row }">
-                      <el-button v-if="canManageTodo" link type="primary" @click="openEditTodoDialog(row)">编辑</el-button>
-                      <el-button v-if="canManageTodo" link type="primary" @click="openTodoStatusDialog(row)">状态</el-button>
+                      <el-button v-if="!detailPhase && canManageTodo" link type="primary" @click="openEditTodoDialog(row)">编辑</el-button>
+                      <el-button v-if="!detailPhase && canManageTodo" link type="primary" @click="openTodoStatusDialog(row)">状态</el-button>
                       <el-button
-                        v-if="canManageTodo"
+                        v-if="!detailPhase && canManageTodo"
                         link
                         type="danger"
                         :loading="deletingTodoId === row.id"
@@ -5963,7 +6112,7 @@ onMounted(loadBaseData)
               <div class="section-title section-title--actions">
                 <span>识别状态</span>
                 <el-button
-                  v-if="canRetryEnrichment(selectedDetail)"
+                  v-if="!detailPhase && canRetryEnrichment(selectedDetail)"
                   type="primary"
                   plain
                   size="small"
@@ -6004,7 +6153,7 @@ onMounted(loadBaseData)
 
               <div class="section-title section-title--actions">
                 <span>截图与附件</span>
-                <el-button v-if="canManageAttachment" type="primary" plain size="small" :loading="attachmentUpdating" @click="openAppendAttachmentPicker">
+                <el-button v-if="!detailPhase && canManageAttachment" type="primary" plain size="small" :loading="attachmentUpdating" @click="openAppendAttachmentPicker">
                   新增附件
                 </el-button>
               </div>
@@ -6023,7 +6172,7 @@ onMounted(loadBaseData)
                         <el-button v-if="row.previewable" link type="primary" @click="previewAttachment(row)">预览</el-button>
                         <el-button link type="primary" @click="handleDownload(row)">下载</el-button>
                         <el-button
-                          v-if="canManageAttachment && row.category !== '数据文件'"
+                          v-if="!detailPhase && canManageAttachment && row.category !== '数据文件'"
                           link
                           type="primary"
                           :loading="replacingAttachmentId === row.id"
@@ -6032,7 +6181,7 @@ onMounted(loadBaseData)
                           替换
                         </el-button>
                         <el-button
-                          v-if="canManageAttachment && row.category !== '数据文件'"
+                          v-if="!detailPhase && canManageAttachment && row.category !== '数据文件'"
                           link
                           type="danger"
                           :loading="deletingAttachmentId === row.id"

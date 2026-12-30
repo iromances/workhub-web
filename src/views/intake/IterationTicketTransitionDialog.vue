@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TestingBetaLabel from './TestingBetaLabel.vue'
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { runIterationTicketSubmitTestReview, transitionIterationTicket } from '@/api/iteration-ticket'
@@ -169,7 +170,8 @@ async function submit() {
 
         <el-divider content-position="left">可选自动化（默认全关，纯手工提测）</el-divider>
 
-        <el-form-item label="AI 提测审核">
+        <el-form-item label-width="150px">
+          <template #label><TestingBetaLabel>AI 提测审核</TestingBetaLabel></template>
           <div class="switch-block">
             <el-switch v-model="draft.autoAiReview" />
             <span class="hint">{{ draft.autoAiReview ? '提测前执行 AI 审核（可先点右侧按钮预览结果）。' : '跳过 AI 审核，手工提测。' }}</span>
@@ -192,7 +194,8 @@ async function submit() {
           <el-input v-model="draft.zentaoUrl" placeholder="可选，留空按业务线默认映射" />
         </el-form-item>
 
-        <el-form-item label="Jenkins 构建">
+        <el-form-item label-width="150px">
+          <template #label><TestingBetaLabel>Jenkins 构建</TestingBetaLabel></template>
           <div class="switch-block">
             <el-switch v-model="draft.autoTriggerJenkins" />
             <span class="hint">{{ draft.autoTriggerJenkins ? '按已登记的测试 Job 触发构建（仅非生产环境）。' : '不自动触发 Jenkins 构建。' }}</span>

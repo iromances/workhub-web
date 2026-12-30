@@ -163,11 +163,26 @@ src/
 
 ## 需求录入与企微审批
 
-需求清单的「需求录入」弹框全屏，默认进入「企微审批」。`WecomApprovalPicker` 用一条带标签的筛选条查询：收录状态（默认未收录，可切到「已收录」「全部」）、审批模板、申请时间和审批人，时间默认近 7 天，「刷新」与「立即同步」同排。点击列表中的单据在右侧预览正文。翻页沿用首屏时间范围并保留勾选，已收录单据只读。重新查询、切换筛选、关闭弹框或离开页面时清空勾选和预览，迟到的响应不能恢复选择。收录后弹框不关闭（不论全部成功还是部分失败）：已收录的单据从未收录列表移走并取消勾选，预览标为已收录，表单里的归属配置保留，可以接着收录下一批。
+需求清单的录入弹框每次打开都默认选中首个页签「企微审批」。有录入权限的用户可以切换到第二个页签「新建需求单」。`WecomApprovalPicker` 用一条带标签的筛选条查询：收录状态（默认未收录，可切到「已收录」「全部」）、审批模板、申请时间和审批人，时间默认近 7 天，「刷新」与「立即同步」同排。点击列表中的单据在右侧预览正文。翻页沿用首屏时间范围并保留勾选，已收录单据只读。重新查询、切换筛选、关闭弹框或离开页面时清空勾选和预览，迟到的响应不能恢复选择。收录后弹框不关闭（不论全部成功还是部分失败）：已收录的单据从未收录列表移走并取消勾选，预览标为已收录，表单里的归属配置保留，可以接着收录下一批。
 
-两个来源共用手选的研发负责人、业务线、研发规范和开发数字员工。手工录入仍走原上传接口。企微模式调用 `/api/intake/wecom-approvals` 下的 `search`、`preview` 和 `import` 三个 POST 接口。批量勾选时可逐单指定负责人和业务线，留空的字段继承默认值。点击「收录」后先检查整批归属，再逐单提交审批编号、预览指纹和手选项。成功单移出勾选，失败单保留归属，重新核对后可以重试。后端负责权限、重新核对原单、下载附件及去重。审批内容以纯文本展示，应用密钥与素材标识不进入浏览器。
+企微模式调用 `/api/intake/wecom-approvals` 下的 `search`、`preview`、`attachment` 和 `import` 接口。批量勾选时可逐单指定负责人和业务线，留空的字段继承默认值。点击「收录」后先检查整批归属，再逐单提交审批编号、预览指纹和手选项。成功单移出勾选，失败单保留归属，重新核对后可以重试。后端负责权限、重新核对原单、下载附件及去重。审批内容以纯文本展示，应用密钥与素材标识不进入浏览器。
 
 企微素材接口明确返回 `830002` 时，审批预览和收录后的需求详情通过可选字段 `attachmentNotices` 展示文件名、未下载的原因和查看原单的指引。每项按从 1 开始的 `position` 区分同名文件。预览的 `attachments` 含全部文件名，详情的 `attachments` 仅含真实附件。说明项只显示文本，不提供文件操作，也不参与收录请求。其他下载错误仍由后端按原规则处理。
+
+`WecomApprovalFiles` 在用户点击时以 POST 提交审批编号、预览指纹和附件序号。服务端重新校验权限与原单。PNG、JPEG、GIF、WebP 和 PDF 可内嵌预览，其他格式提示下载。切换审批单会取消旧请求，关闭预览会释放临时地址。文件读取不会触发收录。
+
+研发类企微单直接使用原单字段。缺名的运维类单据才请求 AI 补名。`requirementSummary` 是详情中的完整需求描述。清单按名称、描述首行、审批编号、记录 ID 的顺序显示标题。取消独立的需求短摘要。总工时按小时展示，无有效值时显示「—」。
+
+## 研发需求澄清和任务拆解
+
+`START_CLARIFICATION` 同时提交两个独立选项，每次打开弹窗都默认关闭。`aiClarificationEnabled` 在开始澄清时生效。服务端保存 `aiDevelopmentAnalysisEnabled`，在人工执行 `CONFIRM_CLARIFICATION` 时决定是否自动拆解。设计确认后的 AI 开发仍使用原有独立开关。
+
+| 清单和详情的 `analysisPhase` | 运行文案 | 分析结束后的业务阶段 | 下一步 |
+| --- | --- | --- | --- |
+| `CLARIFICATION` | 需求澄清中 | 待澄清 | 人工核实并确认澄清完成 |
+| `DEVELOPMENT` | 任务拆解中 | 待评估 | 人工复核并确认评估完成，进入待排期 |
+
+分析排队或运行时可查看该单，写入和重复触发均受限。清单在有分析时每 4 秒刷新，关闭或离开页面后停止。分析失败可重试或人工处理。待评估、待排期仍按权限维护最新轮次的回复和任务草稿。需求与迭代工单提测时，AI 提测审核及 Jenkins 构建均用 `TestingBetaLabel` 标为 Beta，触发条件和默认值沿用原规则。
 
 ## 需求过程信息编辑
 
@@ -473,7 +488,7 @@ AgentWorkbenchView 将既有 options.scopes 传入 AgentRunPanel，页面与下�
 
 需求管理下新增「我的需求单」（`/demands/my-requests`，`intake:request:view`）和「待我审批」（`/demands/pending-approvals`，`intake:approval:view`），系统管理下新增「需求审批流配置」（`/system/intake-flow`，`intake:flow:manage`）。菜单由后端下发。类型与接口在 `src/types/intake-request.ts`、`src/types/intake-flow.ts`、`src/api/intake-request.ts`、`src/api/intake-flow.ts`。
 
-- 需求清单的录入弹窗（`IntakeListView.vue`）去掉「手工录入」，改为「新建需求单」「企微审批」两个页签，新建表单是 `IntakeRequestCreatePanel.vue`。没有需求录入权限的账号只看得到企微审批，且只列自己是审批人的单（服务端返回 `restricted`）。「我的需求单」页头也有「新建需求单」入口：只有提出人角色、进不了需求清单的账号从这里提单。
+- 需求清单的录入弹窗（`IntakeListView.vue`）去掉「手工录入」，改为「企微审批」「新建需求单」两个页签，新建表单是 `IntakeRequestCreatePanel.vue`。没有需求录入权限的账号只看得到企微审批，且只列自己是审批人的单（服务端返回 `restricted`）。「我的需求单」页头也有「新建需求单」入口：只有提出人角色、进不了需求清单的账号从这里提单。
 - 两个列表页共用 `IntakeRequestTable.vue` 与 `IntakeRequestListState.ts`；详情、审批、重新提交是 `IntakeRequestDetailDialog.vue`、`IntakeRequestDecisionDialog.vue`、`IntakeRequestResubmitDialog.vue`。列表行的按钮只是入口，点开后以详情返回的 `allowedActions` 为准，详情里的按钮严格按 `allowedActions`。
 - 需求单相关时间用 `intakeRequests.ts` 的 `formatRequestTime`，按需求域的本地时间原样显示。数字员工域的 `localTime` 把值当成 UTC 再换算，会多出 8 小时，这里不能用。
 - 需求清单的阶段按钮按接口返回的 `stageActions`（`intakeStageActions.ts`）亮或灰，悬停写明当前由谁处理；回退、暂停、关闭按各自的处理人（`actionHandlers`）提示。后端不带 `stageActions` 时退回原行为。

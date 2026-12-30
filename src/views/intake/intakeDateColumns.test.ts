@@ -64,7 +64,6 @@ function record(overrides: Partial<IntakeSummary>): IntakeSummary {
     priority: null,
     developmentBranchName: null,
     zentaoUrl: null,
-    requirementDigest: null,
     department: null,
     requirementName: null,
     requirementSummary: null,

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { saveAttachment } from './saveAttachment'
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '@/api/http'
@@ -252,24 +253,13 @@ async function downloadAttachment(item: IntakeAttachment) {
       http.defaults.baseURL,
     )
     const response = await http.get(path, { responseType: 'blob' })
-    saveBlob(response.data as Blob, item.fileName)
+    saveAttachment(response.data as Blob, item.fileName)
   } catch (err) {
     const failure = err as { response?: { data?: unknown } } | null
     ElMessage.error((await blobMessage(failure?.response?.data)) || intakeRequestErrorText(err, '附件下载失败'))
   } finally {
     downloadingId.value = null
   }
-}
-
-function saveBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(url)
 }
 
 defineExpose({ open })

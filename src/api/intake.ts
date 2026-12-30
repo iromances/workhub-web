@@ -3,6 +3,8 @@ import type { ApiResponse, PageResponse } from '@/types/http'
 import type { WecomApprovalImport, WecomApprovalPage, WecomApprovalPreview, WecomApprovalQuery, WecomApprovalSyncResult } from '@/types/wecom-approval'
 import type { DemandTypeFilter, DevelopmentAnalysisResponse, IntakeAiDevelopment, IntakeBoard, IntakeBoardGroupBy, IntakeBusinessLineUpdateRequest, IntakeClarificationAnalysisResponse, IntakeDashboard, IntakeDetail, IntakeRequirementFolder, IntakeStageActionRequest, IntakeSubmitTestReview, IntakeSummary, IntakeTodo, IntakeTodoCreateRequest, IntakeTodoStatusRequest, IntakeTodoUpdateRequest } from '@/types/work-item'
 
+import { isAxiosError } from 'axios'
+import { approvalFileError, decodeApprovalFile, type ApprovalFileRequest } from './wecomApprovalFile'
 import http from './http'
 export { buildIntakeTodoPath, buildIntakeTodoScreenshotsPath, buildIntakeTodoStatusPath, buildIntakeTodosPath } from './intakeTodoPaths'
 import { buildIntakeTodoPath, buildIntakeTodoScreenshotsPath, buildIntakeTodoStatusPath, buildIntakeTodosPath } from './intakeTodoPaths'
@@ -18,7 +20,7 @@ export async function fetchIntakeRecords(params?: {
   approvalCode?: string
   proposerName?: string
   developmentOwnerUserName?: string
-  /** 一个词命中需求编号、名称、摘要、备注、提出人、研发负责人（账号或显示名）任一字段 */
+  /** 一个词命中需求编号、名称、描述、备注、提出人、研发负责人（账号或显示名）任一字段 */
   keyword?: string
   businessLine?: string
   requirementType?: string
@@ -105,6 +107,18 @@ export function syncWecomApprovals() {
 
 export function previewWecomApproval(approvalCode: string) {
   return postWecomApproval<WecomApprovalPreview>('preview', { approvalCode })
+}
+
+export async function fetchWecomApprovalFile(request: ApprovalFileRequest, signal: AbortSignal) {
+  try {
+    const response = await http.post<Blob>('/intake/wecom-approvals/attachment', request, {
+      responseType: 'blob', signal,
+    })
+    return await decodeApprovalFile(response.data, String(response.headers['content-disposition'] || ''), request.position)
+  } catch (error) {
+    if (isAxiosError(error)) throw await approvalFileError(error.response?.data)
+    throw error
+  }
 }
 
 export function importWecomApproval(request: WecomApprovalImport) {

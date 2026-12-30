@@ -31,14 +31,14 @@ import TestHubImportDialog from '@/views/test/TestHubImportDialog.vue'
  * 测试点被用例覆盖的情况、挂在这个需求上的用例、测试轮次与「测试通过」门禁预检。提测审核和发版记录沿用已有的接口，这里只读。
  * AI 生成测试点 / 用例、从 TestHub 导入都在对话框里做，确认后才落库，落完刷新这一页。
  */
-const props = defineProps<{ intakeId: number }>()
+const props = defineProps<{ intakeId: number; readOnly?: boolean }>()
 
 const authStore = useAuthStore()
-const canEditPoints = computed(() => authStore.hasPermission('test:point:edit'))
-const canEditCases = computed(() => authStore.hasPermission('test:case:edit'))
+const canEditPoints = computed(() => !props.readOnly && authStore.hasPermission('test:point:edit'))
+const canEditCases = computed(() => !props.readOnly && authStore.hasPermission('test:case:edit'))
 const canReadSkills = computed(() => authStore.hasPermission('skill:view'))
 const canViewRounds = computed(() => authStore.hasPermission('test:round:view'))
-const canOperateRounds = computed(() => authStore.hasPermission('test:round:operate'))
+const canOperateRounds = computed(() => !props.readOnly && authStore.hasPermission('test:round:operate'))
 
 const loading = ref(false)
 const overview = ref<TestOverviewResponse | null>(null)
@@ -285,7 +285,7 @@ async function submitRound() {
             <el-button size="small" @click="openGeneration('TEST_CASE')">按测试点生成用例</el-button>
             <el-button size="small" @click="testHubVisible = true">从 TestHub 导入</el-button>
           </template>
-          <el-button size="small" type="primary" plain @click="reuseVisible = true">按系统复用</el-button>
+          <el-button v-if="!readOnly" size="small" type="primary" plain @click="reuseVisible = true">按系统复用</el-button>
           <router-link to="/demands/cases" class="link">去用例库</router-link>
         </div>
         <el-table :data="cases" size="small" border empty-text="还没有关联用例">
