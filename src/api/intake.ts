@@ -114,7 +114,8 @@ export async function fetchWecomApprovalFile(request: ApprovalFileRequest, signa
     const response = await http.post<Blob>('/intake/wecom-approvals/attachment', request, {
       responseType: 'blob', signal,
     })
-    return await decodeApprovalFile(response.data, String(response.headers['content-disposition'] || ''), request.position)
+    return await decodeApprovalFile(response.data, String(response.headers['content-disposition'] || ''),
+      request.position, request.pdfFirstPage)
   } catch (error) {
     if (isAxiosError(error)) throw await approvalFileError(error.response?.data)
     throw error

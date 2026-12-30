@@ -17,6 +17,15 @@ test('附件保留后端提供的中文文件名，只内嵌允许的二进制�
   }
 })
 
+test('PDF 首页只接受 PNG，旧服务返回的原件不会当作缩略图', async () => {
+  const disposition = 'attachment; filename="preview.png"'
+  const png = new Blob(['png'], { type: 'image/png' })
+  assert.equal((await decodeApprovalFile(png, disposition, 1, true)).blob, png)
+  for (const type of ['application/pdf', 'image/svg+xml', 'application/octet-stream']) {
+    await assert.rejects(decodeApprovalFile(new Blob(['x'], { type }), disposition, 1, true), /请下载原件/)
+  }
+})
+
 test('审批附件业务错误以文字提示，代理错误页不会当作原件下载', async () => {
   const error = new Blob([JSON.stringify({ code: 1, message: '审批单已变更' })], { type: 'application/json' })
   await assert.rejects(decodeApprovalFile(error, '', 1), /审批单已变更/)
