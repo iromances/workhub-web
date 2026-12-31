@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import type { TestDeployment } from '@/types/test-deployment'
+import IntakeTestDeploymentPanel from './IntakeTestDeploymentPanel.vue'
 import type { TestCaseResponse, TestOptionsResponse, TestPointResponse, TestOverviewResponse } from '@/types/test'
 import type { TestGenerationType } from '@/types/testGeneration'
 import type { IntakeSubmitTestReview } from '@/types/work-item'
@@ -18,7 +18,6 @@ import {
   fetchTestPointCoverage,
   fetchTestPoints,
 } from '@/api/test'
-import { fetchTestDeployments } from '@/api/test-deployment'
 import { CASE_STATUS_LABELS, PRIORITY_OPTIONS, ownershipLabel, testErrorText } from '@/views/test/caseLibrary'
 import { POINT_STATUS_LABELS, RISK_LABELS, SCENE_LABELS, SUBMIT_REVIEW_LABELS, coverageText } from '@/views/test/testPanel'
 import { ROUND_STATUS_LABELS, ROUND_TYPE_LABELS, gateText, passRateText } from '@/views/test/roundLogic'
@@ -31,7 +30,7 @@ import TestHubImportDialog from '@/views/test/TestHubImportDialog.vue'
  * 测试点被用例覆盖的情况、挂在这个需求上的用例、测试轮次与「测试通过」门禁预检。提测审核和发版记录沿用已有的接口，这里只读。
  * AI 生成测试点 / 用例、从 TestHub 导入都在对话框里做，确认后才落库，落完刷新这一页。
  */
-const props = defineProps<{ intakeId: number; readOnly?: boolean }>()
+const props = defineProps<{ intakeId: number; readOnly?: boolean; active?: boolean }>()
 
 const authStore = useAuthStore()
 const canEditPoints = computed(() => !props.readOnly && authStore.hasPermission('test:point:edit'))
@@ -47,7 +46,6 @@ const points = ref<TestPointResponse[]>([])
 const coverage = ref<TestOverviewResponse['pointCoverage'] | null>(null)
 const cases = ref<TestCaseResponse[]>([])
 const submitReview = ref<IntakeSubmitTestReview | null>(null)
-const deployments = ref<TestDeployment[]>([])
 const selectedPoints = ref<TestPointResponse[]>([])
 const rounds = ref<TestRoundSummary[]>([])
 const gate = ref<TestGateResult | null>(null)
@@ -85,20 +83,18 @@ async function loadRounds() {
 async function load() {
   loading.value = true
   try {
-    const [summary, optionData, pointRows, pointCoverage, review, deploymentRows] = await Promise.all([
+    const [summary, optionData, pointRows, pointCoverage, review] = await Promise.all([
       fetchTestOverview(props.intakeId),
       fetchTestOptions(),
       fetchTestPoints(props.intakeId),
       fetchTestPointCoverage(props.intakeId),
       fetchSubmitTestReview(props.intakeId).catch(() => null),
-      fetchTestDeployments(props.intakeId).catch(() => []),
     ])
     overview.value = summary
     options.value = optionData
     points.value = pointRows
     coverage.value = pointCoverage
     submitReview.value = review
-    deployments.value = deploymentRows
     const page = await fetchTestCases({ businessLineCode: summary.businessLineCode ?? '', intakeId: props.intakeId, pageSize: 200 })
     cases.value = page.items
     if (canViewRounds.value) await loadRounds()
@@ -212,8 +208,7 @@ async function submitRound() {
         <el-descriptions-item label="涉及系统" :span="2">{{ overview.involvedSystems.length ? overview.involvedSystems.join('、') : '—' }}</el-descriptions-item>
       </el-descriptions>
 
-      <div class="two-col">
-        <div class="card">
+      <div class="card">
           <h4>提测审核</h4>
           <template v-if="submitReview">
             <el-tag size="small" :type="submitReview.reviewStatus === 'PASSED' ? 'success' : submitReview.reviewStatus === 'FAILED' ? 'danger' : 'info'">
@@ -223,18 +218,9 @@ async function submitRound() {
             <p v-if="submitReview.findings?.length" class="muted">发现 {{ submitReview.findings.length }} 项</p>
           </template>
           <p v-else class="muted">还没有做提测审核</p>
-        </div>
-        <div class="card">
-          <h4>测试发版记录</h4>
-          <p v-if="!deployments.length" class="muted">还没有发版记录</p>
-          <ul v-else class="list">
-            <li v-for="item in deployments" :key="item.id">
-              {{ item.createdAt }} · {{ item.status }}
-              <a v-if="item.buildUrl" :href="item.buildUrl" target="_blank" rel="noopener">#{{ item.buildNumber }}</a>
-              <span v-if="item.message" class="muted"> {{ item.message }}</span>
-            </li>
-          </ul>
-        </div>
+      </div>
+      <div v-if="active !== false" class="card">
+        <IntakeTestDeploymentPanel :intake-id="intakeId" />
       </div>
 
       <div class="card">
@@ -406,7 +392,6 @@ async function submitRound() {
 <style scoped>
 .test-panel { display: grid; gap: 14px; min-height: 200px; }
 .block { width: 100%; }
-.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; }
 .card h4 { margin: 0 0 8px; font-size: 14px; color: #0f172a; }
 .card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }

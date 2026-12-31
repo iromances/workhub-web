@@ -392,8 +392,8 @@ export async function startSubmitTestReview(id: number): Promise<IntakeSubmitTes
 
 export async function confirmSubmitTest(
   id: number,
-  request: { testOwnerUserName: string; environmentCode?: string; forceConfirm: boolean; skipAiReview?: boolean; createZentaoTestTask?: boolean; triggerJenkins?: boolean; actualEffort?: string; actualCompletedTime?: string; occurredAt?: string; jenkinsJobName?: string; testDeployment?: TestDeploymentRequest },
+  request: { testOwnerUserName: string; environmentCode?: string; forceConfirm: boolean; skipAiReview?: boolean; createZentaoTestTask?: boolean; triggerJenkins?: boolean; actualEffort?: string; actualCompletedTime?: string; occurredAt?: string; jenkinsJobName?: string; testDeployment?: TestDeploymentRequest; testDeployments?: TestDeploymentRequest[] },
 ): Promise<IntakeSubmitTestReview> {
-  const response = await http.post<ApiResponse<IntakeSubmitTestReview>>(`/intake/${id}/submit-test-review/confirm`, request)
+  const response = await http.post<ApiResponse<IntakeSubmitTestReview>>(`/intake/${id}/submit-test-review/confirm`, request, { timeout: 180000 })
   return response.data.data
 }

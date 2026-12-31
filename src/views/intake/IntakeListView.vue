@@ -4,7 +4,10 @@ import TestingBetaLabel from './TestingBetaLabel.vue'
 import IntakeTestDeploymentPanel from './IntakeTestDeploymentPanel.vue'
 import IntakeTestPanel from './IntakeTestPanel.vue'
 import { requestTestWaiver } from './intakeTestGate'
-import type { TestDeploymentRequest } from '@/types/test-deployment'
+import type { TestTaskReceipt } from '@/types/test-deployment'
+import type { ReleaseSelection } from './testDeploymentTarget'
+import IntakeReleaseSelection from './IntakeReleaseSelection.vue'
+import IntakeTestTaskReceipt from './IntakeTestTaskReceipt.vue'
 
 import { ArrowLeft, ArrowRight, CircleCheckFilled, CircleCloseFilled, Clock, Close, DocumentCopy, EditPen, Loading, Picture, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -187,21 +190,17 @@ const submitTestReviewStarting = ref(false)
 const submitTestEnvironmentCode = ref('')
 const submitTestForceConfirm = ref(false)
 const submitTestReviewTimer = ref<number | null>(null)
-const submitTestJobName = ref('')
 const submitTestOwnerUserName = ref('')
 const submitTestAiReviewEnabled = ref(false)
 const submitTestZentaoEnabled = ref(true)
 const submitTestJenkinsEnabled = ref(false)
-const testDeploymentRequest = ref<TestDeploymentRequest | null>(null)
-function selectTestDeployment(request: TestDeploymentRequest | null, environmentCode?: string | null) {
-  if (!testDeploymentRequest.value && request) submitTestJenkinsEnabled.value = true
-  testDeploymentRequest.value = request
-  if (environmentCode) submitTestEnvironmentCode.value = environmentCode.toUpperCase()
-}
-/** 提测环境切换后清空发布选择并关闭构建开关，发布面板按新环境重新过滤选择。 */
-function handleSubmitTestEnvironmentChange() {
-  testDeploymentRequest.value = null
-  submitTestJenkinsEnabled.value = false
+const deploymentSelection = ref<ReleaseSelection | null>(null)
+const jenkinsSwitchTouched = ref(false)
+const testTaskReceipt = ref<TestTaskReceipt | null>(null)
+const receiptRefresh = ref(0)
+function selectTestDeployment(selection: ReleaseSelection) {
+  deploymentSelection.value = selection
+  if (!jenkinsSwitchTouched.value) submitTestJenkinsEnabled.value = selection.count > 0
 }
 const sqlDraftSubmitting = ref(false)
 const todoFormVisible = ref(false)
@@ -1763,24 +1762,14 @@ function resolveAiDevelopmentStatusLabel(status: string | null | undefined) {
 }
 
 function submitTestEnvironmentOptions() {
-  const code = selectedDetail.value?.structuredData?.businessLineCode
-    || (stageActionRow.value as unknown as { businessLineCode?: string | null } | null)?.businessLineCode
+  const code = stageActionRow.value?.businessLineCode
+    || (selectedDetail.value?.id === stageActionRow.value?.id ? selectedDetail.value?.structuredData?.businessLineCode : null)
   if (!code) {
     return ['TEST']
   }
   const group = projectGroups.value.find(item => item.businessLineCode === code)
   const environments = (group?.supportedEnvironments ?? []).filter(env => env !== 'PROD')
   return environments.length ? environments : ['TEST']
-}
-
-/** 默认 Job 名：环境小写前缀 + 首个任务系统（Jenkins Job 按 {env}-{system} 命名）。 */
-function defaultSubmitTestJobName() {
-  const firstSystem = developmentAnalysis.value?.draft?.workItems
-    ?.flatMap(item => item.systemTags ?? [])
-    ?.filter(Boolean)
-    ?.[0]
-  const environment = submitTestEnvironmentCode.value || 'TEST'
-  return firstSystem ? `${environment.toLowerCase()}-${firstSystem}` : ''
 }
 
 function stopSubmitTestPolling() {
@@ -2225,14 +2214,20 @@ async function openStageActionDialog(row: IntakeSummary) {
     submitTestAiReviewEnabled.value = false
     submitTestZentaoEnabled.value = true
     submitTestJenkinsEnabled.value = false
-    testDeploymentRequest.value = null
-    submitTestJobName.value = defaultSubmitTestJobName()
+    deploymentSelection.value = null
+    jenkinsSwitchTouched.value = false
+    testTaskReceipt.value = null
+    receiptRefresh.value++
     // 提测确认的测试负责人：需求上已有（需求单的质量负责人、企微表单的质量负责人）时预填，仍可改。
     submitTestOwnerUserName.value = row.testOwnerUserName || ''
     const environments = submitTestEnvironmentOptions()
     submitTestEnvironmentCode.value = environments.includes('TEST') ? 'TEST' : (environments[0] ?? '')
     try {
-      submitTestReview.value = await fetchSubmitTestReview(row.id)
+      const review = await fetchSubmitTestReview(row.id)
+      if (stageActionRow.value?.id !== row.id) return
+      submitTestReview.value = review
+      const saved = review?.jenkinsEnvironmentCode?.toUpperCase()
+      if (saved && environments.includes(saved)) submitTestEnvironmentCode.value = saved
     } catch (error) {
       console.error(error)
     }
@@ -2261,8 +2256,8 @@ async function openStageActionDialog(row: IntakeSummary) {
 /** 提测完成提示：按「是否提禅道测试单 × 是否触发 Jenkins 构建」组合文案。 */
 function submitTestResultMessage() {
   const parts: string[] = []
-  if (submitTestZentaoEnabled.value) parts.push('禅道测试单已创建')
-  if (submitTestJenkinsEnabled.value) parts.push('测试发布已登记，可在需求详情跟踪构建结果')
+  if (submitTestZentaoEnabled.value) parts.push('已关联禅道测试单')
+  if (submitTestJenkinsEnabled.value) parts.push(`已登记 ${deploymentSelection.value?.count} 个系统，可在详情跟踪发布`)
   return parts.length ? `提测完成：${parts.join('，')}` : '提测完成'
 }
 
@@ -2351,8 +2346,12 @@ async function submitStageAction() {
         ElMessage.warning('请选择测试环境')
         return
       }
-      if (submitTestJenkinsEnabled.value && !testDeploymentRequest.value) {
-        ElMessage.warning('请先选择测试发布目标；当前环境没有登记目标时，可切换环境或关闭 Jenkins 构建')
+      if (submitTestJenkinsEnabled.value && !deploymentSelection.value?.requests.length) {
+        ElMessage.warning(deploymentSelection.value?.error || '请先选择测试发布目标或关闭 Jenkins 构建')
+        return
+      }
+      if (submitTestZentaoEnabled.value && ['SENDING', 'UNKNOWN'].includes(testTaskReceipt.value?.state ?? '')) {
+        ElMessage.warning('请先核实禅道建单结果，或关闭本次提单')
         return
       }
       await confirmSubmitTest(stageActionRow.value.id, {
@@ -2365,7 +2364,7 @@ async function submitStageAction() {
         actualEffort: actualEffort || undefined,
         actualCompletedTime: stageActionForm.actualCompletedTime || undefined,
         occurredAt: stageActionForm.occurredAt || undefined,
-        testDeployment: submitTestJenkinsEnabled.value ? (testDeploymentRequest.value ?? undefined) : undefined,
+        testDeployments: submitTestJenkinsEnabled.value ? deploymentSelection.value?.requests : undefined,
       })
       stopSubmitTestPolling()
       stageActionVisible.value = false
@@ -2422,6 +2421,7 @@ async function submitStageAction() {
     ElMessage.success(analysisLabel(detail.analysisPhase) || '需求已进入' + detail.demandStatus)
     await loadIntakeRecords()
   } catch (error) {
+    if (stageActionForm.action === 'SUBMIT_TESTING') receiptRefresh.value++
     ElMessage.error(resolveErrorMessage(error, '推进需求阶段失败'))
     console.error(error)
   } finally {
@@ -4626,8 +4626,8 @@ onMounted(loadBaseData)
   <el-dialog
     v-model="stageActionVisible"
     :title="resolveStageActionDialogTitle(stageActionForm.action)"
-    :width="isDevelopmentTaskEvaluationDialog ? '94vw' : '520px'"
-    :top="isDevelopmentTaskEvaluationDialog ? '3vh' : '15vh'"
+    :width="isDevelopmentTaskEvaluationDialog ? '94vw' : stageActionForm.action === 'SUBMIT_TESTING' ? 'min(820px, 95vw)' : '520px'"
+    :top="isDevelopmentTaskEvaluationDialog || stageActionForm.action === 'SUBMIT_TESTING' ? '3vh' : '15vh'"
     @close="stopSubmitTestPolling"
     class="stage-action-dialog"
     :class="{ 'task-evaluation-dialog': isDevelopmentTaskEvaluationDialog }"
@@ -4970,12 +4970,11 @@ onMounted(loadBaseData)
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="测试环境" required>
+        <el-form-item label="主测试环境" required>
           <el-select
             v-model="submitTestEnvironmentCode"
             placeholder="请选择测试环境"
             style="width: 100%"
-            @change="handleSubmitTestEnvironmentChange"
           >
             <el-option
               v-for="env in submitTestEnvironmentOptions()"
@@ -4993,32 +4992,34 @@ onMounted(loadBaseData)
               inactive-text="不提单"
             />
             <span class="ai-clarification-option__hint">
-              {{ submitTestZentaoEnabled ? '确认提测时向禅道创建测试单，负责人为所选测试负责人。' : '确认提测时不创建禅道测试单，仅推进测试中。' }}
+              {{ submitTestZentaoEnabled ? '同一需求复用已有测试单，首次创建使用所选测试负责人。' : '本次不创建测试单，保留已有回执。' }}
             </span>
           </div>
+          <IntakeTestTaskReceipt v-if="stageActionVisible && stageActionRow" :key="'receipt-'+stageActionRow.id"
+            :intake-id="stageActionRow.id" :can-resolve="canOperateStage && !stageSubmitting"
+            :refresh-key="receiptRefresh" @change="testTaskReceipt = $event" />
         </el-form-item>
         <el-form-item>
           <template #label><TestingBetaLabel>触发 Jenkins 构建</TestingBetaLabel></template>
           <div class="ai-clarification-option">
             <el-switch
               v-model="submitTestJenkinsEnabled"
-              :disabled="!testDeploymentRequest"
+              :disabled="!deploymentSelection?.available && !submitTestJenkinsEnabled"
+              @change="jenkinsSwitchTouched = true"
               active-text="构建"
               inactive-text="不构建"
             />
             <span class="ai-clarification-option__hint">
-              {{ !testDeploymentRequest
-                ? '当前环境未登记测试发布目标，不能触发构建。'
-                : (submitTestJenkinsEnabled
-                  ? '确认提测时触发所选测试环境的 Jenkins 构建并推进测试中。'
-                  : (submitTestZentaoEnabled ? '仅创建禅道测试单并推进测试中。' : '仅推进测试中。')) }}
+              {{ !deploymentSelection ? '正在读取系统清单…' : submitTestJenkinsEnabled
+                ? '确认后登记所有勾选系统。TEST、SIT 的普通无参数发布确认由 WorkHub 处理。'
+                : '本次不触发 Jenkins 构建。' }}
             </span>
           </div>
         </el-form-item>
-        <IntakeTestDeploymentPanel v-if="stageActionRow" :key="stageActionRow.id"
+        <IntakeReleaseSelection v-if="stageActionVisible && stageActionRow" :key="'select-'+stageActionRow.id"
           :intake-id="stageActionRow.id" :environment-code="submitTestEnvironmentCode"
-          selection-only @change="selectTestDeployment" />
-
+          :disabled="stageSubmitting || (jenkinsSwitchTouched && !submitTestJenkinsEnabled)"
+          @change="selectTestDeployment" />
       </template>
       <template v-if="['SUBMIT_TESTING', 'SUBMIT_ACCEPTANCE'].includes(stageActionForm.action)">
         <el-form-item :label="stageActionForm.action === 'SUBMIT_ACCEPTANCE' ? '实际工时（可选）' : '实际开发工时'">
@@ -5087,10 +5088,11 @@ onMounted(loadBaseData)
       <el-button
         type="primary"
         :loading="stageSubmitting"
-        :disabled="stageActionForm.action === 'COMPLETE_EVALUATION' && stageActionRow?.requirementType === '研发需求' && (!developmentAnalysis?.draft || developmentAnalysis.status !== 'DRAFT')"
+        :disabled="stageActionForm.action === 'COMPLETE_EVALUATION' && stageActionRow?.requirementType === '研发需求' && (!developmentAnalysis?.draft || developmentAnalysis.status !== 'DRAFT')
+          || stageActionForm.action === 'SUBMIT_TESTING' && !deploymentSelection"
         @click="submitStageAction"
       >
-        确认
+        {{ stageActionForm.action === 'SUBMIT_TESTING' ? (submitTestJenkinsEnabled ? '确认提测并构建 ' + deploymentSelection?.count + ' 个系统' : '确认提测') : '确认' }}
       </el-button>
     </template>
   </el-dialog>
@@ -5907,8 +5909,9 @@ onMounted(loadBaseData)
                   </div>
                 </div>
 
-                <IntakeTestDeploymentPanel v-if="selectedDetail" :key="'test-'+selectedDetail.id"
-                  :intake-id="selectedDetail.id" :can-publish="!detailPhase && canOperateStage" />
+                <IntakeTestDeploymentPanel v-if="detailVisible && detailActiveTab === 'evaluation' && selectedDetail" :key="'test-'+selectedDetail.id"
+                  :intake-id="selectedDetail.id" :environment-code="submitTestReview?.jenkinsEnvironmentCode || undefined"
+                  :can-publish="!detailPhase && canOperateStage && ['开发中', '开发完成', '测试中'].includes(selectedDetail.demandStatus)" />
                 <div v-if="submitTestReview" class="task-evaluation-section">
                   <div class="section-title">提测 AI 审核与回执</div>
                     <div class="task-evaluation-info-card">
@@ -5934,8 +5937,9 @@ onMounted(loadBaseData)
                         <div class="task-metric-label">Jenkins 构建</div>
                         <div class="task-metric-value">
                           <el-link v-if="submitTestReview.jenkinsBuildUrl" :href="submitTestReview.jenkinsBuildUrl" target="_blank" type="primary">
-                            {{ submitTestReview.jenkinsEnvironmentCode }} #{{ submitTestReview.jenkinsBuildNumber ?? '排队中' }}
+                            Jenkins #{{ submitTestReview.jenkinsBuildNumber ?? '排队中' }}
                           </el-link>
+                          <template v-else-if="submitTestReview.jenkinsBuildStatus === 'MULTI'">见各系统发布记录</template>
                           <template v-else>-</template>
                         </div>
                       </div>
@@ -5953,7 +5957,7 @@ onMounted(loadBaseData)
             <!-- REQ-e28a2785：测试页签。测试负责人、提测信息、测试点覆盖、关联用例；有「用例库」权限才显示 -->
             <el-tab-pane v-if="isDevelopmentRequirement(selectedDetail) && authStore.hasPermission('test:case:view')" label="测试" name="test">
               <IntakeTestPanel :key="'test-panel-' + selectedDetail.id + String(!!detailPhase)"
-                               :intake-id="selectedDetail.id" :read-only="!!detailPhase" />
+                               :intake-id="selectedDetail.id" :read-only="!!detailPhase" :active="detailVisible && detailActiveTab === 'test'" />
             </el-tab-pane>
 
             <el-tab-pane :label="formatTodoTabLabel(activeDetailTodoCount)" name="todos">
