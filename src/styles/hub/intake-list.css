@@ -20,11 +20,7 @@ html[data-style='hub'] .intake-list-page .search-panel {
   background: var(--wh-canvas-bg);
 }
 
-html[data-style='hub'] .intake-list-page .search-condition__label {
-  color: var(--wh-text-1);
-}
-
-html[data-style='hub'] .intake-list-page .search-join {
+html[data-style='hub'] .intake-list-page .search-condition__done {
   color: var(--wh-text-3);
 }
 

@@ -5,6 +5,9 @@ import { defineConfig } from 'vite'
 
 const proxyTarget = process.env.VITE_PROXY_TARGET || 'http://127.0.0.1:8080'
 
+/** 附件预览库（REQ-ce377ad4）只在打开对应预览时才动态引入：各自单独成块，不能落进首屏加载的 vendor。 */
+const lazyPreviewLibraries = ['@vue-office/docx', '@vue-office/excel', '@vue-office/pptx', 'dompurify', 'marked']
+
 export default defineConfig({
   plugins: [vue()],
   build: {
@@ -14,6 +17,10 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes('node_modules')) {
             return undefined
+          }
+          const previewLibrary = lazyPreviewLibraries.find((library) => id.includes(`/node_modules/${library}/`))
+          if (previewLibrary) {
+            return `preview-${previewLibrary.split('/').pop()}`
           }
           if (id.includes('/node_modules/element-plus/')) {
             return 'vendor-element-plus'

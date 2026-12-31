@@ -11,7 +11,7 @@ import IntakeTestTaskReceipt from './IntakeTestTaskReceipt.vue'
 
 import { ArrowLeft, ArrowRight, CircleCheckFilled, CircleCloseFilled, Clock, Close, DocumentCopy, EditPen, Loading, Picture, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, shallowRef, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { fetchAgents } from '@/api/agent'
@@ -96,6 +96,16 @@ import {
   validateIntakeTodoEditableForm,
   validateIntakeTodoStatusForm,
 } from './intakeTodoForms'
+import {
+  attachmentPreviewKind,
+  buildSandboxedHtmlDoc,
+  buildTextPreview,
+  decodeTextBlob,
+  isOfficePreviewKind,
+  parseCsv,
+  type AttachmentPreviewKind,
+} from './attachmentPreview'
+import { loadOfficePreviewComponent, renderMarkdown } from './attachmentPreviewRender'
 
 import IntakeProcessInfoDialog from './IntakeProcessInfoDialog.vue'
 import IntakeRequestCreatePanel from './IntakeRequestCreatePanel.vue'
@@ -163,6 +173,19 @@ const previewContentType = ref('')
 // 预览切换列表：待办截图传入同一待办的全部截图，需求附件仍按单张预览
 const previewItems = ref<IntakeAttachment[]>([])
 const previewIndex = ref(0)
+/** 正在准备预览的附件：下载和按需加载渲染库期间按钮显示加载中 */
+const previewingAttachmentId = ref<number | null>(null)
+// 附件预览按类型分流（REQ-ce377ad4）：图片、PDF、音视频用对象 URL；Office 传字节给按需加载的组件；
+// Markdown、HTML、文本类、CSV 先解码成字符串
+const previewKind = shallowRef<AttachmentPreviewKind>('')
+const previewBuffer = shallowRef<ArrayBuffer | null>(null)
+const previewOfficeComponent = shallowRef<Component | null>(null)
+const previewText = ref('')
+const previewTextTruncatedChars = ref(0)
+const previewCsvRows = shallowRef<string[][]>([])
+const previewCsvTruncated = ref(false)
+const previewMarkdownHtml = ref('')
+const previewHtmlDocument = ref('')
 const stageActionVisible = ref(false)
 const stageSubmitting = ref(false)
 const stageActionRow = ref<IntakeSummary | null>(null)
@@ -239,35 +262,41 @@ const clarificationReplySubmittingKey = ref('')
 
 const filters = reactive({
   keyword: '',
+  /** 研发负责人筛选：进页面时默认是登录人，清空后看全部（REQ-ce377ad4）。 */
+  developmentOwnerUserName: authStore.userName || '',
   businessLine: '',
   requirementType: '',
   demandStatus: '',
   releasedDateRange: [] as string[] | null,
 })
 
-/** 搜索区里可选的条件字段，顺序即「添加条件」时的默认顺序；每个字段最多一组，组与组之间是「并且」。 */
+/** 搜索区里可选的条件字段，顺序即选择器默认切到的顺序；每个字段最多一条条件，条件之间是「并且」。 */
 const searchConditionFieldOrder = ['businessLine', 'requirementType', 'demandStatus'] as const
 type SearchConditionField = (typeof searchConditionFieldOrder)[number]
-type SearchCondition = { key: number; field: SearchConditionField }
 const searchFieldLabels: Record<SearchConditionField, string> = {
   businessLine: '业务线',
   requirementType: '需求类型',
   demandStatus: '需求状态',
 }
-const searchConditionLabels = ['第一组', '第二组', '第三组']
 
-// 禅道式搜索区：常显行只放关键词、上线日期和按钮；点「搜索」展开条件区，先选字段再出对应控件。
+// 搜索区：常显行放关键词、研发负责人、上线日期和按钮；点「搜索」展开条件区。
+// 条件区只有一行选择器：选定取值即成为一条生效条件，以标签显示在常显行下方，选择器随即切到下一个未用字段（REQ-ce377ad4）。
 const searchOpen = ref(false)
-/** 条件的值存在 filters 里，这里只记排了哪几组，改字段时把原字段的值清掉，避免看不见的条件继续生效。 */
-const searchConditions = reactive<SearchCondition[]>([])
-let searchConditionSeq = 0
+/** 选择器当前在选哪个字段；条件是否生效只看 filters 里对应字段有没有值。 */
+const pickerField = ref<SearchConditionField | ''>('')
+/** 按选定的先后记下生效过的字段，只决定标签的排列顺序。 */
+const pickedFields = reactive<SearchConditionField[]>([])
+
+function resetPickerField() {
+  pickerField.value = searchConditionFieldOrder.find((field) => !filters[field]) || ''
+}
 
 const activeConditionTags = computed(() =>
-  searchConditions
-    .filter((condition) => filters[condition.field])
-    .map((condition) => ({
-      field: condition.field,
-      text: `${searchFieldLabels[condition.field]}：${conditionValueLabel(condition.field)}`,
+  pickedFields
+    .filter((field) => filters[field])
+    .map((field) => ({
+      field,
+      text: `${searchFieldLabels[field]}：${conditionValueLabel(field)}`,
     })),
 )
 
@@ -277,48 +306,42 @@ function conditionValueLabel(field: SearchConditionField) {
   return group ? businessLineLabel(group.businessLineCode, group.businessLineName) : value
 }
 
-/** 这一组还能换成哪些字段：已被别的组占用的不再出现，所以每个字段最多一组。 */
-function availableConditionFields(condition: SearchCondition) {
-  return searchConditionFieldOrder.filter(
-    (field) => field === condition.field || !searchConditions.some((item) => item.field === field),
-  )
-}
+/** 选择器里还能换成哪些字段：已生效的要先在标签上 × 掉才能重选，免得同一字段两处取值。 */
+const pickerFieldOptions = computed(() => {
+  const current = pickerField.value
+  return searchConditionFieldOrder.filter((field) => field === current || !filters[field])
+})
 
 function toggleSearch() {
   searchOpen.value = !searchOpen.value
-  // 展开时至少留一组：先选字段，选了才出现对应控件
-  if (searchOpen.value && searchConditions.length === 0) addSearchCondition()
+  if (searchOpen.value) resetPickerField()
 }
 
-function addSearchCondition() {
-  const field = searchConditionFieldOrder.find((item) => !searchConditions.some((condition) => condition.field === item))
-  if (field) searchConditions.push({ key: ++searchConditionSeq, field })
-}
-
-function changeConditionField(condition: SearchCondition, field: SearchConditionField) {
-  if (field === condition.field) return
-  filters[condition.field] = ''
-  condition.field = field
-}
-
-function removeSearchCondition(condition: SearchCondition) {
-  filters[condition.field] = ''
-  const index = searchConditions.indexOf(condition)
-  if (index >= 0) searchConditions.splice(index, 1)
-}
-
-/** 常显行标签上的 ×：去掉这一组并立即重新查询 */
-function removeSearchConditionByField(field: SearchConditionField) {
-  const condition = searchConditions.find((item) => item.field === field)
-  if (!condition) return
-  removeSearchCondition(condition)
+/** 选择器选定取值：条件立即生效并重新查询，选择器切到下一个未用字段。 */
+function pickConditionValue(value: string) {
+  const field = pickerField.value
+  if (!field || !value) return
+  filters[field] = value
+  if (!pickedFields.includes(field)) pickedFields.push(field)
+  resetPickerField()
   handleSearch()
 }
 
-/** 搜索区的「重置」只清条件区里的字段，关键词和上线日期不动 */
+/** 标签上的 ×：去掉这一条并立即重新查询 */
+function removeSearchConditionByField(field: SearchConditionField) {
+  if (!filters[field]) return
+  filters[field] = ''
+  const index = pickedFields.indexOf(field)
+  if (index >= 0) pickedFields.splice(index, 1)
+  resetPickerField()
+  handleSearch()
+}
+
+/** 搜索区的「重置」只清条件区里的字段，关键词、研发负责人和上线日期不动 */
 function resetSearchConditions() {
-  searchConditions.splice(0)
   searchConditionFieldOrder.forEach((field) => { filters[field] = '' })
+  pickedFields.splice(0)
+  resetPickerField()
   handleSearch()
 }
 
@@ -465,19 +488,6 @@ const todoScreenshotUrls = reactive(new Map<number, string>())
 const todoScreenshotLoading = new Set<number>()
 let todoScreenshotCacheVersion = 0
 
-const previewKind = computed(() => {
-  if (!previewImageUrl.value) {
-    return ''
-  }
-  if (isImagePreview(previewContentType.value, previewImageName.value)) {
-    return 'image'
-  }
-  if (isPdfPreview(previewContentType.value, previewImageName.value)) {
-    return 'pdf'
-  }
-  return ''
-})
-
 const isDevelopmentTaskEvaluationDialog = computed(() =>
   stageActionForm.action === 'COMPLETE_EVALUATION' && stageActionRow.value?.requirementType === '研发需求',
 )
@@ -603,6 +613,7 @@ async function refreshList(quiet: boolean) {
     const releasedDateRange = Array.isArray(filters.releasedDateRange) ? filters.releasedDateRange : []
     const response = await fetchIntakeRecords({
       keyword: filters.keyword.trim() || undefined,
+      developmentOwnerUserName: filters.developmentOwnerUserName.trim() || undefined,
       businessLine: filters.businessLine || undefined,
       requirementType: filters.requirementType || undefined,
       demandStatus: filters.demandStatus || undefined,
@@ -697,13 +708,13 @@ onBeforeUnmount(() => {
   stopAnalysisPolling()
 })
 
-/** 枢纽风格下「没有符合条件的需求」时的出口：清空筛选条件，页码回到第一页 */
+/** 枢纽风格下「没有符合条件的需求」时的出口：清空筛选条件（研发负责人也一起清空，回到全部需求），页码回到第一页 */
 function clearFilters() {
   filters.keyword = ''
-  searchConditions.splice(0)
-  filters.businessLine = ''
-  filters.requirementType = ''
-  filters.demandStatus = ''
+  filters.developmentOwnerUserName = ''
+  searchConditionFieldOrder.forEach((field) => { filters[field] = '' })
+  pickedFields.splice(0)
+  resetPickerField()
   filters.releasedDateRange = []
   pagination.page = 1
   loadIntakeRecords()
@@ -1657,25 +1668,6 @@ function mergeFiles(existing: File[], incoming: Iterable<File>) {
 
 function fileIdentity(file: File) {
   return `${file.name}-${file.size}-${file.lastModified}`
-}
-
-function normalizeContentType(value: string | null | undefined) {
-  return value?.trim().toLowerCase() || ''
-}
-
-function normalizeFileName(value: string | null | undefined) {
-  return value?.trim().toLowerCase() || ''
-}
-
-function isImagePreview(contentType: string | null | undefined, fileName: string | null | undefined) {
-  const normalizedContentType = normalizeContentType(contentType)
-  const normalizedFileName = normalizeFileName(fileName)
-  return normalizedContentType.startsWith('image/')
-    || ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'].some((extension) => normalizedFileName.endsWith(extension))
-}
-
-function isPdfPreview(contentType: string | null | undefined, fileName: string | null | undefined) {
-  return normalizeContentType(contentType) === 'application/pdf' || normalizeFileName(fileName).endsWith('.pdf')
 }
 
 async function submitCreate() {
@@ -3397,27 +3389,83 @@ async function deleteAttachmentFromDetail(item: IntakeAttachment) {
   }
 }
 
-async function showPreviewItem(item: IntakeAttachment) {
-  const blob = await downloadAttachment(item.id)
+/** 弹窗关闭或换文件时释放上一份内容：对象 URL 必须回收，其余引用一并清掉。 */
+function releasePreviewContent() {
   if (previewImageUrl.value) {
     URL.revokeObjectURL(previewImageUrl.value)
+    previewImageUrl.value = ''
   }
-  previewImageUrl.value = URL.createObjectURL(blob)
+  previewBuffer.value = null
+  previewOfficeComponent.value = null
+  previewText.value = ''
+  previewTextTruncatedChars.value = 0
+  previewCsvRows.value = []
+  previewCsvTruncated.value = false
+  previewMarkdownHtml.value = ''
+  previewHtmlDocument.value = ''
+}
+
+/** 按类型准备预览内容。渲染库按需加载，加载或解析失败在这里抛出，由调用方提示。 */
+async function preparePreviewContent(kind: AttachmentPreviewKind, item: IntakeAttachment, blob: Blob) {
+  if (isOfficePreviewKind(kind)) {
+    previewOfficeComponent.value = await loadOfficePreviewComponent(kind)
+    previewBuffer.value = await blob.arrayBuffer()
+    return
+  }
+  if (kind === 'image' || kind === 'pdf' || kind === 'audio' || kind === 'video') {
+    previewImageUrl.value = URL.createObjectURL(blob)
+    return
+  }
+  const text = await decodeTextBlob(blob)
+  if (kind === 'markdown') {
+    previewMarkdownHtml.value = await renderMarkdown(text)
+  } else if (kind === 'html') {
+    previewHtmlDocument.value = buildSandboxedHtmlDoc(text)
+  } else if (kind === 'csv') {
+    const csv = parseCsv(text)
+    previewCsvRows.value = csv.rows
+    previewCsvTruncated.value = csv.truncated
+  } else {
+    const preview = buildTextPreview(text, item.fileName)
+    previewText.value = preview.text
+    previewTextTruncatedChars.value = preview.truncatedChars
+  }
+}
+
+async function showPreviewItem(item: IntakeAttachment) {
+  const kind = attachmentPreviewKind(item.contentType, item.fileName)
+  const blob = await downloadAttachment(item.id)
+  releasePreviewContent()
   previewImageName.value = item.fileName
   previewContentType.value = item.contentType || blob.type || ''
+  try {
+    await preparePreviewContent(kind, item, blob)
+  } catch (error) {
+    releasePreviewContent()
+    previewKind.value = ''
+    throw error
+  }
+  previewKind.value = kind
   previewVisible.value = true
 }
 
+function canPreviewAttachment(item: IntakeAttachment) {
+  return attachmentPreviewKind(item.contentType, item.fileName) !== ''
+}
+
 async function previewAttachment(item: IntakeAttachment) {
-  if (!item.previewable) {
+  if (!canPreviewAttachment(item) || previewingAttachmentId.value !== null) {
     return
   }
+  previewingAttachmentId.value = item.id
   try {
     previewItems.value = []
     await showPreviewItem(item)
   } catch (error) {
-    ElMessage.error('预览附件失败')
+    ElMessage.error('预览附件失败，请下载后查看')
     console.error(error)
+  } finally {
+    previewingAttachmentId.value = null
   }
 }
 
@@ -3448,15 +3496,20 @@ async function switchPreviewItem(step: number) {
   }
 }
 
+/** Office 组件渲染失败（文件损坏或格式不兼容）：弹窗回到「暂不支持预览」占位，下载不受影响。 */
+function onOfficePreviewError(error: unknown) {
+  previewKind.value = ''
+  ElMessage.error('附件解析失败，请下载后查看')
+  console.error(error)
+}
+
 const canPreviewPrev = computed(() => previewIndex.value > 0)
 const canPreviewNext = computed(() => previewIndex.value < previewItems.value.length - 1)
 
 function closePreview() {
   previewVisible.value = false
-  if (previewImageUrl.value) {
-    URL.revokeObjectURL(previewImageUrl.value)
-    previewImageUrl.value = ''
-  }
+  releasePreviewContent()
+  previewKind.value = ''
   previewImageName.value = ''
   previewContentType.value = ''
   previewItems.value = []
@@ -4090,18 +4143,35 @@ onMounted(loadBaseData)
 
 <template>
   <div class="page-card table-card intake-list-page">
-    <!-- 筛选区：关键词、上线日期和按钮常显一行；点「搜索」展开禅道式条件区，先选字段再出对应控件。
-         已生效的条件以标签显示在常显行下方，点 × 直接去掉并重新查询。 -->
-    <el-form inline class="filter-form" label-position="left" label-width="88px" @submit.prevent="handleSearch">
+    <!-- 筛选区：关键词、研发负责人、上线日期和按钮常显一行，标签右对齐紧贴控件；点「搜索」展开条件区。
+         条件区只有一行选择器，选定取值即以标签显示在常显行下方，点 × 直接去掉并重新查询（REQ-ce377ad4）。 -->
+    <el-form inline class="filter-form" label-position="right" label-width="88px" @submit.prevent="handleSearch">
       <div class="filter-row">
         <el-form-item label="关键词">
           <el-input
             v-model="filters.keyword"
-            placeholder="需求编号、提出人、研发负责人或需求名称"
+            placeholder="需求编号、提出人或需求名称"
             clearable
             style="width: 300px"
             @keydown.enter.prevent="handleSearch"
           />
+        </el-form-item>
+        <el-form-item label="研发负责人">
+          <el-select
+            v-model="filters.developmentOwnerUserName"
+            filterable
+            clearable
+            placeholder="全部研发负责人"
+            style="width: 200px"
+            @change="handleSearch"
+          >
+            <el-option
+              v-for="item in developmentDeveloperSelectOptions()"
+              :key="item.userName"
+              :label="formatDeveloperOption(item)"
+              :value="item.userName"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="上线日期">
           <el-date-picker
@@ -4134,82 +4204,67 @@ onMounted(loadBaseData)
 
       <el-collapse-transition>
         <div v-show="searchOpen" class="search-panel">
-          <template v-for="(condition, index) in searchConditions" :key="condition.key">
-            <!-- 组与组之间是「并且」，放在两组中间 -->
-            <div v-if="index > 0" class="search-join">并且</div>
-            <div class="search-condition">
-              <span class="search-condition__label">{{ searchConditionLabels[index] }}</span>
-              <el-select
-                :model-value="condition.field"
-                class="search-condition__field"
-                @update:model-value="changeConditionField(condition, $event)"
-              >
-                <el-option
-                  v-for="field in availableConditionFields(condition)"
-                  :key="field"
-                  :label="searchFieldLabels[field]"
-                  :value="field"
-                />
-              </el-select>
-              <el-select
-                v-if="condition.field === 'businessLine'"
-                v-model="filters.businessLine"
-                filterable
-                clearable
-                placeholder="请选择业务线"
-                class="search-condition__value"
-              >
-                <el-option
-                  v-for="item in projectGroups.filter((group) => group.enabled)"
-                  :key="item.id"
-                  :label="businessLineLabel(item.businessLineCode, item.businessLineName)"
-                  :value="item.businessLineCode"
-                />
-              </el-select>
-              <el-select
-                v-else-if="condition.field === 'requirementType'"
-                v-model="filters.requirementType"
-                clearable
-                placeholder="请选择需求类型"
-                class="search-condition__value"
-              >
-                <el-option label="研发需求" value="研发需求" />
-                <el-option label="数据提取/运维" value="数据提取/运维" />
-              </el-select>
-              <el-select
-                v-else
-                v-model="filters.demandStatus"
-                clearable
-                placeholder="请选择需求状态"
-                class="search-condition__value"
-              >
-                <el-option label="已收录" value="已收录" />
-                <el-option label="待澄清" value="待澄清" />
-                <el-option label="待处理" value="待处理" />
-                <el-option label="处理中" value="处理中" />
-                <el-option label="待评估" value="待评估" />
-                <el-option label="待排期" value="待排期" />
-                <el-option label="待设计" value="待设计" />
-                <el-option label="开发中" value="开发中" />
-                <el-option label="开发完成" value="开发完成" />
-                <el-option label="测试中" value="测试中" />
-                <el-option label="待验收" value="待验收" />
-                <el-option label="待上线" value="待上线" />
-                <el-option label="已暂停" value="已暂停" />
-                <el-option label="已完成" value="已完成" />
-                <el-option label="终止关闭" value="终止关闭" />
-              </el-select>
-              <el-button link type="danger" :icon="Close" @click="removeSearchCondition(condition)">删除</el-button>
-            </div>
-          </template>
+          <!-- 单行选择器：先选字段再选取值，选定即成为一条条件显示在上方，选择器切到下一个未用字段 -->
+          <div v-if="pickerField" class="search-condition">
+            <el-select v-model="pickerField" class="search-condition__field" aria-label="条件字段">
+              <el-option
+                v-for="field in pickerFieldOptions"
+                :key="field"
+                :label="searchFieldLabels[field]"
+                :value="field"
+              />
+            </el-select>
+            <el-select
+              v-if="pickerField === 'businessLine'"
+              v-model="filters.businessLine"
+              filterable
+              placeholder="请选择业务线"
+              class="search-condition__value"
+              @change="pickConditionValue"
+            >
+              <el-option
+                v-for="item in projectGroups.filter((group) => group.enabled)"
+                :key="item.id"
+                :label="businessLineLabel(item.businessLineCode, item.businessLineName)"
+                :value="item.businessLineCode"
+              />
+            </el-select>
+            <el-select
+              v-else-if="pickerField === 'requirementType'"
+              v-model="filters.requirementType"
+              placeholder="请选择需求类型"
+              class="search-condition__value"
+              @change="pickConditionValue"
+            >
+              <el-option label="研发需求" value="研发需求" />
+              <el-option label="数据提取/运维" value="数据提取/运维" />
+            </el-select>
+            <el-select
+              v-else
+              v-model="filters.demandStatus"
+              placeholder="请选择需求状态"
+              class="search-condition__value"
+              @change="pickConditionValue"
+            >
+              <el-option label="已收录" value="已收录" />
+              <el-option label="待澄清" value="待澄清" />
+              <el-option label="待处理" value="待处理" />
+              <el-option label="处理中" value="处理中" />
+              <el-option label="待评估" value="待评估" />
+              <el-option label="待排期" value="待排期" />
+              <el-option label="待设计" value="待设计" />
+              <el-option label="开发中" value="开发中" />
+              <el-option label="开发完成" value="开发完成" />
+              <el-option label="测试中" value="测试中" />
+              <el-option label="待验收" value="待验收" />
+              <el-option label="待上线" value="待上线" />
+              <el-option label="已暂停" value="已暂停" />
+              <el-option label="已完成" value="已完成" />
+              <el-option label="终止关闭" value="终止关闭" />
+            </el-select>
+          </div>
+          <div v-else class="search-condition__done">业务线、需求类型、需求状态都已添加，点标签上的 × 去掉后可以重选</div>
           <div class="search-panel__footer">
-            <el-button
-              link
-              type="primary"
-              :icon="Plus"
-              :disabled="searchConditions.length >= searchConditionFieldOrder.length"
-              @click="addSearchCondition"
-            >添加条件</el-button>
             <el-button @click="resetSearchConditions">重置</el-button>
           </div>
         </div>
@@ -6173,7 +6228,13 @@ onMounted(loadBaseData)
                   <el-table-column v-if="selectedDetail.attachments.length" label="操作" width="210">
                     <template #default="{ row }">
                       <template v-if="row.id != null">
-                        <el-button v-if="row.previewable" link type="primary" @click="previewAttachment(row)">预览</el-button>
+                        <el-button
+                          v-if="canPreviewAttachment(row)"
+                          link
+                          type="primary"
+                          :loading="previewingAttachmentId === row.id"
+                          @click="previewAttachment(row)"
+                        >预览</el-button>
                         <el-button link type="primary" @click="handleDownload(row)">下载</el-button>
                         <el-button
                           v-if="!detailPhase && canManageAttachment && row.category !== '数据文件'"
@@ -6249,6 +6310,50 @@ onMounted(loadBaseData)
       </button>
     </div>
     <iframe v-else-if="previewKind === 'pdf'" :src="previewImageUrl" class="preview-frame" title="附件预览" />
+    <!-- Office：组件按需加载。docx/pptx 随内容撑高在容器里滚动；xlsx 组件靠容器给定的高度铺开表格 -->
+    <div
+      v-else-if="previewKind === 'docx' || previewKind === 'xlsx' || previewKind === 'pptx'"
+      class="preview-office"
+      :class="`preview-office--${previewKind}`"
+    >
+      <component
+        :is="previewOfficeComponent"
+        v-if="previewOfficeComponent"
+        :src="previewBuffer"
+        class="preview-office__component"
+        @error="onOfficePreviewError"
+      />
+    </div>
+    <!-- HTML 附件：sandbox 为空即不执行脚本、独立源；配合注入的 CSP 不加载任何外部资源 -->
+    <iframe
+      v-else-if="previewKind === 'html'"
+      :srcdoc="previewHtmlDocument"
+      class="preview-frame"
+      sandbox=""
+      title="附件预览"
+    />
+    <article v-else-if="previewKind === 'markdown'" class="preview-document preview-markdown" v-html="previewMarkdownHtml" />
+    <div v-else-if="previewKind === 'csv'" class="preview-table-wrap">
+      <table class="preview-csv">
+        <thead v-if="previewCsvRows.length">
+          <tr>
+            <th v-for="(cell, cellIndex) in previewCsvRows[0]" :key="cellIndex">{{ cell }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(row, rowIndex) in previewCsvRows.slice(1)" :key="rowIndex">
+            <td v-for="(cell, cellIndex) in row" :key="cellIndex">{{ cell }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-if="previewCsvTruncated" class="preview-note">内容较多，仅显示前 {{ previewCsvRows.length }} 行；完整内容请下载。</p>
+    </div>
+    <template v-else-if="previewKind === 'text'">
+      <pre class="preview-text">{{ previewText }}</pre>
+      <p v-if="previewTextTruncatedChars" class="preview-note">内容较多，仅显示前 {{ previewText.length }} 个字符；完整内容请下载。</p>
+    </template>
+    <video v-else-if="previewKind === 'video'" :src="previewImageUrl" class="preview-video" controls preload="metadata" />
+    <audio v-else-if="previewKind === 'audio'" :src="previewImageUrl" class="preview-audio" controls preload="metadata" />
     <el-empty v-else description="当前文件暂不支持预览" />
     <div v-if="previewKind === 'image' && previewItems.length > 1" class="preview-counter">
       {{ previewIndex + 1 }} / {{ previewItems.length }}
@@ -6610,7 +6715,7 @@ onMounted(loadBaseData)
   gap: 8px;
 }
 
-/* 禅道式条件区：每组一行，「第几组」+ 字段下拉 + 对应控件；组与组之间标「并且」；底部是添加条件与重置 */
+/* 条件区：一行选择器（字段下拉 + 对应控件），选定即成为上方的一条标签；底部是重置 */
 .search-panel {
   display: flex;
   flex-direction: column;
@@ -6627,11 +6732,6 @@ onMounted(loadBaseData)
   gap: 12px;
 }
 
-.search-condition__label {
-  flex: 0 0 auto;
-  font-weight: 600;
-}
-
 .search-condition__field {
   width: 132px;
 }
@@ -6640,12 +6740,11 @@ onMounted(loadBaseData)
   width: 260px;
 }
 
-/* 两组之间的「并且」，缩进到字段下拉的下方 */
-.search-join {
-  padding-left: 60px;
+/* 三个字段都已生效时选择器不再显示，留一行说明 */
+.search-condition__done {
   color: var(--el-text-color-secondary);
   font-size: 13px;
-  line-height: 1;
+  line-height: 32px;
 }
 
 .search-panel__footer {
@@ -7583,6 +7682,177 @@ onMounted(loadBaseData)
   width: 100%;
   height: 72vh;
   border: 0;
+}
+
+/* Office 预览：docx/pptx 随内容撑高在容器里滚动；xlsx 组件要容器给定高度才铺得开表格 */
+.preview-office {
+  overflow: auto;
+  max-height: 72vh;
+  border-radius: 6px;
+  background: var(--el-fill-color-light);
+}
+
+.preview-office--xlsx {
+  height: 72vh;
+}
+
+.preview-office--xlsx .preview-office__component {
+  height: 100%;
+}
+
+.preview-office__component {
+  display: block;
+}
+
+/* Markdown 与文本类预览：限高滚动，行宽收窄便于阅读 */
+.preview-document {
+  max-height: 72vh;
+  overflow: auto;
+  padding: 20px 28px;
+  border-radius: 6px;
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-primary);
+  font-size: 14px;
+  line-height: 1.75;
+  word-break: break-word;
+}
+
+.preview-markdown :deep(h1),
+.preview-markdown :deep(h2),
+.preview-markdown :deep(h3),
+.preview-markdown :deep(h4) {
+  margin: 1.2em 0 0.5em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.preview-markdown :deep(h1) {
+  font-size: 22px;
+}
+
+.preview-markdown :deep(h2) {
+  font-size: 18px;
+}
+
+.preview-markdown :deep(h3) {
+  font-size: 16px;
+}
+
+.preview-markdown :deep(p),
+.preview-markdown :deep(ul),
+.preview-markdown :deep(ol),
+.preview-markdown :deep(blockquote),
+.preview-markdown :deep(table),
+.preview-markdown :deep(pre) {
+  margin: 0 0 0.9em;
+}
+
+.preview-markdown :deep(ul),
+.preview-markdown :deep(ol) {
+  padding-left: 1.6em;
+}
+
+.preview-markdown :deep(blockquote) {
+  padding: 4px 12px;
+  border-left: 3px solid var(--el-border-color);
+  color: var(--el-text-color-secondary);
+}
+
+.preview-markdown :deep(code) {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.06);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.preview-markdown :deep(pre) {
+  padding: 12px 14px;
+  overflow: auto;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.preview-markdown :deep(pre code) {
+  padding: 0;
+  background: transparent;
+}
+
+.preview-markdown :deep(table) {
+  border-collapse: collapse;
+}
+
+.preview-markdown :deep(th),
+.preview-markdown :deep(td) {
+  padding: 6px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+}
+
+.preview-markdown :deep(img) {
+  max-width: 100%;
+}
+
+.preview-text {
+  max-height: 72vh;
+  margin: 0;
+  padding: 16px 20px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--el-fill-color-light);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre;
+}
+
+.preview-table-wrap {
+  max-height: 72vh;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--el-fill-color-light);
+}
+
+.preview-csv {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.preview-csv th,
+.preview-csv td {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.preview-csv th {
+  position: sticky;
+  top: 0;
+  background: var(--el-fill-color-light);
+  font-weight: 600;
+}
+
+.preview-note {
+  margin: 8px 0 0;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+
+.preview-video {
+  display: block;
+  max-width: 100%;
+  max-height: 72vh;
+  margin: 0 auto;
+  border-radius: 6px;
+  background: #000;
+}
+
+.preview-audio {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
 }
 
 .history-detail {
