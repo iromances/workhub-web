@@ -29,10 +29,9 @@ const revoking = ref(false)
 const listError = ref(false)
 const busy = computed(() => loading.value || creating.value || revoking.value)
 const blockedReason = computed(() => creationBlockedReason(props.context))
-// 本次页面停留期间创建的令牌明文：只放内存，离开页面或切换账号即清空。关闭创建提示后，列表里仍用它拼安装指令。
-const createdTokens = new Map<number, string>()
+// 安装指令要粘给 AI，会作为消息发给模型服务商并留在会话记录里，所以里面不带令牌：认证处留占位符，由用户自己填。
 const createdInstruction = computed(() => (
-  created.value ? buildMcpInstallInstruction(props.context.mcpEndpoint, created.value.token) : ''
+  created.value ? buildMcpInstallInstruction(props.context.mcpEndpoint) : ''
 ))
 
 watch(() => props.context.clientTiers, (tiers) => {
@@ -61,7 +60,6 @@ let active = false
 function clearPanel() {
   generation++
   created.value = null
-  createdTokens.clear()
   pendingRevoke.value = null
   tokens.value = []
   label.value = ''
@@ -126,7 +124,6 @@ async function createToken() {
     })
     if (current !== generation) return
     created.value = result
-    createdTokens.set(result.meta.id, result.token)
     tokens.value.unshift(result.meta)
     label.value = ''
   } catch (error) {
@@ -147,7 +144,6 @@ async function revokeToken() {
     await revokeMyMcpPersonalToken(row.id)
     if (current !== generation) return
     if (created.value?.meta.id === row.id) created.value = null
-    createdTokens.delete(row.id)
     row.active = false
     pendingRevoke.value = null
     ElMessage.success('MCP 令牌已吊销')
@@ -180,13 +176,9 @@ async function copyText(text: string, success: string, element?: HTMLElement) {
   }
 }
 
-function copyRowInstruction(row: McpPersonalToken) {
-  // 以前创建的令牌明文已不可见，安装指令里放占位符，由用户换成自己保存的令牌。
-  const token = createdTokens.get(row.id) || null
-  void copyText(
-    buildMcpInstallInstruction(props.context.mcpEndpoint, token),
-    token ? 'MCP 安装指令已复制' : '安装指令已复制，请把其中的占位符换成你保存的这枚令牌',
-  )
+function copyRowInstruction() {
+  // 指令里只有地址和占位符，对列表里哪一枚令牌都一样；令牌由用户自己填进客户端配置。
+  void copyText(buildMcpInstallInstruction(props.context.mcpEndpoint), 'MCP 安装指令已复制，令牌需要你自己填进配置')
 }
 </script>
 
@@ -219,8 +211,8 @@ function copyRowInstruction(row: McpPersonalToken) {
 
     <section v-if="created" class="secret" role="status">
       <strong>
-        MCP 令牌已创建。点「复制 MCP 安装指令」，把复制到的内容直接发给你电脑上的 AI（例如 ZCode），它会自动帮你配置好
-        WorkHub MCP。关闭后不再显示令牌，离开页面后无法再次获取，请先复制。
+        MCP 令牌已创建。点「复制 MCP 安装指令」，把复制到的内容发给你电脑上的 AI（例如 ZCode），它会帮你把 WorkHub MCP 配好。
+        指令里不带令牌：AI 写完后会告诉你令牌填在哪一处，用「复制令牌」把它填进去。关闭后不再显示令牌，离开页面后无法再次获取，请先保存。
       </strong>
       <div class="line">
         <span class="secret-label">MCP 地址</span>
@@ -229,6 +221,7 @@ function copyRowInstruction(row: McpPersonalToken) {
       <div class="line">
         <span class="secret-label">MCP 令牌</span>
         <code>{{ created.token }}</code>
+        <el-button link type="primary" @click="copyText(created.token, 'MCP 令牌已复制')">复制令牌</el-button>
       </div>
       <details class="instruction">
         <summary>查看安装指令内容</summary>
@@ -277,7 +270,7 @@ function copyRowInstruction(row: McpPersonalToken) {
       </el-table-column>
       <el-table-column label="操作" width="176" fixed="right">
         <template #default="{ row }">
-          <el-button link type="primary" :disabled="busy || !row.active" @click="copyRowInstruction(row)">复制安装指令</el-button>
+          <el-button link type="primary" :disabled="busy || !row.active" @click="copyRowInstruction">复制安装指令</el-button>
           <el-button v-if="row.active" link type="danger" :disabled="busy" @click="pendingRevoke = row">吊销</el-button>
         </template>
       </el-table-column>
