@@ -3,7 +3,7 @@ import test from 'node:test'
 import { ref } from 'vue'
 
 import { useMcpSession } from '../src/stores/mcpSession.ts'
-import { buildMcpInstallInstruction } from '../src/views/system/mcpInstallInstruction.ts'
+import { buildMcpInstallInstruction, TOKEN_PLACEHOLDER } from '../src/views/system/mcpInstallInstruction.ts'
 import { creationBlockedReason, preferredClientTier } from '../src/views/system/mcpPersonalToken.ts'
 
 const context = {
@@ -85,15 +85,17 @@ test('本人状态请求失败不授予资源权限，可重试且局部刷新�
   assert.equal(mcp.canViewResources, false)
 })
 
-test('MCP 安装指令带上地址和令牌，并交代 AI 只写进本机配置', () => {
-  const text = buildMcpInstallInstruction('http://10.0.0.8:8080/api/mcp/runtime', 'wh_pat_example')
+test('MCP 安装指令带上地址但不带令牌：令牌由用户自己填，不让 AI 索要', () => {
+  const text = buildMcpInstallInstruction('http://10.0.0.8:8080/api/mcp/runtime')
   assert.match(text, /地址：http:\/\/10\.0\.0\.8:8080\/api\/mcp\/runtime/)
-  assert.match(text, /Authorization: Bearer wh_pat_example/)
+  assert.match(text, /Authorization: Bearer <YOUR_MCP_KEY>/)
+  // 这段话会粘给 AI，任何 WorkHub 令牌都不能出现在里面
+  assert.doesNotMatch(text, /wh_(pat|at|agent_v1)_[A-Za-z0-9_-]*/)
+  assert.match(text, /不要向我索要/)
   assert.match(text, /不要写进任何项目仓库/)
 })
 
-test('令牌明文拿不到时，安装指令里放占位符', () => {
-  const text = buildMcpInstallInstruction('http://10.0.0.8:8080/api/mcp/runtime', null)
-  assert.match(text, /Authorization: Bearer <你的 MCP 令牌>/)
-  assert.doesNotMatch(text, /null|undefined/)
+test('安装指令的占位符只用 ASCII，原样留在配置里也是合法的请求头值', () => {
+  assert.match(TOKEN_PLACEHOLDER, /^<[A-Z_]+>$/)
+  assert.equal(buildMcpInstallInstruction('http://10.0.0.8:8080/api/mcp/runtime').includes(TOKEN_PLACEHOLDER), true)
 })
