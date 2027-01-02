@@ -52,13 +52,31 @@ export interface SeverityLevel {
   rules: SeverityRule[]
 }
 
-/** 生产复核标准按版本整体保存，独立于各业务线通报渠道与处置时限。 */
+/** 目标为条款编号、级别或 VERIFY（待核实）。按版本随标准一起保存。 */
+export interface SeverityAutomatic {
+  windowMinutes: number
+  computedOnly: string[]
+  imminent: string
+  improvement: string
+  facts: Record<string, string>
+  impacts: Record<string, {
+    actual: string
+    due: string
+    soon: string
+    later: string
+    likelihood: Record<string, string>
+  }>
+}
+
+/** 巡检复核、试算与服务端自动判级共用。mode 是运行实例返回的只读状态。 */
 export interface PatrolSeverityStandard {
   revision: number
+  mode?: 'OFF' | 'SHADOW' | 'LIVE' | 'PAUSED'
   content: {
     guidance: string
     riskGuidance: string
     levels: SeverityLevel[]
+    automatic?: SeverityAutomatic
   }
 }
 
@@ -77,9 +95,10 @@ export interface NotifyPolicy {
   respondMinutes: number | null
   /** 解决时限（分钟）：到期仍未解决即升级。 */
   resolveMinutes: number | null
-  /** 同一问题的静默小时数；为空取服务端默认值。 */
+  /** 兼容旧策略的静默小时数。巡检提醒使用独立的分钟间隔。 */
   suppressHours: number | null
   progressMinutes?: number | null
+  overdueReminderMinutes?: number | null
   calendarVersion?: string | null
   targetType?: string | null
   createdBy: string
@@ -96,6 +115,7 @@ export interface NotifyPolicyPayload {
   resolveMinutes: number | null
   suppressHours: number | null
   progressMinutes?: number | null
+  overdueReminderMinutes?: number | null
   calendarVersion?: string | null
   targetType?: string | null
 }

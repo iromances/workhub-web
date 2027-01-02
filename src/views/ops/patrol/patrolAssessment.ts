@@ -44,7 +44,7 @@ export const FACTS: Record<string, string> = {
   CORE_OUTAGE_NO_ALTERNATIVE: '核心业务中断且无替代', REPEATED_DEBIT_ONGOING: '大规模重复扣款持续发生',
   IRREVERSIBLE_DATA_LOSS: '不可逆数据丢失', LARGE_LEAK_ONGOING: '大规模泄漏仍在发生', FUND_LOSS: '资金损失',
   ACCOUNTING_ERROR: '已核实账务错误', SENSITIVE_LEAK: '敏感信息泄漏', REDUNDANCY_LOST: '冗余能力丧失',
-  RECOVERY_POINT_EXCEEDED: '超过可恢复时间目标',
+  RECOVERY_POINT_EXCEEDED: '超过恢复点目标',
 }
 
 export function mainAction(item: Pick<PatrolItem, 'allowedActions' | 'handlingStatus' | 'needsVerification'>): PatrolAction | undefined {

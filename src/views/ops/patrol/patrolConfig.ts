@@ -13,13 +13,13 @@ export const ALL_ENVIRONMENTS = ''
 export { ALL_BUSINESS_LINES, ALL_BUSINESS_LINES_LABEL, businessLineLabel } from '../../../constants/businessLine'
 
 export const ONCALL_ROLES: { code: OncallRole; label: string; description: string }[] = [
-  { code: 'PRIMARY', label: '主值班', description: 'P0、P1 的巡检通报第一时间发给他' },
-  { code: 'BACKUP', label: '备值班', description: '工单响应超时后升级给他' },
+  { code: 'PRIMARY', label: '主值班', description: '接收已确认的 P0 巡检首报和超时提醒' },
+  { code: 'BACKUP', label: '备值班', description: '主值班缺席时协助处置，接收普通工单的响应超时升级' },
   { code: 'DEV_OWNER', label: '开发负责人', description: '业务线研发侧的对接人' },
-  { code: 'BIZ_OWNER', label: '业务负责人', description: '升级时一并通知，复核延期申请' },
+  { code: 'BIZ_OWNER', label: '业务负责人', description: '参与普通工单升级，复核延期申请' },
   { code: 'DUTY_LEAD', label: '值班负责人', description: '核对强制事实、降级依据及高等级结案' },
-  { code: 'FUND_OWNER', label: '资金负责人', description: '资金损失、重复扣款与账务错误专项通知' },
-  { code: 'DATA_OWNER', label: '数据负责人', description: '数据丢失、泄漏及恢复能力专项通知' },
+  { code: 'FUND_OWNER', label: '资金负责人', description: '接收涉及资金、扣款和账务的 P0 巡检通知' },
+  { code: 'DATA_OWNER', label: '数据负责人', description: '接收涉及数据丢失、泄漏和恢复能力的 P0 巡检通知' },
 ]
 
 export const NOTIFY_CHANNELS: { code: NotifyChannel; label: string }[] = [
@@ -177,6 +177,24 @@ export function failureMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
 }
 
+export const DEFAULT_OVERDUE_REMINDER_MINUTES = 60
+
+export function patrolReminderText(policy: Pick<NotifyPolicy, 'severity' | 'overdueReminderMinutes'>): string {
+  if (policy.severity !== 'P0') return '—'
+  return policy.overdueReminderMinutes == null
+    ? `默认 ${DEFAULT_OVERDUE_REMINDER_MINUTES} 分钟`
+    : `${policy.overdueReminderMinutes} 分钟`
+}
+
+export function policyPayload(form: NotifyPolicyPayload): NotifyPolicyPayload {
+  return {
+    ...form,
+    calendarVersion: form.calendarVersion || null,
+    targetType: form.targetType || null,
+    overdueReminderMinutes: form.severity === 'P0' ? form.overdueReminderMinutes ?? null : null,
+  }
+}
+
 export function emptyPolicyForm(businessLineCode = ''): NotifyPolicyPayload {
   return {
     businessLineCode,
@@ -187,6 +205,7 @@ export function emptyPolicyForm(businessLineCode = ''): NotifyPolicyPayload {
     resolveMinutes: 240,
     suppressHours: null,
     progressMinutes: null,
+    overdueReminderMinutes: null,
     calendarVersion: null,
     targetType: null,
   }
@@ -217,6 +236,10 @@ export function validatePolicyForm(form: NotifyPolicyPayload, options: { busines
   if (!POLICY_SEVERITIES.includes(form.severity)) return '级别只能是 P0 至 P3'
   if (form.severity === 'P3' && !form.channels.includes('INBOX')) return 'P3 改进需选择站内信'
   if (!form.channels.length) return '请至少选择一个通报渠道'
+  const interval = form.overdueReminderMinutes
+  if (form.severity === 'P0' && interval != null && (!Number.isInteger(interval) || interval < 1 || interval > 1440)) {
+    return '超时提醒间隔应为 1 至 1440 分钟的整数'
+  }
   if (form.progressMinutes != null && (!Number.isInteger(form.progressMinutes) || form.progressMinutes < 1 || form.progressMinutes > 1440)) {
     return '进展周期应为 1 至 1440 分钟'
   }

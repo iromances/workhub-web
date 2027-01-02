@@ -46,7 +46,9 @@ export const fetchSeverityStandard = () =>
   unwrap(http.get<ApiResponse<PatrolSeverityStandard>>(standardPath))
 
 export const updateSeverityStandard = (payload: PatrolSeverityStandard) =>
-  unwrap(http.put<ApiResponse<PatrolSeverityStandard>>(standardPath, payload))
+  unwrap(http.put<ApiResponse<PatrolSeverityStandard>>(standardPath, {
+    revision: payload.revision, content: payload.content,
+  }))
 
 export const fetchNotifyPolicies = (businessLineCode?: string) =>
   unwrap(http.get<ApiResponse<NotifyPolicy[]>>('/ops/notify-policy', { params: { businessLineCode } }))

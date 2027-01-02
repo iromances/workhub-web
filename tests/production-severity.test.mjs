@@ -138,3 +138,54 @@ test('原始命中按实际编号展示，不借用生产标准生成历史命�
   assert.equal(legacy.basis, undefined)
   assert.match(legacy.note, /未保存/)
 })
+
+// 复用版本迁移，不在前端镜像判级矩阵。
+const autoFile = new URL('V20270101_222500__patrol_severity_automatic.sql', migration)
+const autoTest = standard && existsSync(autoFile) ? test : test.skip
+function migratedStandard() {
+  const patch = readFileSync(autoFile, 'utf8').split("JSON_MERGE_PATCH(content_json, '")[1].split("')")[0]
+  const merged = structuredClone(standard)
+  merged.content.automatic = JSON.parse(patch).automatic
+  return { ...merged, revision: 2, mode: 'LIVE' }
+}
+
+autoTest('核实单笔支付和关键任务可举证，保护事实和预测要由服务端计算', () => {
+  const draft = migratedStandard()
+  const ids = () => rules.claimableRules(draft).map(item => item.id)
+  assert.ok(ids().includes('P0-04') && ids().includes('P0-03'))
+  assert.ok(!ids().includes('P0-06') && !ids().includes('P0-15'))
+  draft.content.automatic.computedOnly.push('P0-04')
+  assert.ok(!ids().includes('P0-04'))
+  draft.content.automatic.computedOnly.push('P1-99')
+  assert.match(rules.validateStandard(draft), /条款编号/)
+})
+
+autoTest('自动判级显示服务端运行模式，不把保存视为启用', () => {
+  const draft = migratedStandard()
+  assert.equal(rules.validateStandard(draft), '')
+  assert.match(rules.automaticState(draft), /已启用.*范围/)
+  for (const [mode, text] of Object.entries({ OFF: '未启用', SHADOW: '仅比对', PAUSED: '已暂停' })) {
+    assert.ok(rules.automaticState({ ...draft, mode }).includes(text))
+  }
+  assert.match(rules.automaticState(standard), /未返回/)
+})
+
+autoTest('已停用目标可保留、明确待核实且不能再选择，非法条件不得保存', () => {
+  const draft = migratedStandard()
+  draft.content.levels[0].rules[5].enabled = false
+  assert.equal(rules.validateStandard(draft), '')
+  assert.deepEqual(rules.disabledTargets(draft), ['P0-06'])
+  assert.equal(rules.automaticChoices(draft).find(c => c.value === 'P0-06').disabled, true)
+  const auto = draft.content.automatic
+  for (const invalid of [0, 1.5, 525601, undefined]) {
+    auto.windowMinutes = invalid
+    assert.match(rules.validateStandard(draft), /时间窗口/)
+  }
+  auto.windowMinutes = 60
+  auto.impacts.MODERATE.actual = 'P1-99'
+  assert.match(rules.validateStandard(draft), /有效/)
+  auto.impacts.MODERATE.actual = 'VERIFY'
+  assert.equal(rules.validateStandard(draft), '')
+  delete auto.impacts.MINOR.likelihood.LOW
+  assert.match(rules.validateStandard(draft), /有效/)
+})

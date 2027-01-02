@@ -4,7 +4,8 @@ import type { PatrolSeverityStandard, SeverityRule } from '@/types/patrol'
 import type { PatrolLevel } from '@/types/patrol-assessment'
 import { usePatrolStandardStore } from '@/stores/patrolStandard'
 import { severityTone } from '@/views/intake/patrolDashboard'
-import { findProductionRules, referenceText } from './productionSeverity'
+import { automaticState, findProductionRules, referenceText } from './productionSeverity'
+import AutomaticSeverity from './AutomaticSeverity.vue'
 import ProductionSeverityEditor from './ProductionSeverityEditor.vue'
 
 const props = defineProps<{ editable?: boolean }>()
@@ -64,6 +65,12 @@ async function beforeClose(done: () => void) {
       <el-button @click="standards.load(true)">重试</el-button>
     </div>
     <div v-else class="guide">
+      <div class="mode">
+        <el-tag :type="standard.mode === 'LIVE' && standard.content.automatic ? 'success' : 'info'" effect="plain">
+          {{ automaticState(standard) }}
+        </el-tag>
+        <span v-if="standard.content.automatic">试算和下一次自动判级使用本版，历史记录保留原判级依据。</span>
+      </div>
       <div class="intro">
         <p>{{ describe(standard.content.guidance) }}</p>
         <el-button v-if="editable" type="primary" @click="edit()">编辑标准</el-button>
@@ -73,7 +80,7 @@ async function beforeClose(done: () => void) {
         <el-radio-button v-for="item in standard.content.levels" :key="item.code" :value="item.code">
           {{ item.code }} {{ item.label }}
         </el-radio-button>
-        <el-radio-button value="risk">非任务风险</el-radio-button>
+        <el-radio-button value="risk">{{ standard.content.automatic ? '自动判级' : '非任务风险' }}</el-radio-button>
       </el-radio-group>
       <template v-if="section !== 'risk'">
         <el-input v-model="keyword" clearable aria-label="搜索分级规则" placeholder="搜规则编号或关键词，如 P0-04、代偿、宕机">
@@ -88,6 +95,7 @@ async function beforeClose(done: () => void) {
                 <strong>{{ describe(rule.title) }}</strong>
                 <el-button v-if="editable" type="primary" link :aria-label="'编辑 ' + rule.id" @click="edit(rule)">编辑</el-button>
               </div>
+              <p v-if="standard.content.automatic?.computedOnly.includes(rule.id)" class="note">仅由结构化事实判定，详见「自动判级」</p>
               <p>{{ describe(rule.basis) }}</p>
               <p v-if="rule.note" class="note">{{ describe(rule.note) }}</p>
               <p v-if="rule.exclusion" class="note">排除情形　{{ describe(rule.exclusion) }}</p>
@@ -98,6 +106,9 @@ async function beforeClose(done: () => void) {
           </el-empty>
         </div>
       </template>
+      <div v-else-if="standard.content.automatic" class="scroll">
+        <AutomaticSeverity :standard="standard" />
+      </div>
       <template v-else>
         <p class="summary">{{ describe(standard.content.riskGuidance) }}</p>
         <div class="scroll" role="region" aria-label="非任务风险规则" tabindex="0">
@@ -118,6 +129,7 @@ async function beforeClose(done: () => void) {
 
 <style scoped>
 .guide { display: flex; flex-direction: column; gap: 12px; max-height: 73vh; overflow-y: auto; line-height: 1.6; color: var(--el-text-color-regular); overflow-wrap: anywhere; }
+.mode { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--el-text-color-secondary); }
 .guide p { margin: 0; white-space: pre-line; }
 .state { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 160px; }
 .intro, .heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }

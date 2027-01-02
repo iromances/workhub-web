@@ -33,7 +33,8 @@ test('环境编码统一大写，空串表示全部环境', () => {
 test('角色与渠道文案有映射，未知值原样显示', () => {
   assert.equal(config.roleLabel('PRIMARY'), '主值班')
   assert.equal(config.roleLabel('BIZ_OWNER'), '业务负责人')
-  assert.equal(config.roleDescription('BACKUP'), '工单响应超时后升级给他')
+  assert.match(config.roleDescription('PRIMARY'), /已确认的 P0 巡检首报和超时提醒/)
+  assert.match(config.roleDescription('BACKUP'), /普通工单的响应超时升级/)
   assert.equal(config.roleLabel('UNKNOWN'), 'UNKNOWN')
   assert.equal(config.roleLabel(null), '—')
   assert.equal(config.channelLabels(['INBOX', 'WECOM']), '站内信、企微机器人')
@@ -239,7 +240,31 @@ test('新建策略默认带上该业务线该环境下还没配置的级别', ()
   assert.equal(config.nextPolicySeverity([...full, policy({ severity: 'P3' })], 'BL000012', 'PROD'), 'P1')
 })
 
-test('P3 采用站内提醒，策略目标、工作日历和进度周期须可识别', () => {
+test('只有 P0 可以设置超时提醒，留空默认 60 分钟，独立于进展周期与旧静默期', () => {
+  const options = { businessLineCodes: ['BL000012'], policies: [] }
+  const form = { ...config.emptyPolicyForm('BL000012'), severity: 'P0', progressMinutes: 15, suppressHours: 48 }
+  assert.equal(config.patrolReminderText(form), '默认 60 分钟')
+  assert.equal(config.patrolReminderText(policy({ severity: 'P0' })), '默认 60 分钟')
+  for (const overdueReminderMinutes of [1, 30, 60, 1440, null]) {
+    const data = { ...form, overdueReminderMinutes }
+    assert.equal(config.validatePolicyForm(data, options), '')
+    assert.equal(config.policyPayload(data).overdueReminderMinutes, overdueReminderMinutes)
+    assert.equal(config.policyPayload(data).progressMinutes, 15)
+    assert.equal(config.policyPayload(data).suppressHours, 48)
+  }
+  for (const overdueReminderMinutes of [0, -1, 0.5, 1441, '30']) {
+    assert.match(config.validatePolicyForm({ ...form, overdueReminderMinutes }, options), /超时提醒间隔/)
+  }
+  assert.equal(config.patrolReminderText({ ...form, overdueReminderMinutes: 30 }), '30 分钟')
+  for (const severity of ['P1', 'P2', 'P3']) {
+    const lower = { ...form, severity, overdueReminderMinutes: 30, channels: ['INBOX', 'WECOM'] }
+    assert.equal(config.patrolReminderText(lower), '—')
+    assert.equal(config.policyPayload(lower).overdueReminderMinutes, null)
+    assert.deepEqual(config.policyPayload(lower).channels, lower.channels)
+  }
+})
+
+test('保留普通工单的 P3 渠道校验及目标、工作日历和进度周期校验', () => {
   const options = { businessLineCodes: ['BL000012'], policies: [] }
   const form = policy({ severity: 'P3', targetType: 'PLAN', calendarVersion: 'CN-2026' })
   assert.equal(config.validatePolicyForm(form, options), '')
