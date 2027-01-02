@@ -150,7 +150,7 @@ function ticket(ticketId: number) {
               <dt>证据状态</dt><dd>{{ VERIFICATION[a.verificationStatus] || '未核实' }}</dd>
               <dt>证据引用</dt><dd>{{ a.evidenceRefs.join('、') || '待补充' }}</dd>
             </dl>
-            <PatrolDecisionSummary :grade="a.grade" :timing="a.timing" :route="a.route" />
+            <PatrolDecisionSummary :grade="a.grade" :timing="a.timing" :route="a.route" :assessment="a" />
           </el-tab-pane>
           <el-tab-pane label="处置与复查" name="attempts">
             <dl>

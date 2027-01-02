@@ -66,7 +66,7 @@ async function preview() {
 
 <template>
   <el-dialog v-model="show" title="分级与通报试算" width="min(800px, 96vw)" append-to-body destroy-on-close>
-    <p>试算使用服务端当前算法，可能与生产复核标准不同。请核对结果中的规则版本和命中依据。</p>
+    <p>试算使用通报策略中最新保存的分级标准。回放只计算结果，历史级别和通知不变。</p>
     <el-form label-width="108px" @submit.prevent="preview">
       <el-form-item v-if="!incidentId" label="试算来源">
         <el-radio-group v-model="replay">
@@ -96,7 +96,7 @@ async function preview() {
           </el-form-item>
         </template>
         <el-form-item label="核实状态"><el-checkbox v-model="verified">模拟已核实的事实</el-checkbox></el-form-item>
-        <PatrolRiskForm v-model="draft" />
+        <PatrolRiskForm v-model="draft" :evaluated-version="result?.grade.ruleVersion" />
       </template>
     </el-form>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />

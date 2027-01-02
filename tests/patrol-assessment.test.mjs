@@ -86,3 +86,22 @@ test('证据推断、级别预警与核实恢复的含义分别展示', () => {
   assert.equal(ui.NOTICE_KINDS.SCOPE_REVIEW, '归属核对')
   assert.equal(ui.NOTICE_KINDS.RECOVERY, '核实恢复')
 })
+
+test('条款证据保留实际核实版本，不能把旧版结论自动改成当前标准', () => {
+  const source = { nature: 'FAULT', standardRevision: 9, evidenceKeys: ['task1'],
+    ruleEvidence: [{ ruleId: 'P0-04', evidenceKey: 'task1', reason: '已核对当批出账结果' }] }
+  const form = risk.riskDraft(source)
+  assert.deepEqual(risk.riskPayload(form), source)
+  form.ruleEvidence[0].evidenceKey = 'task2'
+  assert.throws(() => risk.riskPayload(form), /关联本项证据/)
+  form.ruleEvidence[0].evidenceKey = 'task1'
+  form.ruleEvidence.push({ ...source.ruleEvidence[0] })
+  assert.throws(() => risk.riskPayload(form), /重复/)
+  form.ruleEvidence.pop()
+  form.ruleEvidence[0].reason = ' '
+  assert.throws(() => risk.riskPayload(form), /核实说明/)
+  form.standardRevision = undefined
+  assert.throws(() => risk.riskPayload(form), /重新读取/)
+  form.ruleEvidence = []
+  assert.deepEqual(risk.riskPayload(form), { nature: 'FAULT', evidenceKeys: ['task1'] })
+})

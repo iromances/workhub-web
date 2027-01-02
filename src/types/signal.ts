@@ -222,7 +222,7 @@ export interface SignalConfig {
   enabled: boolean
   agentId: string | null
   agentName: string | null
-  /** 硬信号直通：xxljob 失败、批次兜底等不经报告直接通报值班人。 */
+  /** 控制硬信号的优先核实和批次兜底记录。仅确认 P0 后通知。 */
   directNotifyEnabled: boolean
   hardSignalTypes: string | null
   /** 以下为空表示沿用全局默认值。 */

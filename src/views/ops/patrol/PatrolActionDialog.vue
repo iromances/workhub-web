@@ -104,7 +104,7 @@ async function save() {
         <el-input v-else v-model="values[field.key]" :type="field.type" :maxlength="field.max" :placeholder="field.hint"
           :autosize="{ minRows: 2, maxRows: 6 }" />
       </el-form-item>
-      <PatrolRiskForm v-if="action === 'VERIFY'" v-model="risk" />
+      <PatrolRiskForm v-if="action === 'VERIFY'" v-model="risk" :evaluated-version="preview?.grade.ruleVersion" />
     </el-form>
     <PatrolDecisionSummary v-if="preview" v-bind="preview" trial />
     <el-alert v-if="error" type="error" :title="error" :closable="false" />

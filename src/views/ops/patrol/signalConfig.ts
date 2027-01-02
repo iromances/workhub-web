@@ -69,7 +69,7 @@ export function stopCondition(incident: SignalIncident): string {
 
 /** 分流原因：平台为什么派人（或不派）。 */
 export const INCIDENT_REASONS: { code: SignalIncidentReason; label: string; description: string }[] = [
-  { code: 'HARD_SIGNAL', label: '硬信号', description: '白名单里的监测类型翻转为失败：立刻派人核实，开了直通通报还会立即通报值班人' },
+  { code: 'HARD_SIGNAL', label: '硬信号', description: '指定的监测类型转为失败时优先派人核实，确认 P0 后按巡检策略通知' },
   { code: 'SPIKE', label: '激增', description: '短时间内次数超过激增阈值' },
   { code: 'NEW', label: '新问题', description: '窗口内第一次出现的指纹' },
   { code: 'RECURRENT', label: '复现', description: '同一环境、同一问题在前一轮停止后再次出现' },
@@ -279,8 +279,8 @@ export const SIGNAL_PARAM_FIELDS: SignalParamField[] = [
   { key: 'redispatchMinutes', label: '重派间隔', unit: '分钟', min: 1, max: 1440, hint: '没核实出结论的事件隔多久再派一次' },
   { key: 'shiftHours', label: '换班间隔', unit: '小时', min: 1, max: 168, hint: '值班会话用了这么久就换新的' },
   { key: 'shiftMaxBatches', label: '每会话批次数上限', unit: '批', min: 1, max: 200, hint: '一个值班会话里最多接多少批' },
-  { key: 'backlogThreshold', label: '积压阈值', unit: '个', min: 1, max: 1000, hint: '等待核实的事件超过它就通报巡检积压' },
-  { key: 'fallbackMinutes', label: '兜底时限', unit: '分钟', min: 1, max: 120, hint: '批次这么久还没开始执行就通报这批事件的要点' },
+  { key: 'backlogThreshold', label: '积压阈值', unit: '个', min: 1, max: 1000, hint: '等待核实的事件超过此数量时记录积压' },
+  { key: 'fallbackMinutes', label: '兜底时限', unit: '分钟', min: 1, max: 120, hint: '批次超过此时限仍未开始执行时记录兜底原因' },
 ]
 
 export function emptySignalConfigForm(businessLineCode = '', environmentCode = ''): SignalConfigPayload {

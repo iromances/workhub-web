@@ -37,9 +37,13 @@ export function slaState(ticket: Pick<IterationTicket, 'status' | 'sla'>, now = 
 }
 
 /** 升级记录文案：没有升级时返回空串。 */
-export function escalationText(sla: IterationTicketSla | null | undefined): string {
+export function escalationText(sla: IterationTicketSla | null | undefined, source?: IterationTicket['sourceType']): string {
   if (!sla || !sla.escalationLevel) return ''
-  const target = sla.escalationLevel >= 2 ? '已升级到平台负责人' : '已升级到备值班与业务负责人'
+  const patrol = source === 'AGENT_PATROL' || sla.assessmentId != null
+  const resolve = sla.escalationLevel >= 2
+  const target = patrol
+    ? (resolve ? '已记录解决超时升级' : '已记录响应超时升级')
+    : (resolve ? '已升级到平台负责人' : '已升级到备值班与业务负责人')
   return sla.lastEscalatedAt ? `${target}（${localDateText(sla.lastEscalatedAt)}）` : target
 }
 

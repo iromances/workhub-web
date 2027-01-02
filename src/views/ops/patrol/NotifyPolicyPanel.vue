@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * 通报策略（REQ-8537152e）：按业务线（或全部业务线）、环境（或全部环境）、级别配置通报渠道、响应与解决时限、静默期。
+ * 通报策略（REQ-8537152e）：按业务线（或全部业务线）、环境（或全部环境）、级别配置通报渠道、响应与解决时限、P0 超时提醒间隔。
  * 「运维」下的独立菜单（AgentNotifyPolicyView）；读接口另接受菜单的权限码，增改删仍用系统预警的权限码。
- * 静默期去重、时限判定与升级都在后端：同一级别下，具体业务线、具体环境的策略优先，没有的退到全部业务线的。
+ * 首报去重、时限判定与升级都在后端：同一级别下，具体业务线、具体环境的策略优先，没有的退到全部业务线的。
  */
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -36,7 +36,9 @@ import {
   minutesText,
   nextPolicySeverity,
   scopeEnvironments,
-  suppressHoursText,
+  DEFAULT_OVERDUE_REMINDER_MINUTES,
+  patrolReminderText,
+  policyPayload,
   validatePolicyForm,
 } from './patrolConfig'
 
@@ -48,7 +50,6 @@ const canUpdate = computed(() => auth.hasAnyPermission(['ops:system-alert:update
 const canDelete = computed(() => auth.hasAnyPermission(['ops:system-alert:delete', 'ops:system-alert:manage']))
 
 const MINUTE_LIMIT = 44640
-const HOUR_LIMIT = 2160
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -78,10 +79,6 @@ const environmentChoices = computed(() => environmentChoiceList(
 
 function lineText(code: string, name: string): string {
   return businessLineLabel(code, name)
-}
-
-function suppressText(row: NotifyPolicy): string {
-  return suppressHoursText(row.suppressHours, options.value.defaultSuppressHours)
 }
 
 async function loadOptions() {
@@ -132,6 +129,7 @@ function openEdit(row: NotifyPolicy) {
     suppressHours: row.suppressHours,
     targetType: row.targetType || null,
     progressMinutes: row.progressMinutes ?? null,
+    overdueReminderMinutes: row.overdueReminderMinutes ?? null,
     calendarVersion: row.calendarVersion || null,
   }
   dialogVisible.value = true
@@ -147,7 +145,7 @@ async function submit() {
     ElMessage.warning(error)
     return
   }
-  const payload = { ...form.value, calendarVersion: form.value.calendarVersion || null, targetType: form.value.targetType || null }
+  const payload = policyPayload(form.value)
   submitting.value = true
   try {
     if (editingId.value == null) {
@@ -208,42 +206,48 @@ onMounted(async () => {
     </el-form>
 
     <PatrolPreviewDialog v-model="preview" :lines="options.businessLines" :line="filterLine" />
+    <div class="notification-rule">
+      巡检首次确认 P0 或升至 P0 时立即通知。若同一问题持续超时，从上次通知起按配置间隔提醒。站内信和企微遵循同一规则。
+    </div>
     <el-table v-loading="loading" :data="rows" row-key="id">
-      <el-table-column label="业务线" min-width="190" show-overflow-tooltip>
+      <el-table-column label="业务线" min-width="188" show-overflow-tooltip>
         <template #default="{ row }">{{ lineText(row.businessLineCode, row.businessLineName) }}</template>
       </el-table-column>
-      <el-table-column label="环境" width="110">
+      <el-table-column label="环境" width="88">
         <template #default="{ row }">{{ environmentLabel(row.environmentCode) }}</template>
       </el-table-column>
-      <el-table-column label="目标与日历" width="155">
-        <template #default="{ row }">
-          {{ TARGETS[row.targetType] || '原解决时限' }} · v{{ row.policyVersion || 1 }}
-          <div class="field-note">{{ row.calendarVersion || '日历未指定' }}</div>
-        </template>
-      </el-table-column>
-      <el-table-column label="进展周期" width="105">
-        <template #default="{ row }">{{ row.progressMinutes ? minutesText(row.progressMinutes) : '按默认值' }}</template>
-      </el-table-column>
-      <el-table-column label="级别" width="80">
+      <el-table-column label="级别" width="70">
         <template #default="{ row }">
           <PolicySeverityHint :severity="row.severity" :environment="row.environmentCode">
             <el-tag :type="severityTone(row.severity)" size="small" effect="dark" tabindex="0" class="grade-tag">{{ row.severity }}</el-tag>
           </PolicySeverityHint>
         </template>
       </el-table-column>
-      <el-table-column label="通报渠道" min-width="150">
-        <template #default="{ row }">{{ channelLabels(row.channels) }}</template>
+      <el-table-column label="巡检通知" min-width="155">
+        <template #default="{ row }">
+          <span v-if="row.severity === 'P0'">{{ channelLabels(row.channels) }}</span>
+          <span v-else class="silent">仅记录</span>
+        </template>
       </el-table-column>
-      <el-table-column label="响应时限" width="110">
+      <el-table-column label="超时提醒间隔" width="122">
+        <template #default="{ row }">{{ patrolReminderText(row) }}</template>
+      </el-table-column>
+      <el-table-column label="进展周期" width="96">
+        <template #default="{ row }">{{ row.progressMinutes ? minutesText(row.progressMinutes) : '按默认值' }}</template>
+      </el-table-column>
+      <el-table-column label="响应时限" width="96">
         <template #default="{ row }">{{ minutesText(row.respondMinutes) }}</template>
       </el-table-column>
-      <el-table-column label="解决时限" width="110">
+      <el-table-column label="解决时限" width="96">
         <template #default="{ row }">{{ minutesText(row.resolveMinutes) }}</template>
       </el-table-column>
-      <el-table-column label="静默期" width="130">
-        <template #default="{ row }">{{ suppressText(row) }}</template>
+      <el-table-column label="目标与日历" width="146">
+        <template #default="{ row }">
+          {{ TARGETS[row.targetType] || '原解决时限' }} · v{{ row.policyVersion || 1 }}
+          <div class="field-note">{{ row.calendarVersion || '日历未指定' }}</div>
+        </template>
       </el-table-column>
-      <el-table-column v-if="canUpdate || canDelete" label="操作" width="120" fixed="right">
+      <el-table-column v-if="canUpdate || canDelete" label="操作" width="110" fixed="right">
         <template #default="{ row }">
           <el-button v-if="canUpdate" link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
           <el-button v-if="canDelete" link type="danger" size="small" @click="remove(row)">删除</el-button>
@@ -251,8 +255,8 @@ onMounted(async () => {
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="dialogVisible" :title="editingId == null ? '新增通报策略' : '编辑通报策略'" width="600px" destroy-on-close>
-      <el-form :model="form" label-width="100px">
+    <el-dialog v-model="dialogVisible" :title="editingId == null ? '新增通报策略' : '编辑通报策略'" width="min(600px, 96vw)" top="5vh" destroy-on-close>
+      <el-form :model="form" label-width="112px">
         <el-form-item label="业务线">
           <el-select v-model="form.businessLineCode" filterable placeholder="请选择业务线" @change="onLineChange">
             <el-option
@@ -294,14 +298,23 @@ onMounted(async () => {
         </el-form-item>
         <el-form-item label="进展周期">
           <el-input-number v-model="form.progressMinutes" :min="1" :max="1440" :precision="0" controls-position="right" />
-          <span class="field-hint">分钟，P0、P1 可从严设置</span>
+          <span class="field-hint">分钟，用于跟进处置进度</span>
+        </el-form-item>
+        <el-form-item v-if="form.severity === 'P0'" label="超时提醒间隔">
+          <el-input-number
+            v-model="form.overdueReminderMinutes" :min="1" :max="1440" :precision="0"
+            :placeholder="`默认 ${DEFAULT_OVERDUE_REMINDER_MINUTES}`" controls-position="right"
+          />
+          <span class="field-hint">分钟，留空默认 {{ DEFAULT_OVERDUE_REMINDER_MINUTES }} 分钟</span>
         </el-form-item>
         <el-form-item label="通报渠道">
           <el-checkbox-group v-model="form.channels">
             <el-checkbox v-for="channel in NOTIFY_CHANNELS" :key="channel.code" :value="channel.code">{{ channel.label }}</el-checkbox>
           </el-checkbox-group>
         </el-form-item>
-        <el-alert v-if="form.severity === 'P3'" title="P3 改进走站内提醒，请选择站内信。受管处置不会向应急群发消息。" type="info" :closable="false" />
+        <el-form-item v-if="form.severity !== 'P0'" label="巡检通知">
+          <span class="silent">仅记录，不发送站内信或企微。渠道设置仍供普通工单使用。</span>
+        </el-form-item>
         <el-form-item label="响应时限">
           <el-input-number v-model="form.respondMinutes" :min="1" :max="MINUTE_LIMIT" :step="5" controls-position="right" />
           <span class="field-hint">分钟，留空不追加策略时限</span>
@@ -309,10 +322,6 @@ onMounted(async () => {
         <el-form-item label="目标时限">
           <el-input-number v-model="form.resolveMinutes" :min="1" :max="MINUTE_LIMIT" :step="15" controls-position="right" />
           <span class="field-hint">分钟，留空不追加策略时限</span>
-        </el-form-item>
-        <el-form-item label="静默期">
-          <el-input-number v-model="form.suppressHours" :min="1" :max="HOUR_LIMIT" :step="1" controls-position="right" />
-          <span class="field-hint">小时；留空用默认 {{ options.defaultSuppressHours }} 小时</span>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -327,6 +336,8 @@ onMounted(async () => {
 .policy-panel { display: flex; flex-direction: column; gap: 12px; }
 .filter-form { margin-bottom: 0; }
 .line-select { width: 260px; }
+.notification-rule { color: var(--el-text-color-regular); font-size: 13px; line-height: 1.6; }
+.silent { color: var(--el-text-color-secondary); font-size: 13px; }
 .grade-tag { cursor: help; }
 .grade-tag:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
 .grade-field { width: 100%; }

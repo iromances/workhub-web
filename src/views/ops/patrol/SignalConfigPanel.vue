@@ -354,9 +354,9 @@ onMounted(async () => {
         <el-table-column label="巡检员工" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ row.agentName || '按组织关系取下属' }}</template>
         </el-table-column>
-        <el-table-column label="直通" width="80">
+        <el-table-column label="优先核实" width="100">
           <template #default="{ row }">
-            <el-tooltip content="xxljob 任务失败、批次迟迟不开始或执行失败时，不经报告直接通报值班人" placement="top">
+            <el-tooltip content="硬信号与异常批次优先核实。确认 P0 后才按巡检策略通知。" placement="top">
               <el-tag :type="row.directNotifyEnabled ? 'warning' : 'info'" size="small">{{ row.directNotifyEnabled ? '开' : '关' }}</el-tag>
             </el-tooltip>
           </template>
@@ -451,15 +451,15 @@ onMounted(async () => {
             <el-option v-for="agent in agentOptions" :key="agent.value" :label="agent.label" :value="agent.value" />
           </el-select>
           <span v-if="agentUnavailableReason(form.agentId)" class="field-error">{{ agentUnavailableReason(form.agentId) }}</span>
-          <span v-else-if="forAllLines && form.agentId" class="field-hint">全部业务线的配置不按某一条业务线校验授权；派发时对每个业务线与环境分别校验，员工没有授权的范围走兜底通报</span>
+          <span v-else-if="forAllLines && form.agentId" class="field-hint">全部业务线的配置不按某一条业务线校验授权；派发时对每个业务线与环境分别校验，员工没有授权的范围记录兜底原因</span>
         </el-form-item>
-        <el-form-item label="直通通报">
+        <el-form-item label="优先核实">
           <el-switch v-model="form.directNotifyEnabled" />
-          <span class="field-hint">xxljob 任务失败、批次迟迟不开始或执行失败时，不经报告直接通报值班人</span>
+          <span class="field-hint">硬信号与异常批次优先核实。确认 P0 后才按巡检策略通知。</span>
         </el-form-item>
         <el-form-item label="硬信号类型">
           <el-input v-model="form.hardSignalTypes" maxlength="255" :placeholder="`留空用默认：${options.defaults?.hardSignalTypes.join(', ')}`" class="grow" />
-          <span class="field-hint">监测类型的编码，用逗号分隔；这些类型翻转为失败时立即通报</span>
+          <span class="field-hint">监测类型的编码，用逗号分隔；这些类型转为失败时进入优先核实</span>
         </el-form-item>
 
         <div class="group-title">分流与分发参数<span class="muted">（留空用默认值，修改后下一轮归并扫描生效）</span></div>

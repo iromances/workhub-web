@@ -258,7 +258,7 @@ const introducerLocation = computed(() => {
 
 /** 时限状态：已关闭、未设计划时限、待确认、已确认、响应超时、解决超时。 */
 const slaView = computed(() => (props.ticket ? slaState(props.ticket) : { state: 'none', label: '未设计划时限', tagType: 'info' as const }))
-const escalation = computed(() => escalationText(props.ticket?.sla))
+const escalation = computed(() => escalationText(props.ticket?.sla, props.ticket?.sourceType))
 
 /** 确认工单（REQ-8537152e）：记录确认人与时间，响应超时的升级到此为止；不改主状态。 */
 async function acknowledge() {

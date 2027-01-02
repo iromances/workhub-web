@@ -46,6 +46,7 @@ export interface PatrolRoute {
   backups: string[]
   gaps: string[]
   suppressHours: number
+  overdueReminderMinutes?: number | null
   targetType?: string
 }
 
@@ -146,12 +147,15 @@ export interface PatrolRisk {
   imminentEvidenceKey?: string
   evidenceKeys: string[]
   forcedFacts?: { code: string; evidenceKey: string }[]
+  standardRevision?: number
+  ruleEvidence?: { ruleId: string; evidenceKey: string; reason: string }[]
   capacity?: { remaining: number; netGrowth: number; unit: string; windowSeconds: number; sampledAt: string }
   normal?: { noLoss: boolean; noFailurePath: boolean; reason: string; from: string; to: string }
 }
 
 export interface PatrolAssessment extends Omit<PatrolItem, 'allowedActions'> {
   activeKey: number
+  alertAllowed: boolean
   signature: string
   restrictedKey?: string
   roundNo: number

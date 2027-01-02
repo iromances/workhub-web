@@ -85,6 +85,9 @@ test('升级记录文案：级别 1 升到备值班与业务负责人，级别 2
   assert.equal(sla.escalationText({ ...base, escalationLevel: 0 }), '')
   assert.equal(sla.escalationText(null), '')
   assert.equal(sla.escalationText({ ...base, escalationLevel: 1 }), '已升级到备值班与业务负责人')
+  assert.equal(sla.escalationText({ ...base, escalationLevel: 1 }, 'AGENT_PATROL'), '已记录响应超时升级')
+  assert.equal(sla.escalationText({ ...base, escalationLevel: 2, assessmentId: 9 }), '已记录解决超时升级')
+  assert.equal(sla.escalationText({ ...base, escalationLevel: 2 }, 'MANUAL'), '已升级到平台负责人')
   assert.equal(sla.escalationText({ ...base, escalationLevel: 2, lastEscalatedAt: '2026-12-19T01:00:00' }), '已升级到平台负责人（2026/12/19 09:00:00）')
   // 只有升级记录也要显示时限区块
   assert.equal(sla.showSlaSection({ status: 'DEVELOPING', sla: { ...base, escalationLevel: 2 } }), true)

@@ -13,13 +13,13 @@ export interface LevelHint {
 
 export const ruleNames: Record<string, string> = {
   // 当前复核标准可被编辑，不能用它给已保存的判级事实补写名称。
-  A01: '实际业务影响', F01: '已核实的重大事故', F02: '已核实的强制事实',
+  FORCED: '已核实的强制事实', A01: '实际业务影响', F01: '已核实的重大事故', F02: '已核实的强制事实',
   T01: '最晚处置时间与潜在影响', M01: '未来 30 天风险', I01: '纯改进', V2: '沿用已核实的旧版建议',
 }
 
 /** 保留后端的原始判级事实，只补足证据引用、耗时的含义。 */
 export function explainHit(rule: string, basis: string): string {
-  if (rule === 'F01' || rule === 'F02') return basis.replace(' / ', '，证据编号 ')
+  if (rule === 'F01' || rule === 'F02' || rule === 'FORCED') return basis.replace(' / ', '，证据编号 ')
   if (rule === 'A01') return basis.replace(/^实际影响 (.+)$/, '已造成$1影响')
   if (rule === 'T01') {
     return basis.replace(/扣除 (\d+) \+ (\d+) \+ (\d+) 分钟/, '扣除处置 $1 分钟、验证 $2 分钟和缓冲 $3 分钟')

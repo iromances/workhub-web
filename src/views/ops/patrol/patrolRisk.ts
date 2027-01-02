@@ -20,6 +20,8 @@ export function riskDraft(risk?: PatrolRisk, refs: string[] = []) {
     windowSeconds: risk?.capacity?.windowSeconds, sampledAt: risk?.capacity?.sampledAt || '',
     imminentEvidenceKey: risk?.imminentEvidenceKey || '',
     forcedFacts: (risk?.forcedFacts || []).map(f => ({ ...f })),
+    standardRevision: risk?.standardRevision,
+    ruleEvidence: (risk?.ruleEvidence || []).map(r => ({ ...r })),
     reason: risk?.normal?.reason || '', from: risk?.normal?.from || '', to: risk?.normal?.to || '',
     noLoss: !!risk?.normal?.noLoss, noFailurePath: !!risk?.normal?.noFailurePath,
   }
@@ -40,6 +42,22 @@ export function riskPayload(draft: RiskDraft): PatrolRisk {
     return risk
   }
   risk.nature = draft.nature
+  if (draft.ruleEvidence.length) {
+    const revision = draft.standardRevision
+    if (!revision || !Number.isInteger(revision) || revision < 1) throw new Error('请重新读取分级标准后引用条款')
+    if (draft.ruleEvidence.length > 20) throw new Error('一次最多引用 20 条')
+    const ids = new Set<string>()
+    risk.standardRevision = revision
+    risk.ruleEvidence = draft.ruleEvidence.map(row => {
+      if (!/^P[0-3]-(0[1-9]|[1-9][0-9])$/.test(row.ruleId) || ids.has(row.ruleId)) throw new Error('请选择不重复的分级条款')
+      ids.add(row.ruleId)
+      if (!evidenceKeys.includes(row.evidenceKey)) throw new Error(row.ruleId + ' 需要关联本项证据')
+      if (!row.reason.trim() || row.reason.length > 500) throw new Error(row.ruleId + ' 需要填写核实说明，最多 500 字')
+      return { ...row, reason: row.reason.trim() }
+    })
+    if (draft.forcedFacts.length) risk.forcedFacts = draft.forcedFacts.map(f => ({ ...f }))
+    return risk
+  }
   if (draft.nature === 'IMPROVEMENT') return risk
   for (const key of ['actualImpact', 'potentialImpact', 'likelihood30d', 'protection', 'imminentEvidenceKey'] as const) {
     if (draft[key]) risk[key] = draft[key]

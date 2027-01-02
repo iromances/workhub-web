@@ -751,7 +751,7 @@ onMounted(async () => {
           <template #default="{ row }">
             <span v-if="row.failureReason" class="failure">{{ row.failureReason }}</span>
             <span v-else>{{ row.resultSummary }}</span>
-            <el-tag v-if="row.fallbackNotifiedAt" type="warning" size="small" class="tag-gap">已兜底通报</el-tag>
+            <el-tag v-if="row.fallbackNotifiedAt" type="warning" size="small" class="tag-gap">已记录兜底</el-tag>
           </template>
         </el-table-column>
       </el-table>
@@ -1176,7 +1176,7 @@ onMounted(async () => {
             <el-descriptions-item label="轮次">{{ batch.runId || '—' }}</el-descriptions-item>
             <el-descriptions-item v-if="batch.resultSummary" label="报告摘要" :span="2">{{ batch.resultSummary }}</el-descriptions-item>
             <el-descriptions-item v-if="batch.failureReason" label="失败原因" :span="2"><span class="failure">{{ batch.failureReason }}</span></el-descriptions-item>
-            <el-descriptions-item v-if="batch.fallbackNotifiedAt" label="兜底通报" :span="2">{{ formatUtc(batch.fallbackNotifiedAt) }}：{{ batch.fallbackReason }}</el-descriptions-item>
+            <el-descriptions-item v-if="batch.fallbackNotifiedAt" label="兜底记录" :span="2">{{ formatUtc(batch.fallbackNotifiedAt) }}：{{ batch.fallbackReason }}</el-descriptions-item>
           </el-descriptions>
 
           <div class="section-title">事件与结论</div>
